@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode"
 
+	model "github.com/Ciao1019/ArcMD/internal/document"
 	"github.com/Ciao1019/ArcMD/internal/editor"
 	"github.com/Ciao1019/ArcMD/internal/i18n"
 	"github.com/Ciao1019/ArcMD/internal/pinyin"
@@ -1996,20 +1997,35 @@ func (a *App) runPluginCommand(p *plugin.Installed, cmdID string, args map[strin
 	if active := a.state.ActiveSpace(); active != nil && !active.IsExternal() {
 		req.ActiveSpace = active.ID
 	}
+	var editTarget *document
+	var editTargetModel *model.Document
+	var editTargetRev uint64
+	if pluginRichDoc(a.doc) && !a.doc.ed.Composing() {
+		editTarget = a.doc
+		editTargetModel = a.doc.ed.Doc
+		editTargetRev = a.doc.ed.Engine.Revision()
+	}
+	canWriteDoc := slices.Contains(p.Manifest.Permissions, plugin.PermDocumentWrite)
+
 	if a.doc != nil && a.doc.loadErr == nil && slices.Contains(p.Manifest.Permissions, plugin.PermDocumentRead) {
 		docText := a.doc.text()
 		var sel plugin.Range
-		if !a.doc.isWhiteboard() && !a.doc.isDatabase() && a.doc.ed != nil {
+		var selText string
+		if pluginRichDoc(a.doc) && !a.doc.ed.Composing() {
 			s, e := a.doc.ed.Positions()
 			if s > e {
 				s, e = e, s
 			}
 			sel = plugin.Range{Start: s, End: e}
+			if s < e {
+				selText = a.doc.ed.Engine.TextRange(s, e)
+			}
 		}
 		req.Document = &plugin.DocumentContext{
-			Path:      a.doc.rel,
-			Text:      docText,
-			Selection: sel,
+			Path:          a.doc.rel,
+			Text:          docText,
+			Selection:     sel,
+			SelectionText: selText,
 		}
 	}
 
@@ -2103,6 +2119,10 @@ func (a *App) runPluginCommand(p *plugin.Installed, cmdID string, args map[strin
 			return
 		}
 		if resp != nil {
+			editNotice := ""
+			if len(resp.Edits) > 0 && canWriteDoc {
+				editNotice = a.applyPluginEdits(editTarget, editTargetModel, editTargetRev, resp.Edits)
+			}
 			if showDiscovery && resp.Data != nil {
 				a.applyCloudDiscoveryResult(resp.Data)
 			}
@@ -2112,7 +2132,11 @@ func (a *App) runPluginCommand(p *plugin.Installed, cmdID string, args map[strin
 					st.err = resp.Status
 				}
 			}
-			if resp.Toast != "" && (!quiet || strings.Contains(resp.Toast, "失败") || strings.Contains(resp.Toast, "冲突") ||
+			if editNotice != "" {
+				if !quiet {
+					a.notify("%s", i18n.T(editNotice))
+				}
+			} else if resp.Toast != "" && (!quiet || strings.Contains(resp.Toast, "失败") || strings.Contains(resp.Toast, "冲突") ||
 				strings.Contains(resp.Toast, "上传") || strings.Contains(resp.Toast, "下载") || strings.Contains(resp.Toast, "删除")) {
 				a.notify("%s", resp.Toast)
 			}
@@ -2207,6 +2231,59 @@ func (a *App) runPluginCommand(p *plugin.Installed, cmdID string, args map[strin
 		resp, err := inst.Invoke(ctx, req)
 		post(func() { finish(resp, err) })
 	}()
+}
+
+func pluginRichDoc(d *document) bool {
+	return d != nil && d.loadErr == nil && !d.source &&
+		!d.isWhiteboard() && !d.isDatabase() && !d.isPDF() && !d.isBook() && !d.isMDZ() &&
+		d.ed != nil
+}
+
+// applyPluginEdits applies literal edits returned by a plugin command to the
+// rich-text document that was active when the command started. It returns an
+// untranslated user-facing reason when edits had to be skipped, or "" on
+// success (including valid no-op edits).
+func (a *App) applyPluginEdits(target *document, targetModel *model.Document, targetRev uint64, edits []plugin.Edit) string {
+	if len(edits) == 0 {
+		return ""
+	}
+	if target == nil {
+		if a.doc != nil && a.doc.loadErr == nil && a.doc.ed != nil && a.doc.ed.Composing() {
+			return "文档内容已变更，未应用插件修改。"
+		}
+		return "当前视图不支持应用插件修改。"
+	}
+	if a.doc != target {
+		return "文档已切换，未应用插件修改。"
+	}
+	if !pluginRichDoc(target) {
+		return "当前视图不支持应用插件修改。"
+	}
+	if target.ed.ReadOnly {
+		return "当前文档处于只读模式，未应用插件修改。"
+	}
+	if target.ed.Composing() || target.ed.Doc != targetModel || target.ed.Engine.Revision() != targetRev {
+		return "文档内容已变更，未应用插件修改。"
+	}
+	literalEdits := make([]editor.LiteralEdit, len(edits))
+	for i, e := range edits {
+		literalEdits[i] = editor.LiteralEdit{
+			Start: e.Range.Start,
+			End:   e.Range.End,
+			Text:  e.Text,
+		}
+	}
+	changed, err := target.ed.ApplyLiteralEdits(literalEdits)
+	if err != nil {
+		if errors.Is(err, editor.ErrReadOnly) {
+			return "当前文档处于只读模式，未应用插件修改。"
+		}
+		return "插件返回的编辑范围无效，未应用修改。"
+	}
+	if changed {
+		a.modelChanged()
+	}
+	return ""
 }
 
 func (a *App) runQueuedPluginSync(id string, st *pluginRunState) {

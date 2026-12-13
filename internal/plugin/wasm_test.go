@@ -961,3 +961,250 @@ func TestBatchItemCountLimit(t *testing.T) {
 		t.Fatal("encoded more items than the decoder supports")
 	}
 }
+
+func TestWASMDocumentSelectionAndEditsPermissions(t *testing.T) {
+	ctx := context.Background()
+	pluginDir := t.TempDir()
+	wasmBytes := buildStdinEchoWithEditsWASM()
+	if err := os.WriteFile(filepath.Join(pluginDir, "plugin.wasm"), wasmBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	host, err := NewWASMHost(ctx, HostConfig{DataDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Close()
+
+	runWithPerms := func(perms ...Permission) *Response {
+		t.Helper()
+		inst, err := host.Start(ctx, &Installed{
+			Dir:     pluginDir,
+			Enabled: true,
+			Manifest: &Manifest{
+				ID:          "dev.arcmd.seltest",
+				Name:        "Selection Test",
+				Version:     "0.1.0",
+				Runtime:     RuntimeWASM,
+				Main:        "plugin.wasm",
+				Permissions: perms,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer inst.Close()
+		resp, err := inst.Invoke(ctx, Request{
+			Command: "encode",
+			Document: &DocumentContext{
+				Path:          "demo.md",
+				Text:          "# Base64 示例\n\n编码我：hello world\n",
+				Selection:     Range{Start: 14, End: 25},
+				SelectionText: "hello world",
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+
+	// Both read and write: SelectionText reaches WASM and Edits survive.
+	resp := runWithPerms(PermDocumentRead, PermDocumentWrite)
+	reqMap, _ := resp.Data["req"].(map[string]any)
+	docMap, _ := reqMap["document"].(map[string]any)
+	if docMap == nil || docMap["selectionText"] != "hello world" {
+		t.Fatalf("expected selectionText in WASM stdin, got %#v", resp.Data)
+	}
+	selMap, _ := docMap["selection"].(map[string]any)
+	if selMap == nil || selMap["start"] != float64(14) || selMap["end"] != float64(25) {
+		t.Fatalf("expected selection 14..25 in WASM stdin, got %#v", selMap)
+	}
+	if len(resp.Edits) != 1 || resp.Edits[0] != (Edit{Range: Range{Start: 14, End: 25}, Text: "aGVsbG8gd29ybGQ="}) {
+		t.Fatalf("expected edits to survive with document:write, got %+v", resp.Edits)
+	}
+
+	// Read only: SelectionText reaches WASM, Edits are stripped.
+	resp = runWithPerms(PermDocumentRead)
+	reqMap, _ = resp.Data["req"].(map[string]any)
+	docMap, _ = reqMap["document"].(map[string]any)
+	if docMap == nil || docMap["selectionText"] != "hello world" {
+		t.Fatalf("expected selectionText with document:read, got %#v", resp.Data)
+	}
+	if len(resp.Edits) != 0 {
+		t.Fatalf("edits should be stripped without document:write, got %+v", resp.Edits)
+	}
+
+	// Write only: Document (including SelectionText) is stripped, Edits survive.
+	resp = runWithPerms(PermDocumentWrite)
+	reqMap, _ = resp.Data["req"].(map[string]any)
+	if _, hasDoc := reqMap["document"]; hasDoc {
+		t.Fatalf("document should be stripped without document:read, got %#v", reqMap)
+	}
+	if len(resp.Edits) != 1 {
+		t.Fatalf("edits should survive with document:write, got %+v", resp.Edits)
+	}
+}
+
+// buildStdinEchoWithEditsWASM builds a minimal WASI module that reads stdin
+// (up to 4096 bytes) and writes:
+//
+//	{"data":{"req":<stdin>},"edits":[{"range":{"start":14,"end":25},"text":"aGVsbG8gd29ybGQ="}]}
+//
+// to stdout, then exits 0.
+func buildStdinEchoWithEditsWASM() []byte {
+	prefix := []byte(`{"data":{"req":`)
+	suffix := []byte(`},"edits":[{"range":{"start":14,"end":25},"text":"aGVsbG8gd29ybGQ="}]}`)
+
+	const (
+		iovInOff  = 16
+		nreadOff  = 32
+		iovOutOff = 64
+		nwrOff    = 112
+		prefixOff = 256
+		suffixOff = 512
+		stdinOff  = 1024
+		stdinCap  = 4096
+	)
+
+	var mod bytes.Buffer
+	mod.Write([]byte{0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00})
+
+	lebU := func(v uint32) []byte {
+		var out []byte
+		for {
+			b := byte(v & 0x7f)
+			v >>= 7
+			if v != 0 {
+				b |= 0x80
+			}
+			out = append(out, b)
+			if v == 0 {
+				break
+			}
+		}
+		return out
+	}
+	sec := func(id byte, body []byte) {
+		mod.WriteByte(id)
+		mod.Write(lebU(uint32(len(body))))
+		mod.Write(body)
+	}
+	str := func(s string) []byte {
+		return append(lebU(uint32(len(s))), s...)
+	}
+
+	// Type section:
+	// 0: (i32, i32, i32, i32) -> i32 [fd_read, fd_write]
+	// 1: (i32) -> ()                 [proc_exit]
+	// 2: () -> ()                    [_start]
+	var tsec bytes.Buffer
+	tsec.WriteByte(3)
+	tsec.Write([]byte{0x60, 4, 0x7f, 0x7f, 0x7f, 0x7f, 1, 0x7f})
+	tsec.Write([]byte{0x60, 1, 0x7f, 0})
+	tsec.Write([]byte{0x60, 0, 0})
+	sec(1, tsec.Bytes())
+
+	// Import section:
+	// 0: fd_read, 1: fd_write, 2: proc_exit
+	var isec bytes.Buffer
+	isec.WriteByte(3)
+	for _, imp := range []struct {
+		name string
+		typ  byte
+	}{{"fd_read", 0}, {"fd_write", 0}, {"proc_exit", 1}} {
+		isec.Write(str("wasi_snapshot_preview1"))
+		isec.Write(str(imp.name))
+		isec.Write([]byte{0x00, imp.typ})
+	}
+	sec(2, isec.Bytes())
+
+	// Function section: func 3 is _start (type 2).
+	sec(3, []byte{1, 2})
+	// Memory section: 1 page.
+	sec(5, []byte{1, 0x00, 1})
+	// Export section: memory + _start.
+	var esec bytes.Buffer
+	esec.WriteByte(2)
+	esec.Write(str("memory"))
+	esec.Write([]byte{0x02, 0})
+	esec.Write(str("_start"))
+	esec.Write([]byte{0x00, 3})
+	sec(7, esec.Bytes())
+
+	// Code section: _start
+	var fn bytes.Buffer
+	fn.WriteByte(0) // 0 locals
+	i32const := func(v int32) {
+		fn.WriteByte(0x41)
+		for {
+			b := byte(v & 0x7f)
+			v >>= 7
+			if (v == 0 && b&0x40 == 0) || (v == -1 && b&0x40 != 0) {
+				fn.WriteByte(b)
+				break
+			}
+			fn.WriteByte(b | 0x80)
+		}
+	}
+	storeI32 := func(addr, val int32) {
+		i32const(addr)
+		i32const(val)
+		fn.Write([]byte{0x36, 0x02, 0x00})
+	}
+
+	// Read stdin into stdinOff..stdinOff+stdinCap.
+	storeI32(iovInOff, stdinOff)
+	storeI32(iovInOff+4, stdinCap)
+	i32const(0) // fd=stdin
+	i32const(iovInOff)
+	i32const(1)
+	i32const(nreadOff)
+	fn.Write([]byte{0x10, 0, 0x1a}) // call fd_read; drop
+
+	// Prepare 3 iovs: prefix, stdin[0:nread], suffix.
+	storeI32(iovOutOff, prefixOff)
+	storeI32(iovOutOff+4, int32(len(prefix)))
+	storeI32(iovOutOff+8, stdinOff)
+	i32const(iovOutOff + 12)
+	i32const(nreadOff)
+	fn.Write([]byte{0x28, 0x02, 0x00}) // i32.load nread
+	fn.Write([]byte{0x36, 0x02, 0x00}) // i32.store iovOut[1].len
+	storeI32(iovOutOff+16, suffixOff)
+	storeI32(iovOutOff+20, int32(len(suffix)))
+
+	// Write all 3 iovs to stdout.
+	i32const(1) // fd=stdout
+	i32const(iovOutOff)
+	i32const(3)
+	i32const(nwrOff)
+	fn.Write([]byte{0x10, 1, 0x1a}) // call fd_write; drop
+
+	// Exit 0.
+	i32const(0)
+	fn.Write([]byte{0x10, 2}) // call proc_exit
+	fn.WriteByte(0x0b)        // end
+
+	var csec bytes.Buffer
+	csec.WriteByte(1)
+	csec.Write(lebU(uint32(fn.Len())))
+	csec.Write(fn.Bytes())
+	sec(10, csec.Bytes())
+
+	// Data section: prefix and suffix.
+	var dsec bytes.Buffer
+	dsec.WriteByte(2)
+	addData := func(off uint32, b []byte) {
+		dsec.WriteByte(0)
+		dsec.WriteByte(0x41)
+		dsec.Write(lebU(off))
+		dsec.WriteByte(0x0b)
+		dsec.Write(lebU(uint32(len(b))))
+		dsec.Write(b)
+	}
+	addData(prefixOff, prefix)
+	addData(suffixOff, suffix)
+	sec(11, dsec.Bytes())
+
+	return mod.Bytes()
+}

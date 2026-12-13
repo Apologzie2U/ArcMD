@@ -76,10 +76,15 @@ Note: any setting with `"type": "secret"` requires `"secrets"` in `permissions`.
 
 ArcMD's UI is native, drawn by MyGo. Plugins never get a canvas or a
 webview: they **contribute** commands, panels and declarative settings,
-which ArcMD draws in its own style, and **answer** invocations with a `Response`:
+which ArcMD draws in its own style, receive a `Request` (including
+`document`: `path`, exported Markdown `text`, rich-text `selection` in UTF-16
+code units of the editor's plain text, and the pre-sliced `selectionText` when
+`document:read` is granted), and **answer** invocations with a `Response`:
 
-- `edits` — replacements in the open document, applied as one undo step
-  (`document:write`);
+- `edits` — literal replacements over UTF-16 plain-text ranges in the open
+  rich-text document, applied as one undo step (`document:write`); edits are
+  skipped if the document switched, changed while the plugin ran, became
+  read-only, or contains invalid/overlapping ranges;
 - `markdown` — shown in a sheet for a command or panel (`pluginMarkdownView`);
 - `toast` — a short notification message;
 - `status` — an optional short status line surfaced on the plugin card.

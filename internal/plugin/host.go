@@ -43,12 +43,20 @@ type Request struct {
 // DocumentContext is the open document as a plugin sees it.
 type DocumentContext struct {
 	Path string `json:"path"`
+	// Text is the open document serialized for external consumption (exported
+	// Markdown for rich-text documents).
 	Text string `json:"text"`
-	// Selection is in bytes of Text; Start == End is the caret.
+	// Selection is a half-open [Start, End) span in UTF-16 code units of the
+	// editor's plain text; Start == End is the caret. Because Text carries
+	// Markdown syntax, Selection offsets do not index into Text.
 	Selection Range `json:"selection"`
+	// SelectionText is the plain text slice covered by Selection, or empty when
+	// the selection is collapsed or the open document has no rich-text editor.
+	SelectionText string `json:"selectionText,omitempty"`
 }
 
-// Range is a range of bytes of a text.
+// Range is a half-open [Start, End) span in UTF-16 code units of the editor's
+// plain text.
 type Range struct {
 	Start int `json:"start"`
 	End   int `json:"end"`
