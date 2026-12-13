@@ -252,11 +252,19 @@ func (a *App) pluginRunState(id string) *pluginRunState {
 
 func (a *App) findInstalledPlugin(id string) *plugin.Installed {
 	for _, p := range a.installed {
-		if p.Manifest.ID == id {
+		if p != nil && p.Manifest != nil && p.Manifest.ID == id {
 			return p
 		}
 	}
 	return nil
+}
+
+func (a *App) enabledPluginVersion(m *plugin.Manifest) *plugin.Installed {
+	p := a.findInstalledPlugin(m.ID)
+	if p == nil || !p.Enabled || p.Manifest.Version != m.Version {
+		return nil
+	}
+	return p
 }
 
 func (a *App) syncPluginInstances() {
@@ -1047,12 +1055,23 @@ func (a *App) applyCatalogPluginUpdate(listing plugin.Listing, auto bool) {
 		}
 		a.closePluginInstance(listing.ID)
 		a.reloadPlugins()
-		if auto {
-			a.notify("已自动更新插件「%s」到 v%s。", i18n.T(inst.Manifest.Name), inst.Manifest.Version)
-		} else {
-			a.notify("已更新插件「%s」到 v%s。", i18n.T(inst.Manifest.Name), inst.Manifest.Version)
-		}
+		a.notifyPluginUpdated(inst.Manifest, auto)
 	})
+}
+
+func (a *App) notifyPluginUpdated(m *plugin.Manifest, auto bool) {
+	name := i18n.T(m.Name)
+	unknown := strings.Join(m.UnknownMenuLocations(), ", ")
+	switch {
+	case auto && unknown != "":
+		a.notify("已自动更新插件「%s」到 v%s（已忽略不支持的菜单位置：%s）。", name, m.Version, unknown)
+	case unknown != "":
+		a.notify("已更新插件「%s」到 v%s（已忽略不支持的菜单位置：%s）。", name, m.Version, unknown)
+	case auto:
+		a.notify("已自动更新插件「%s」到 v%s。", name, m.Version)
+	default:
+		a.notify("已更新插件「%s」到 v%s。", name, m.Version)
+	}
 }
 
 func (a *App) toggleAutoUpdatePlugins() {
@@ -1206,27 +1225,20 @@ func (a *App) confirmInstallPlugin() {
 			}
 		}
 		id := inst.Manifest.ID
-		hasSettings := len(inst.Manifest.Contributes.Settings) > 0
-		unknownMenus := inst.Manifest.UnknownMenuLocations()
-		name := i18n.T(inst.Manifest.Name)
-		ver := inst.Manifest.Version
 		*st = pluginInstallState{}
 		a.closePluginInstance(id)
 		a.reloadPlugins()
 		if updatingFrom != "" {
-			if len(unknownMenus) > 0 {
-				a.notify("已更新插件「%s」到 v%s（已忽略不支持的菜单位置：%s）。", name, ver, strings.Join(unknownMenus, ", "))
-			} else {
-				a.notify("已更新插件「%s」到 v%s。", name, ver)
-			}
+			a.notifyPluginUpdated(inst.Manifest, false)
 			return
 		}
-		if len(unknownMenus) > 0 {
+		name := i18n.T(inst.Manifest.Name)
+		if unknownMenus := inst.Manifest.UnknownMenuLocations(); len(unknownMenus) > 0 {
 			a.notify("已安装插件「%s」（已忽略不支持的菜单位置：%s）。", name, strings.Join(unknownMenus, ", "))
 		} else {
 			a.notify("已安装插件「%s」。", name)
 		}
-		if hasSettings {
+		if len(inst.Manifest.Contributes.Settings) > 0 {
 			a.openPluginSettings(id)
 		}
 	})
@@ -1966,19 +1978,14 @@ func (a *App) editorPluginMenuItems(hasSelection bool, run func(func())) []edito
 		for _, c := range p.Manifest.Contributes.Commands {
 			cmds[c.ID] = c
 		}
-		pluginPtr := p
 		for _, menu := range p.Manifest.Contributes.Menus {
-			switch menu.Where {
-			case plugin.MenuWhereEditor:
-			case plugin.MenuWhereEditorSelection:
-				if !hasSelection {
-					continue
-				}
-			default:
+			where := strings.TrimSpace(menu.Where)
+			cmd, ok := cmds[menu.Command]
+			if !ok || !plugin.KnownMenuWhere(where) {
 				continue
 			}
-			cmd, ok := cmds[menu.Command]
-			if !ok {
+			needsSelection := where == plugin.MenuWhereEditorSelection || cmd.When == "selection"
+			if needsSelection && !hasSelection {
 				continue
 			}
 			label := i18n.T(cmd.Title)
@@ -1986,7 +1993,6 @@ func (a *App) editorPluginMenuItems(hasSelection bool, run func(func())) []edito
 				label = cmd.ID
 			}
 			group, order, hasOrder := plugin.ParseMenuGroup(menu.Group)
-			cmdID := cmd.ID
 			entries = append(entries, entry{
 				group:    group,
 				order:    order,
@@ -1995,7 +2001,15 @@ func (a *App) editorPluginMenuItems(hasSelection bool, run func(func())) []edito
 					Label: label,
 					Group: group,
 					Run: func() {
-						run(func() { a.runPluginCommand(pluginPtr, cmdID, nil, false) })
+						run(func() {
+							// An open menu may outlive the selection or plugin version.
+							current := a.enabledPluginVersion(p.Manifest)
+							if current == nil || !pluginRichDoc(a.doc) || a.doc.ed.Composing() ||
+								(needsSelection && a.doc.ed.Anchor == a.doc.ed.Caret) {
+								return
+							}
+							a.runPluginCommand(current, cmd.ID, nil, false)
+						})
 					},
 				},
 			})
@@ -2092,21 +2106,14 @@ func (a *App) runPluginCommand(p *plugin.Installed, cmdID string, args map[strin
 	if active := a.state.ActiveSpace(); active != nil && !active.IsExternal() {
 		req.ActiveSpace = active.ID
 	}
-	var editTarget *document
-	var editTargetModel *model.Document
-	var editTargetRev uint64
-	if pluginRichDoc(a.doc) && !a.doc.ed.Composing() {
-		editTarget = a.doc
-		editTargetModel = a.doc.ed.Doc
-		editTargetRev = a.doc.ed.Engine.Revision()
-	}
+	editTarget := a.capturePluginEditTarget()
 	canWriteDoc := slices.Contains(p.Manifest.Permissions, plugin.PermDocumentWrite)
 
 	if a.doc != nil && a.doc.loadErr == nil && slices.Contains(p.Manifest.Permissions, plugin.PermDocumentRead) {
 		docText := a.doc.text()
 		var sel plugin.Range
 		var selText string
-		if pluginRichDoc(a.doc) && !a.doc.ed.Composing() {
+		if editTarget.doc != nil {
 			s, e := a.doc.ed.Positions()
 			if s > e {
 				s, e = e, s
@@ -2216,7 +2223,14 @@ func (a *App) runPluginCommand(p *plugin.Installed, cmdID string, args map[strin
 		if resp != nil {
 			editNotice := ""
 			if len(resp.Edits) > 0 && canWriteDoc {
-				editNotice = a.applyPluginEdits(editTarget, editTargetModel, editTargetRev, resp.Edits)
+				// The user can disable or remove a plugin while its result is
+				// waiting on the window thread.
+				current := a.enabledPluginVersion(p.Manifest)
+				if current == nil || a.pluginsUI.instances[p.Manifest.ID] == nil || !slices.Contains(current.Manifest.Permissions, plugin.PermDocumentWrite) {
+					editNotice = "插件已停用或变更，未应用修改。"
+				} else {
+					editNotice = a.applyPluginEdits(editTarget, resp.Edits)
+				}
 			}
 			if showDiscovery && resp.Data != nil {
 				a.applyCloudDiscoveryResult(resp.Data)
@@ -2334,21 +2348,62 @@ func pluginRichDoc(d *document) bool {
 		d.ed != nil
 }
 
+// withDocument restores the main pane as soon as a menu callback returns.
+// Asynchronous edits must still belong to the editor that started the command.
+type pluginEditTarget struct {
+	doc      *document
+	model    *model.Document
+	revision uint64
+	window   *docWindow
+	peek     bool
+}
+
+func (a *App) capturePluginEditTarget() pluginEditTarget {
+	d := a.doc
+	if !pluginRichDoc(d) || d.ed.Composing() {
+		return pluginEditTarget{}
+	}
+	t := pluginEditTarget{doc: d, model: d.ed.Doc, revision: d.ed.Revision()}
+	if a.dbPeek.open && a.dbPeek.doc == d {
+		t.peek = true
+	} else {
+		for _, w := range a.windows {
+			if w.doc == d {
+				t.window = w
+				break
+			}
+		}
+	}
+	return t
+}
+
+func (t pluginEditTarget) active(a *App) bool {
+	switch {
+	case t.peek:
+		return a.dbPeek.open && a.dbPeek.doc == t.doc
+	case t.window != nil:
+		return t.window.doc == t.doc && slices.Contains(a.windows, t.window)
+	default:
+		return a.doc == t.doc
+	}
+}
+
 // applyPluginEdits applies literal edits returned by a plugin command to the
 // rich-text document that was active when the command started. It returns an
 // untranslated user-facing reason when edits had to be skipped, or "" on
 // success (including valid no-op edits).
-func (a *App) applyPluginEdits(target *document, targetModel *model.Document, targetRev uint64, edits []plugin.Edit) string {
+func (a *App) applyPluginEdits(origin pluginEditTarget, edits []plugin.Edit) string {
 	if len(edits) == 0 {
 		return ""
 	}
+	target := origin.doc
 	if target == nil {
 		if a.doc != nil && a.doc.loadErr == nil && a.doc.ed != nil && a.doc.ed.Composing() {
 			return "文档内容已变更，未应用插件修改。"
 		}
 		return "当前视图不支持应用插件修改。"
 	}
-	if a.doc != target {
+	if !origin.active(a) {
 		return "文档已切换，未应用插件修改。"
 	}
 	if !pluginRichDoc(target) {
@@ -2357,7 +2412,7 @@ func (a *App) applyPluginEdits(target *document, targetModel *model.Document, ta
 	if target.ed.ReadOnly {
 		return "当前文档处于只读模式，未应用插件修改。"
 	}
-	if target.ed.Composing() || target.ed.Doc != targetModel || target.ed.Engine.Revision() != targetRev {
+	if target.ed.Composing() || target.ed.Doc != origin.model || target.ed.Revision() != origin.revision {
 		return "文档内容已变更，未应用插件修改。"
 	}
 	literalEdits := make([]editor.LiteralEdit, len(edits))

@@ -797,47 +797,10 @@ func (e *Editor) blockBottom(j int) float32 {
 type dragPlan struct {
 	active       bool
 	first, last  int
+	target       int // Visible handle under the pointer.
+	insertAt     int // Original document index before which to insert, or -1 to stay put.
 	slotY, slotH float32
 	floatDY      float32
-}
-
-// dropHandleIndex returns the handle index matching e.dropIndex (a Doc.Blocks
-// index), clamped to valid handles.
-func (e *Editor) dropHandleIndex() int {
-	if len(e.handles) == 0 {
-		return -1
-	}
-	for i, h := range e.handles {
-		if h.index == e.dropIndex {
-			return i
-		}
-		if h.index > e.dropIndex {
-			return max(0, i-1)
-		}
-	}
-	return len(e.handles) - 1
-}
-
-// multiBlockDropTarget maps e.dropIndex to the Doc.Blocks insertion index
-// expected by Engine.MoveBlocks (before `to`, len(Doc.Blocks) for the end).
-// It returns (0, false) when the drop stays inside the selected run.
-func (e *Editor) multiBlockDropTarget() (int, bool) {
-	first, last := e.selectionEnds()
-	target := e.dropHandleIndex()
-	if first < 0 || last < 0 || target < 0 {
-		return 0, false
-	}
-	switch {
-	case target < first:
-		return e.handles[target].index, true
-	case target > last:
-		if target+1 < len(e.handles) {
-			return e.handles[target+1].index, true
-		}
-		return len(e.Doc.Blocks), true
-	default:
-		return 0, false
-	}
 }
 
 func (e *Editor) currentDragPlan() dragPlan {
@@ -849,8 +812,7 @@ func (e *Editor) currentDragPlan() dragPlan {
 		return dragPlan{}
 	}
 	first, last := old, old
-	multi := len(e.blocks.ids) > 1 && e.blockSelected(e.dragID)
-	if multi {
+	if len(e.blocks.ids) > 1 && e.blockSelected(e.dragID) {
 		first, last = e.selectionEnds()
 		if first < 0 || last < 0 {
 			return dragPlan{}
@@ -858,32 +820,33 @@ func (e *Editor) currentDragPlan() dragPlan {
 	}
 	slotH := max(26, e.blockBottom(last)-e.indexedHandle(first).top)
 	slotY := e.indexedHandle(first).top
-	target := e.dropHandleIndex()
+	// A handle spans all its folded children. Derive both the slot and the
+	// document insertion point from the same pair of visible neighbors.
+	target := e.handleIndex(e.dropID)
 	if target < 0 {
-		return dragPlan{}
+		target = old
 	}
-	if multi {
-		switch {
-		case target < first:
-			slotY = e.indexedHandle(target).top
-		case target > last:
-			slotY = e.blockBottom(target) - slotH
-		}
-	} else {
-		switch {
-		case target < old:
-			slotY = e.indexedHandle(target).top
-		case target > old:
-			slotY = e.blockBottom(target) - slotH
+	insertAt := -1
+	switch {
+	case target < first:
+		slotY = e.indexedHandle(target).top
+		insertAt = e.handles[target].index
+	case target > last:
+		slotY = e.blockBottom(target) - slotH
+		insertAt = len(e.Doc.Blocks)
+		if target+1 < len(e.handles) {
+			insertAt = e.handles[target+1].index
 		}
 	}
 	return dragPlan{
-		active:  true,
-		first:   first,
-		last:    last,
-		slotY:   slotY,
-		slotH:   slotH,
-		floatDY: e.dragY - e.dragStartY,
+		active:   true,
+		first:    first,
+		last:     last,
+		target:   target,
+		insertAt: insertAt,
+		slotY:    slotY,
+		slotH:    slotH,
+		floatDY:  e.dragY - e.dragStartY,
 	}
 }
 
@@ -912,10 +875,7 @@ func (e *Editor) updateDragShifts(dt float64) {
 	if dt > 0 {
 		alpha = 1 - float32(math.Exp(-dt/0.038))
 	}
-	target := e.dropHandleIndex()
-	if target < 0 {
-		return
-	}
+	target := plan.target
 	for idx, h := range e.handles {
 		var want float32
 		switch {
@@ -1028,14 +988,10 @@ func (e *Editor) tableColVisualDX(tableID string, colIdx int) float32 {
 	return dx
 }
 
-// commitBlockDragMotion seeds block slide offsets right before MoveBlock/MoveBlocks
+// commitBlockDragMotion seeds block slide offsets right before MoveBlocks
 // so dropped blocks settle smoothly from their dragged coordinates without jumping.
-func (e *Editor) commitBlockDragMotion() {
+func (e *Editor) commitBlockDragMotion(plan dragPlan) {
 	if e.reduceMotion || e.printing {
-		return
-	}
-	plan := e.currentDragPlan()
-	if !plan.active {
 		return
 	}
 	m := &e.motion

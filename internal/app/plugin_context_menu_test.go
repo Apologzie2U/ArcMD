@@ -8,8 +8,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
+	"github.com/Ciao1019/ArcMD/internal/dbview"
 	"github.com/Ciao1019/ArcMD/internal/plugin"
 	"github.com/Ciao1019/ArcMD/internal/vault"
 	"github.com/egoist/mygo/ui"
@@ -361,5 +363,184 @@ func TestPluginInstallWarnsOnUnknownMenuWhereWithoutBlocking(t *testing.T) {
 	items := a.editorPluginMenuItems(false, func(fn func()) { fn() })
 	if len(items) != 1 || items[0].Label != "Ping 命令" {
 		t.Fatalf("expected only supported editor menu item, got %+v", items)
+	}
+}
+
+func TestPluginMenuRequiresUsableSelection(t *testing.T) {
+	a, tt := newTestApp(t)
+	a.open("Journal/Ideas.md")
+	tt.Frame()
+	d := a.doc
+	a.installed = []*plugin.Installed{{Enabled: true, Manifest: &plugin.Manifest{
+		ID: "dev.arcmd.selection", Runtime: plugin.RuntimeWASM, Contributes: plugin.Contributes{
+			Commands: []plugin.Command{{ID: "change", Title: "Change", When: "selection"}, {ID: "read", Title: "Read"}},
+			Menus:    []plugin.MenuItem{{Command: "change", Where: plugin.MenuWhereEditor}, {Command: "read", Where: " editor/selection "}},
+		},
+	}}}
+	items := a.editorOptionsFor(800, false, d).PluginMenuItems
+	if got := items(false); len(got) != 0 {
+		t.Fatalf("offered selection commands without a selection: %+v", got)
+	}
+	d.ed.SetSelection(0, 1)
+	got := items(true)
+	if len(got) != 2 {
+		t.Fatalf("selection commands missing: %+v", got)
+	}
+	a.pluginsUI.startInstance = func(*plugin.Installed) (plugin.Instance, error) {
+		t.Fatal("stale menu started a command")
+		return nil, nil
+	}
+	d.ed.SetSelection(0, 0)
+	got[0].Run()
+	d.ed.SetSelection(0, 1)
+	installed := a.installed
+	a.installed = nil
+	got[1].Run()
+	a.installed = installed
+	d.toggleMode()
+	tt.Frame()
+	if got := a.sourcePreviewOptions(d, 800).PluginMenuItems(true); len(got) != 0 {
+		t.Fatalf("offered commands for a source preview that cannot supply a selection: %+v", got)
+	}
+}
+
+func TestPluginCatalogUpdateWarnsAboutIgnoredMenus(t *testing.T) {
+	a, _ := newTestApp(t)
+	a.pluginsUI.sync = true
+	const manifest = `{"id":"dev.arcmd.menu","name":"Menu","version":"0.1.0","runtime":"wasm","main":"plugin.wasm",
+		"contributes":{"commands":[{"id":"run","title":"Run"}],"menus":[{"command":"run","where":"files"}]}}`
+	man, archive, sum := buildMockPluginZip(t, manifest)
+	if _, err := a.plugins.InstallArchive(archive, plugin.Listing{ID: man.ID, Version: man.Version, SHA256: sum}); err != nil {
+		t.Fatal(err)
+	}
+	a.reloadPlugins()
+	for i, version := range []string{"0.2.0", "0.3.0"} {
+		update := strings.Replace(manifest, man.Version, version, 1)
+		srv := newMockPluginRegistry(t, "", update)
+		a.pluginsUI.httpClient = srv.Client()
+		a.pluginsUI.registryURL = srv.URL + "/index.json"
+		a.notices = nil
+		a.prefs.AutoUpdatePlugins = i == 1
+		a.fetchPluginRegistry(true)
+		if !a.prefs.AutoUpdatePlugins {
+			listing, ok := a.availablePluginUpdate(a.findInstalledPlugin(man.ID))
+			if !ok {
+				t.Fatalf("missing update: %s", a.pluginsUI.registryErr)
+			}
+			a.applyCatalogPluginUpdate(listing, false)
+		}
+		if got := a.findInstalledPlugin(man.ID); got == nil || got.Manifest.Version != version {
+			t.Fatalf("update to %s failed: %q", version, a.notices)
+		}
+		if !strings.Contains(strings.Join(a.notices, " "), "已忽略不支持的菜单位置：files") {
+			t.Fatalf("missing ignored-menu warning for %s: %q", version, a.notices)
+		}
+	}
+}
+
+func TestPluginMenuEditsStayInOriginatingEditor(t *testing.T) {
+	for _, mode := range []string{"window", "record peek"} {
+		t.Run(mode, func(t *testing.T) {
+			a, tt := newTestApp(t)
+			const raw = "hello there\n"
+			var target *document
+			var view *ui.Tester
+			var closeTarget func()
+			if mode == "window" {
+				if err := vault.Write(root(a), "Window.md", raw); err != nil {
+					t.Fatal(err)
+				}
+				a.refreshTree()
+				a.newWindow = func(title string, view func(), close func() bool) windowHandle {
+					return &fakeWindow{title: title, view: view, close: close}
+				}
+				a.openInWindow(a.state.ActiveSpace(), "Window.md")
+				tt.Frame()
+				w := a.windows[0]
+				target = w.doc
+				view = ui.NewTester(w.win.(*fakeWindow).view, 900, 700)
+				closeTarget = func() {
+					if !a.closeWindow(w) {
+						t.Fatal("could not close document window")
+					}
+				}
+			} else {
+				_, dbRel := seedAppDatabase(t, a, "Tasks")
+				if err := vault.Write(root(a), "Tasks/spec.md", raw); err != nil {
+					t.Fatal(err)
+				}
+				a.refreshTree()
+				a.open(dbRel)
+				tt.Frame()
+				store := a.doc.dbView.Store
+				a.openRecordPeek(a.doc, store, a.state.ActiveSpace(), store.RecordByPath("Tasks/spec.md"), dbview.OpenSidePeek)
+				view, target, closeTarget = tt, a.dbPeek.doc, a.closeRecordPeek
+			}
+			main := a.doc
+			if target == nil || main == target {
+				t.Fatal("missing secondary editor")
+			}
+			view.Frame()
+			p := registerTestPlugin(a, &plugin.Manifest{
+				ID: "dev.arcmd.test-menu-edit", Name: "Replace", Version: "0.1.0", Runtime: plugin.RuntimeWASM, Main: "plugin.wasm",
+				Permissions: []plugin.Permission{plugin.PermDocumentRead, plugin.PermDocumentWrite},
+				Contributes: plugin.Contributes{
+					Commands: []plugin.Command{{ID: "replace", Title: "Replace", When: "selection"}},
+					Menus:    []plugin.MenuItem{{Command: "replace", Where: plugin.MenuWhereEditorSelection}},
+				},
+			}, func(_ context.Context, req plugin.Request) (*plugin.Response, error) {
+				return &plugin.Response{Edits: []plugin.Edit{{Range: req.Document.Selection, Text: "HELLO"}}}, nil
+			})
+			a.search.async = true
+			a.pluginsUI.sync = false
+			posted := make(chan func(), 64)
+			a.runAsync = func(fn func()) { posted <- fn }
+			invoke := func() {
+				t.Helper()
+				target.ed.SetSelection(0, 5)
+				view.Frame()
+				surface, ok := view.Find("文档")
+				if !ok {
+					t.Fatal("missing editor")
+				}
+				rect, _, ok := target.ed.BoundsForRange(ui.TextInputRange{Start: 2, End: 2})
+				if !ok {
+					t.Fatal("missing selection")
+				}
+				view.RightClickAt(ui.Point{X: surface.X + rect.X + 3, Y: surface.Y + rect.Y + rect.H/2})
+				view.Frame()
+				for _, label := range []string{"插件", "Replace"} {
+					if err := view.Click(label); err != nil {
+						t.Fatal(err, view.Texts())
+					}
+					view.Frame()
+				}
+				if a.doc != main || !a.pluginRunState(p.Manifest.ID).busy {
+					t.Fatal("expected pending edit and restored main document")
+				}
+			}
+			finish := func() {
+				for a.pluginRunState(p.Manifest.ID).busy {
+					(<-posted)()
+				}
+			}
+			invoke()
+			finish()
+			if got := target.ed.Text(); got != "HELLO there" || a.doc != main {
+				t.Fatalf("secondary edit lost or misdirected: %q, notices=%q", got, a.notices)
+			}
+			target.ed.Undo()
+			view.Frame()
+			if got := target.ed.Text(); got != "hello there" {
+				t.Fatalf("undo: %q", got)
+			}
+			invoke()
+			closeTarget()
+			a.notices = nil
+			finish()
+			if !slices.Contains(a.notices, "文档已切换，未应用插件修改。") || a.doc != main {
+				t.Fatalf("accepted response after closing its editor: %q", a.notices)
+			}
+		})
 	}
 }

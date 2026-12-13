@@ -67,7 +67,7 @@ root:
 | `main` | Path inside the plugin: the `.wasm` module, or the executable |
 | `permissions` | Only those listed in `plugin.Permissions`; shown to the user in the install confirmation dialog |
 | `contributes.commands` | Appear in the command bar; `when` is `""`, `document` or `selection`; `primary` surfaces the card's primary action button; `inSettings` renders a button in the settings modal |
-| `contributes.menus` | Context menu entries referencing `contributes.commands` by `command`; `where` supports `"editor"` (always in editor right-click menu) and `"editor/selection"` (only with a non-empty text selection); optional VS Code-style `group` (`name@order`) sorts items inside the editor's Plugins submenu; unknown `where` values are ignored with an install warning |
+| `contributes.menus` | Each entry references a declared `command` in the rich-text editor's Plugins submenu. Set `where` to `"editor"` for the whole editor or `"editor/selection"` for selected text. A command with `when: "selection"` always requires selected text. Optional `group` (`name@order`) controls sorting. ArcMD ignores unknown locations and warns on install or update. |
 | `contributes.panels` | Sidebar panels / sheets whose content the plugin returns as Markdown; need `ui:panel` |
 | `contributes.settings` | Declarative native settings rendered by ArcMD (`segmented`, `select`, `string`, `secret`, `bool`, `spaces`), with optional `group`, `presets` menu, and conditional `when: { "field": …, "equals": … }` |
 
@@ -82,10 +82,13 @@ which ArcMD draws in its own style, receive a `Request` (including
 code units of the editor's plain text, and the pre-sliced `selectionText` when
 `document:read` is granted), and **answer** invocations with a `Response`:
 
-- `edits` — literal replacements over UTF-16 plain-text ranges in the open
-  rich-text document, applied as one undo step (`document:write`); edits are
-  skipped if the document switched, changed while the plugin ran, became
-  read-only, or contains invalid/overlapping ranges;
+- `edits` — literal replacements over half-open UTF-16 plain-text ranges in
+  the originating rich-text editor, applied as one undo step (`document:write`).
+  ArcMD skips the entire batch if the editor closes, switches documents, changes
+  content, becomes read-only, or starts IME composition. The plugin must still
+  be enabled and retain write permission. Ranges must be in bounds, mutually
+  non-overlapping, and start and end on Unicode code point boundaries.
+  Returning unchanged text preserves its formatting and document structure.
 - `markdown` — shown in a sheet for a command or panel (`pluginMarkdownView`);
 - `toast` — a short notification message;
 - `status` — an optional short status line surfaced on the plugin card.

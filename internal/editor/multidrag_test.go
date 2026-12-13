@@ -170,3 +170,33 @@ func TestMultiBlockDragDownMatchesSlotAndReachesEnd(t *testing.T) {
 		}
 	})
 }
+
+func TestDragOneHandleKeepsFoldedSectionsTogether(t *testing.T) {
+	for _, tc := range []struct {
+		name, md       string
+		fold, from, to int
+		want           []string
+	}{
+		{"move folded section", "# Folded\n\nHidden\n\n# Next\n\nTail\n", 0, 0, 2, []string{"Next", "Tail", "Folded", "Hidden"}},
+		{"move past folded section", "Alpha\n\n# Folded\n\nHidden\n\n# Next\n", 1, 0, 1, []string{"Folded", "Hidden", "Alpha", "Next"}},
+		{"move up after hidden block", "# Folded\n\nHidden\n\n# Next\n\nAlpha\n\nBeta\n", 0, 3, 2, []string{"Folded", "Hidden", "Next", "Beta", "Alpha"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, tt := newTester(tc.md)
+			focus(e, tt)
+			e.Engine.ToggleFold(e.Doc.Blocks[tc.fold].ID)
+			tt.Frame()
+			before := dragBlockTexts(e)
+			dragHandleToY(t, e, tc.from, e.indexedHandle(tc.to).top+6, nil)
+			tt.Frame()
+			if got := dragBlockTexts(e); !slices.Equal(got, tc.want) {
+				t.Fatalf("after drop: got %q, want %q", got, tc.want)
+			}
+			e.Undo()
+			tt.Frame()
+			if got := dragBlockTexts(e); !slices.Equal(got, before) || e.CanUndo() {
+				t.Fatalf("after undo: got %q, want %q", got, before)
+			}
+		})
+	}
+}

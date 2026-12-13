@@ -344,6 +344,19 @@ func TestPluginEditsAsyncGuards(t *testing.T) {
 	if !slices.Contains(notices, "替换完成") {
 		t.Fatalf("expected success toast after caret-only move, notices=%q", notices)
 	}
+
+	// Disabling the plugin invalidates a result already queued for the UI.
+	a.doc.ed.SetSelection(0, 4)
+	a.notices = nil
+	a.runPluginCommand(p, "rewrite", nil, false)
+	<-started
+	p.Enabled = false
+	a.closePluginInstance(p.Manifest.ID)
+	gate <- struct{}{}
+	notices = drainPluginFinish()
+	if got := a.doc.text(); got != "user REPLACED beta\n" || slices.Contains(notices, "替换完成") || !slices.Contains(notices, "插件已停用或变更，未应用修改。") {
+		t.Fatalf("disabled plugin result applied: %q, notices=%q", got, notices)
+	}
 }
 
 func TestPluginEditsReadOnlySourceAndInvalidRanges(t *testing.T) {

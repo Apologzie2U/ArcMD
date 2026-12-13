@@ -134,3 +134,64 @@ func TestApplyLiteralEditsValidationAndReadOnly(t *testing.T) {
 		t.Fatalf("read-only edit = (%v, %v, text=%q), want ErrReadOnly", changed, err, ed.Doc.PlainText())
 	}
 }
+
+func TestLiteralEditsPreserveUnchangedRichContent(t *testing.T) {
+	e := New("**bold** and [a link](https://example.org)\n\n| A | B |\n| --- | --- |\n| a | b |\n")
+	before := ExportMarkdown(e.Doc)
+	end := e.Len()
+	e.SetSelection(end, 0)
+	version := e.Version()
+	identity := LiteralEdit{Start: 0, End: end, Text: e.Text()}
+	changed, err := e.ApplyLiteralEdits([]LiteralEdit{identity})
+	if err != nil || changed || e.CanUndo() || e.Version() != version || e.Anchor != end || e.Caret != 0 || ExportMarkdown(e.Doc) != before {
+		t.Fatalf("identity edit changed formatting or selection: changed=%v err=%v selection=%d..%d markdown=%q", changed, err, e.Anchor, e.Caret, ExportMarkdown(e.Doc))
+	}
+
+	// An unchanged range still counts when checking for overlap.
+	if _, err := e.ApplyLiteralEdits([]LiteralEdit{identity, {Start: 1, End: 2, Text: "X"}}); !errors.Is(err, ErrInvalidEditRange) {
+		t.Fatalf("overlap with an unchanged range: %v", err)
+	}
+
+	// An unchanged range in a real batch must not rebuild the table or links.
+	changed, err = e.ApplyLiteralEdits([]LiteralEdit{identity, {Start: 0, End: 0, Text: "!"}})
+	if err != nil || !changed || e.Doc.Blocks[1].Kind != "table" || e.Text() != "!"+identity.Text {
+		t.Fatalf("mixed edits: changed=%v err=%v markdown=%q", changed, err, ExportMarkdown(e.Doc))
+	}
+	e.Undo()
+	if got := ExportMarkdown(e.Doc); got != before || e.CanUndo() {
+		t.Fatalf("undo mixed edits: %q", got)
+	}
+}
+
+func TestLiteralEditsLeaveCompositionPending(t *testing.T) {
+	e, tt := newTester("abc")
+	focus(e, tt)
+	e.SetSelection(0, 1)
+	tt.Compose("候选", 2)
+	changed, err := e.ApplyLiteralEdits([]LiteralEdit{{Start: 0, End: 1, Text: "A"}})
+	if changed || err == nil || !e.Composing() || e.CanUndo() || e.Text() != "abc" || e.Doc.PlainText() != "候选bc" {
+		t.Fatalf("plugin disturbed composition: changed=%v err=%v display=%q committed=%q", changed, err, e.Doc.PlainText(), e.Text())
+	}
+	tt.Type("选")
+	if got := e.Text(); got != "选bc" {
+		t.Fatalf("commit after rejected plugin edit: %q", got)
+	}
+}
+
+func TestLiteralEditsRejectSplitSurrogatePairs(t *testing.T) {
+	e := New("a🌞b\n")
+	e.SetSelection(1, 3)
+	for _, invalid := range []LiteralEdit{
+		{Start: 1, End: 2, Text: "x"},
+		{Start: 2, End: 3, Text: "x"},
+		{Start: 2, End: 2, Text: "!"},
+	} {
+		changed, err := e.ApplyLiteralEdits([]LiteralEdit{{Start: 3, End: 4, Text: "B"}, invalid})
+		if !errors.Is(err, ErrInvalidEditRange) || changed || e.Text() != "a🌞b" || e.CanUndo() || e.Anchor != 1 || e.Caret != 3 {
+			t.Fatalf("split surrogate %+v: changed=%v err=%v text=%q", invalid, changed, err, e.Text())
+		}
+	}
+	if changed, err := e.ApplyLiteralEdits([]LiteralEdit{{Start: 1, End: 3, Text: "月"}}); !changed || err != nil || e.Text() != "a月b" {
+		t.Fatalf("valid replacement: changed=%v err=%v text=%q", changed, err, e.Text())
+	}
+}
