@@ -340,7 +340,9 @@ func (a *App) replaceDoc(text string) {
 		d.board.PreserveViewport(old.board)
 		d.boardReadOnly = old.boardReadOnly
 	} else if old.isPDF() && d.isPDF() {
+		zoom, fit := old.pdf.ViewState()
 		page, frac := old.pdf.Position()
+		d.pdf.RestoreViewState(zoom, fit)
 		d.pdf.RestorePosition(page, frac)
 		d.pdf.SidebarOpen = old.pdf.SidebarOpen
 	} else if old.isBook() && d.isBook() {

@@ -583,6 +583,7 @@ func (a *App) runPaletteAction(act action) {
 }
 
 func (a *App) replaceReferences(old, replacement *document) {
+	preserveDocumentViewState(old, replacement)
 	if a.doc == old {
 		a.doc = replacement
 	}

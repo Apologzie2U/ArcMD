@@ -66,6 +66,7 @@ type BookOptions struct {
 	Column     float32
 	FullWidth  bool
 	Zoom       float32
+	ZoomFunc   func() float32
 	OnZoom     func(float32)
 
 	PinnedChapter int // 1-based pinned chapter for EPUB embeds when > 0
@@ -1074,6 +1075,9 @@ func BookView(v *BookViewer, opts BookOptions) ui.Element {
 					}
 
 					zoom := opts.Zoom
+					if opts.ZoomFunc != nil {
+						zoom = ui.Untrack(opts.ZoomFunc)
+					}
 					onZoom := opts.OnZoom
 					if opts.Compact || v.ShowSource {
 						zoom = 0
@@ -1117,7 +1121,7 @@ func BookView(v *BookViewer, opts BookOptions) ui.Element {
 							opts.CreateCard(text, loc, label)
 						}
 					}
-					View(ed, Options{
+					edOpts := Options{
 						Width:              availW,
 						Theme:              t,
 						Page:               pg,
@@ -1154,7 +1158,17 @@ func BookView(v *BookViewer, opts BookOptions) ui.Element {
 							}
 						},
 						Footer: footerFn,
-					}).Key(edKey)
+					}
+					View(ed, edOpts).Key(edKey)
+					if opts.ZoomFunc != nil && !opts.Compact && !v.ShowSource {
+						ui.Watch(opts.ZoomFunc, func(next, prev float32) {
+							if next != prev {
+								updated := edOpts
+								updated.Zoom = next
+								ed.SetOptions(updated)
+							}
+						})
+					}
 				}
 
 			})

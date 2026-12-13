@@ -92,6 +92,9 @@ type document struct {
 	baselineRuns               map[string][16]byte
 	baselineOrigRuns           map[string][]model.Run
 	loadErr                    error
+	hasDocZoom                 bool
+	docZoom                    float32
+	baseZoom                   float32
 	preview                    string
 	previewScroll              sourceScrollPosition
 	previewCaret               int
@@ -268,6 +271,7 @@ func (a *App) openDoc(sp *space.Space, rel, text string, preferSource bool) *doc
 	if d != nil && a != nil {
 		d.prefs = a.prefs
 		d.historyRoot = a.historyRoot(sp)
+		d.baseZoom = a.defaultPageZoom()
 	}
 	return d
 }

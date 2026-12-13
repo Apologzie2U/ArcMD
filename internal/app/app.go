@@ -1393,8 +1393,12 @@ func (a *App) showIn(sp *space.Space, rel string, shown ...func(*document)) bool
 		if !resident.dirty() && resident.diskText != text {
 			replacement := a.openDoc(sp, rel, text, resident.source)
 			if resident.isPDF() && replacement.isPDF() {
+				zoom, fit := resident.pdf.ViewState()
 				page, frac := resident.pdf.Position()
+				replacement.pdf.RestoreViewState(zoom, fit)
 				replacement.pdf.RestorePosition(page, frac)
+			} else if resident.isWhiteboard() && replacement.isWhiteboard() {
+				replacement.board.PreserveViewport(resident.board)
 			} else if resident.isBook() && replacement.isBook() {
 				ch, sy := resident.book.Position()
 				replacement.book.RestorePosition(ch, sy)
@@ -1589,8 +1593,12 @@ func (a *App) reload() {
 	}
 	next := a.openDoc(a.doc.space, rel, text, source)
 	if a.doc.isPDF() && next.isPDF() {
+		zoom, fit := a.doc.pdf.ViewState()
 		page, frac := a.doc.pdf.Position()
+		next.pdf.RestoreViewState(zoom, fit)
 		next.pdf.RestorePosition(page, frac)
+	} else if a.doc.isWhiteboard() && next.isWhiteboard() {
+		next.board.PreserveViewport(a.doc.board)
 	} else if a.doc.isBook() && next.isBook() {
 		ch, sy := a.doc.book.Position()
 		next.book.RestorePosition(ch, sy)
@@ -1598,6 +1606,11 @@ func (a *App) reload() {
 		next.book.ShowSource = a.doc.book.ShowSource
 	} else if a.doc.isMDZ() && next.isMDZ() {
 		next.mdz.preserveFrom(a.doc.mdz)
+	} else if a.doc.ed != nil && next.ed != nil {
+		next.ed.Scroll.SetY(a.doc.ed.Scroll.Y())
+		if source && next.source {
+			next.previewScroll.SetY(a.doc.previewScroll.Y())
+		}
 	}
 	a.search.writeSeq++
 	next.savedSeq = a.search.writeSeq

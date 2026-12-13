@@ -13,11 +13,35 @@ import (
 
 var pageZoomPresets = []float32{0.75, 1.00, 1.25, 1.50, 2.00}
 
-func (a *App) pageZoom() float32 {
-	if a.prefs == nil {
+func (a *App) defaultPageZoom() float32 {
+	if a == nil || a.prefs == nil {
 		return prefs.DefaultPageZoom
 	}
 	return a.prefs.Zoom()
+}
+
+// pageZoomFor returns the effective zoom factor for document d. Documents with
+// a saved per-file zoom keep their own zoom independently across split panes
+// and standalone windows; open documents without a saved zoom keep the default
+// zoom active when they were opened so zooming another document does not
+// silently rescale them.
+func (a *App) pageZoomFor(d *document) float32 {
+	if d != nil {
+		if d.hasDocZoom {
+			return prefs.NormalizePageZoom(d.docZoom)
+		}
+		if d.baseZoom > 0 {
+			return prefs.NormalizePageZoom(d.baseZoom)
+		}
+	}
+	return a.defaultPageZoom()
+}
+
+func (a *App) pageZoom() float32 {
+	if a != nil && !a.updates.whatsNewOpen && a.doc != nil && a.canZoomPage(a.doc) {
+		return a.pageZoomFor(a.doc)
+	}
+	return a.defaultPageZoom()
 }
 
 func pageZoomPercent(z float32) int {
@@ -44,20 +68,48 @@ func (a *App) overlayBlocksZoom() bool {
 	return a.modalBlocksSidebarKeys() || a.gitChanges.open || a.mergeUI.open || a.dbPeek.open
 }
 
-func (a *App) setPageZoom(zoom float32) {
-	if a.prefs == nil {
+func (a *App) setPageZoomFor(d *document, zoom float32) {
+	if a == nil || a.prefs == nil {
 		return
 	}
 	next := prefs.NormalizePageZoom(zoom)
-	if next == a.prefs.Zoom() {
+	docChanged := false
+	if d != nil && a.canZoomPage(d) {
+		prev := a.pageZoomFor(d)
+		if !d.hasDocZoom || math.Abs(float64(d.docZoom-next)) >= 0.002 {
+			d.hasDocZoom = true
+			d.docZoom = next
+			a.rememberReadingPosition(d)
+			docChanged = math.Abs(float64(prev-next)) >= 0.002
+		}
+	}
+	if next != a.prefs.Zoom() {
+		if next == prefs.DefaultPageZoom {
+			a.prefs.PageZoom = 0
+		} else {
+			a.prefs.PageZoom = next
+		}
+		a.savePrefs()
+	} else if docChanged {
+		a.optionsRevision++
+		a.modelChanged()
+	}
+}
+
+func (a *App) stepPageZoomFor(d *document, delta int) {
+	a.setPageZoomFor(d, prefs.StepPageZoom(a.pageZoomFor(d), delta))
+}
+
+func (a *App) resetPageZoomFor(d *document) {
+	a.setPageZoomFor(d, prefs.DefaultPageZoom)
+}
+
+func (a *App) setPageZoom(zoom float32) {
+	if a != nil && a.updates.whatsNewOpen {
+		a.setPageZoomFor(nil, zoom)
 		return
 	}
-	if next == prefs.DefaultPageZoom {
-		a.prefs.PageZoom = 0
-	} else {
-		a.prefs.PageZoom = next
-	}
-	a.savePrefs()
+	a.setPageZoomFor(a.doc, zoom)
 }
 
 func (a *App) stepPageZoom(delta int) {
@@ -69,15 +121,23 @@ func (a *App) resetPageZoom() {
 }
 
 func (a *App) pageZoomMenu(m *editor.PopupMenu) {
-	z := a.pageZoom()
+	if a != nil && a.updates.whatsNewOpen {
+		a.pageZoomMenuFor(nil, m)
+		return
+	}
+	a.pageZoomMenuFor(a.doc, m)
+}
+
+func (a *App) pageZoomMenuFor(d *document, m *editor.PopupMenu) {
+	z := a.pageZoomFor(d)
 	a.menuKey(m.Item(i18n.T("放大页面")), "zoom-in").Disabled(z >= prefs.MaxPageZoom).OnClick(func() {
-		a.stepPageZoom(1)
+		a.stepPageZoomFor(d, 1)
 	})
 	a.menuKey(m.Item(i18n.T("缩小页面")), "zoom-out").Disabled(z <= prefs.MinPageZoom).OnClick(func() {
-		a.stepPageZoom(-1)
+		a.stepPageZoomFor(d, -1)
 	})
 	a.menuKey(m.Item(i18n.T("重置为 100%")), "zoom-reset").Disabled(z == prefs.DefaultPageZoom).OnClick(func() {
-		a.resetPageZoom()
+		a.resetPageZoomFor(d)
 	})
 	m.Separator()
 	curPct := pageZoomPercent(z)
@@ -85,23 +145,23 @@ func (a *App) pageZoomMenu(m *editor.PopupMenu) {
 		pct := pageZoomPercent(preset)
 		val := preset
 		menuChoiceItem(m, fmt.Sprintf("%d%%", pct), curPct == pct).OnClick(func() {
-			a.setPageZoom(val)
+			a.setPageZoomFor(d, val)
 		})
 	}
 }
 
 func (a *App) showPageZoomButton(d *document) bool {
-	return a.canZoomPage(d) && a.pageZoom() != prefs.DefaultPageZoom
+	return a.canZoomPage(d) && a.pageZoomFor(d) != prefs.DefaultPageZoom
 }
 
 // pageZoomButton draws a subtle percentage pill in the top-right corner when
 // page zoom differs from 100%, staying hidden at 100% to keep the bar calm.
 func (a *App) pageZoomButton(d *document) ui.Element {
 	c := ui.Current()
-	pct := pageZoomPercent(a.pageZoom())
+	pct := pageZoomPercent(a.pageZoomFor(d))
 	t := c.Theme()
 	tip := a.withKey(fmt.Sprintf(i18n.T("页面缩放：%d%%"), pct), "zoom-reset")
-	b := a.menuButton(a.pageZoomMenu)
+	b := a.menuButton(func(m *editor.PopupMenu) { a.pageZoomMenuFor(d, m) })
 	b.Key("page-zoom").Style(s.Height(28), s.Padding(0, 8, 0, 8), s.Radius(7), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).
 		Label(i18n.T("页面缩放")).Tooltip(tip)
 	b.Style(s.Hover(s.Background(hoverFill(t))))

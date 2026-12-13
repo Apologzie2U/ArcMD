@@ -343,6 +343,36 @@ func (v *PDFViewer) StepPage(delta int) {
 	}
 }
 
+// ViewState returns the active zoom factor and fit mode for persistence.
+func (v *PDFViewer) ViewState() (zoom float32, fitMode PDFFitMode) {
+	if v == nil {
+		return 1.0, PDFFitWidth
+	}
+	z := v.Zoom
+	if z < 0.25 || z > 4.0 {
+		z = 1.0
+	}
+	return z, v.FitMode
+}
+
+// RestoreViewState restores a previously saved zoom factor and fit mode without
+// clobbering any pending page/fraction jump.
+func (v *PDFViewer) RestoreViewState(zoom float32, fitMode PDFFitMode) {
+	if v == nil {
+		return
+	}
+	if fitMode > PDFFreeZoom {
+		fitMode = PDFFitWidth
+	}
+	if zoom >= 0.25 && zoom <= 4.0 {
+		v.Zoom = zoom
+	} else {
+		v.Zoom = 1.0
+	}
+	v.FitMode = fitMode
+	v.changed()
+}
+
 // SetZoom updates zoom clamped to [0.25, 4.0] and switches to free zoom mode.
 func (v *PDFViewer) SetZoom(z float32) {
 	if v == nil {
@@ -352,19 +382,38 @@ func (v *PDFViewer) SetZoom(z float32) {
 	if math.Abs(float64(clamped-v.Zoom)) < 0.001 && v.FitMode == PDFFreeZoom {
 		return
 	}
-	prevMax := v.Scroll.MaxY()
-	frac := float32(0)
-	if prevMax > 0 {
-		frac = min(max(v.Scroll.Y()/prevMax, 0), 1)
+	// Capture the page-relative offset against the old layout before zooming.
+	if v.Scroll.MaxY() > 0 {
+		v.pendingJumpPage, v.pendingJumpFrac = v.Position()
+		v.pendingInstant = true
 	}
 	v.FitMode = PDFFreeZoom
 	v.Zoom = clamped
-	if prevMax > 0 {
-		// Preserve approximate reading position across zoom changes.
-		v.pendingJumpPage = v.CurrentPage
-		v.pendingInstant = true
-		_ = frac
+	v.changed()
+}
+
+// SetFitMode switches the PDF fit mode while preserving the page-relative
+// scroll offset across the resulting layout change.
+func (v *PDFViewer) SetFitMode(mode PDFFitMode) {
+	if v == nil {
+		return
 	}
+	if mode > PDFFreeZoom {
+		mode = PDFFitWidth
+	}
+	nextZoom := v.Zoom
+	if mode == PDFFitWidth {
+		nextZoom = 1.0
+	}
+	if v.FitMode == mode && math.Abs(float64(nextZoom-v.Zoom)) < 0.001 {
+		return
+	}
+	if v.Scroll.MaxY() > 0 {
+		v.pendingJumpPage, v.pendingJumpFrac = v.Position()
+		v.pendingInstant = true
+	}
+	v.FitMode = mode
+	v.Zoom = nextZoom
 	v.changed()
 }
 
@@ -839,9 +888,7 @@ func PDFView(v *PDFViewer, opts PDFOptions) ui.Element {
 		v.SetZoom(v.effectiveZoom() / 1.15)
 	})
 	root.OnShortcut(ui.Cmd, ui.Key0, func() {
-		v.FitMode = PDFFitWidth
-		v.Zoom = 1.0
-		v.changed()
+		v.SetFitMode(PDFFitWidth)
 	})
 	navigate := func(mod ui.Modifiers, key ui.Key, run func()) {
 		root.OnShortcut(mod, key, func() {
@@ -1271,14 +1318,10 @@ func (v *PDFViewer) buildContextMenu(m *PopupMenu, opts PDFOptions) {
 	}
 	m.Separator()
 	GlassMenuItem(m, iconFit, i18n.T("适应宽度")).OnClick(func() {
-		defer v.changed()
-		v.FitMode = PDFFitWidth
-		v.Zoom = 1.0
-		v.changed()
+		v.SetFitMode(PDFFitWidth)
 	})
 	GlassMenuItem(m, iconMaximize, i18n.T("适应整页")).OnClick(func() {
-		defer v.changed()
-		v.FitMode = PDFFitPage
+		v.SetFitMode(PDFFitPage)
 	})
 	if !opts.Compact {
 		spreadLabel := i18n.T("双页并排视图")
@@ -1640,9 +1683,7 @@ func (v *PDFViewer) floatingIslandView(t *ui.Theme, pg Page, wb WhiteboardStyle,
 				ui.Text(v.zoomPercentLabel()).Style(s.FontSize(12), s.FontWeight(500), s.TextColor(t.TextMuted), s.NoWrap(true))
 			})
 			zReset.OnClick(func() {
-				defer v.changed()
-				v.FitMode = PDFFitWidth
-				v.Zoom = 1.0
+				v.SetFitMode(PDFFitWidth)
 			})
 
 			zIn := pdfIconBtn("pdf-btn-zin", iconPlus, i18n.T("放大 (⌘+)"), false, pg, t)
@@ -1658,12 +1699,10 @@ func (v *PDFViewer) floatingIslandView(t *ui.Theme, pg Page, wb WhiteboardStyle,
 				}
 				fitBtn := pdfIconBtnActive("pdf-btn-fit", iconFit, fitTip, false, v.FitMode == PDFFitPage, pg, t)
 				fitBtn.OnClick(func() {
-					defer v.changed()
 					if v.FitMode == PDFFitPage {
-						v.FitMode = PDFFitWidth
-						v.Zoom = 1.0
+						v.SetFitMode(PDFFitWidth)
 					} else {
-						v.FitMode = PDFFitPage
+						v.SetFitMode(PDFFitPage)
 					}
 				})
 			}

@@ -2145,6 +2145,7 @@ func (b *Board) buildContextMenu(m *PopupMenu, readClip func() string, writeClip
 		m.Separator()
 	}
 	GlassMenuItem(m, iconFit, i18n.T("适应画布")).OnClick(func() {
+		b.userViewport = false
 		b.FitToContent(b.lastRect)
 		b.changed()
 	})

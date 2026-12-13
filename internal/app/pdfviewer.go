@@ -72,6 +72,7 @@ func (d *document) reopenPDF() {
 		return
 	}
 	oldPage, oldFrac := d.pdf.Position()
+	oldZoom, oldFit := d.pdf.ViewState()
 	oldSidebar := d.pdf.SidebarOpen
 	d.pdf.Close()
 	full, err := resolveFile(d.space, d.rel)
@@ -89,8 +90,11 @@ func (d *document) reopenPDF() {
 	pdfDoc, openErr := pdfdoc.Open(full)
 	d.pdf = editor.NewPDFViewer(pdfDoc, openErr)
 	d.pdf.SidebarOpen = oldSidebar
-	if openErr == nil && (oldPage > 0 || oldFrac > 0) {
-		d.pdf.RestorePosition(oldPage, oldFrac)
+	if openErr == nil {
+		d.pdf.RestoreViewState(oldZoom, oldFit)
+		if oldPage > 0 || oldFrac > 0 {
+			d.pdf.RestorePosition(oldPage, oldFrac)
+		}
 	}
 }
 

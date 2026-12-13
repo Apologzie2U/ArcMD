@@ -228,14 +228,13 @@ func (a *App) windowView(w *docWindow) {
 			})
 			for id, delta := range map[string]int{"zoom-in": 1, "zoom-out": -1, "zoom-reset": 0} {
 				a.commandShortcut(id, func() {
-					if a.canZoomPage(d) {
-						a.withDocument(d, func() {
-							if delta == 0 {
-								a.resetPageZoom()
-							} else {
-								a.stepPageZoom(delta)
-							}
-						})
+					cur := w.doc
+					if cur != nil && a.canZoomPage(cur) {
+						if delta == 0 {
+							a.resetPageZoomFor(cur)
+						} else {
+							a.stepPageZoomFor(cur, delta)
+						}
 					}
 				})
 			}
@@ -264,15 +263,18 @@ func (a *App) windowView(w *docWindow) {
 				ui.Box().Style(s.Grow(1))
 
 				type winActionsState struct {
+					doc     *document
+					zoom    float32
 					winW    float32
 					dark    bool
 					blocked bool
 				}
 				ui.DynamicOn(func() winActionsState {
 					a.watchModel()
-					return winActionsState{c.Size().Get().Width, paperTheme.Get().Dark, a.docCaptionBlocked(d)}
+					cur := w.doc
+					return winActionsState{cur, a.pageZoomFor(cur), c.Size().Get().Width, paperTheme.Get().Dark, a.docCaptionBlocked(cur)}
 				}, func(st winActionsState) {
-					a.documentCornerWidth(d, st.winW)
+					a.documentCornerWidth(st.doc, st.winW)
 					winCap := a.docCaptionWindow(w)
 					t := ui.Current().Theme()
 					ui.Row().Key("window-actions").Style(s.NoShrink(true), s.Align(s.Center)).Children(func() {

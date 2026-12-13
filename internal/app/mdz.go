@@ -809,6 +809,20 @@ func (a *App) mdzView(d *document, width float32, focus bool) {
 		}
 		ui.Column().Key("mdz-editor-wrap").Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0), style.AlignSelf(style.Stretch)).Children(func() {
 			editor.View(ed, a.mdzEditorOptions(editorW, focus, showRail, d))
+			type mdzEditorConfig struct {
+				menuAccent style.Color
+				options    uint64
+				dark       bool
+				resizing   bool
+			}
+			ui.Watch(func() mdzEditorConfig {
+				a.watchModel()
+				return mdzEditorConfig{accentFill(a.look), a.optionsRevision, ui.Current().Theme().Dark, a.dockSliding || a.qa.resizing || a.splitResizing || a.sidebarResize.dragging}
+			}, func(next, prev mdzEditorConfig) {
+				if next != prev {
+					ed.SetOptions(a.mdzEditorOptions(editorW, focus, showRail, d))
+				}
+			})
 		})
 	})
 	if m.pendingOutline {
