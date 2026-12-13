@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"strings"
 	"testing"
 	"time"
@@ -100,7 +101,7 @@ func TestQACodeCardEmptyAndPlainLanguageFallback(t *testing.T) {
 		}
 		c.SetTheme(base)
 		ui.Column().Style(s.Width(340), s.Padding(12)).Children(func() {
-			qaMarkdownCode(blk)
+			qaMarkdownCode(blk, qaReadingStyle{scale: 1})
 		})
 	}, 380, 240)
 	tt.Frame()
@@ -129,5 +130,36 @@ func TestQACodeCardEmptyAndPlainLanguageFallback(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("Plain Text") {
 		t.Fatalf("expected clean render in light theme, got: %q", tt.Texts())
+	}
+}
+
+// A visual wrap must not insert a glyph that looks like part of the source.
+func TestQACodeSoftWrapDoesNotRenderHyphen(t *testing.T) {
+	const word = "HelloWorld"
+	const source = word + word
+	width := ui.ShapeText(word, s.Of(s.Font("monospace"), s.FontSize(25)), 0).Width
+	render := func(text string) *ui.Tester {
+		tt := ui.NewTester(func() {
+			ui.Column().Style(s.Width(width + 29)).Children(func() {
+				qaCodeText([]ui.Span{{Text: text}}, qaReadingStyle{scale: 2})
+			})
+		}, 320, 160)
+		t.Cleanup(tt.Close)
+		tt.Frame()
+		return tt
+	}
+	wrapped := render(source)
+	manual := render(word + "\n" + word)
+	if !bytes.Equal(wrapped.Image().Pix, manual.Image().Pix) {
+		t.Fatal("soft-wrapped code should paint the bare graphemes, without an extra hyphen")
+	}
+
+	// Keep the selectable text exact too, not just the card's Copy button.
+	r := qaTextBounds(t, wrapped, source)
+	wrapped.ClickAt(ui.Point{X: r.X + 18, Y: r.Y + 25})
+	wrapped.Key(ui.Cmd, ui.KeyA)
+	wrapped.Key(ui.Cmd, ui.KeyC)
+	if got := wrapped.Clipboard(); got != source {
+		t.Fatalf("selected code copied as %q, want %q", got, source)
 	}
 }

@@ -1566,6 +1566,7 @@ func (a *App) detachQASession(s *qaSession) {
 		t.stream.sync(t.answer, a.now)
 	}
 	a.setQASessionAllowsWrites(s, false)
+	s.cancelWheel()
 	clearQATOCState(s)
 	s.preview = qaPreviewState{}
 }

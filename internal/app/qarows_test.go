@@ -114,6 +114,20 @@ func TestQALongAnswerScrollAndStreaming(t *testing.T) {
 	if !tt.HasText("The newest paragraph continues.") {
 		t.Fatal("growing the final paragraph stopped following")
 	}
+	// A panel closed while following restores the end, not the row that
+	// happened to be at the top before more text arrived in the background.
+	a.toggleQA()
+	tt.Frame()
+	tt.Advance(slide)
+	turn.apply(agent.Event{Kind: agent.TextDelta, Text: strings.Repeat("\n\nMore while hidden.", 24) + "\n\nBack at the latest."})
+	a.modelChanged()
+	a.toggleQA()
+	tt.Frame()
+	tt.Advance(slide)
+	qaAdvance(tt, 2*time.Second)
+	if !s.list.AtEnd() || !tt.HasText("Back at the latest.") {
+		t.Fatal("reopening a following conversation restored a stale reading position")
+	}
 	a.clearQA()
 	tt.Frame()
 	if !tt.HasText("向「Personal」提问") {

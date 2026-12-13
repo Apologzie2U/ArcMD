@@ -326,3 +326,23 @@ func TestQAStreamStopReducedMotionAndCopy(t *testing.T) {
 		t.Fatalf("copy code: %q", tt.Clipboard())
 	}
 }
+
+// The composer can read its busy state before the list advances the final
+// presentation frame. A completed reveal must publish one more frame without
+// waiting for a click, and then let the panel go idle.
+func TestQAStreamPublishesIdleOnce(t *testing.T) {
+	const answer = "The final answer is already on screen."
+	turn := &qaTurn{answer: answer, revealing: true}
+	turn.view.animated, turn.view.animatedSource = true, answer
+	var wakes []time.Duration
+	tt := ui.NewTester(func() {
+		turn.stream.sync(answer, ui.Current().Now())
+		for range 2 {
+			turn.prepareStream(func(delay time.Duration) { wakes = append(wakes, delay) })
+		}
+	}, 240, 200)
+	tt.Frame()
+	if turn.revealing || !slices.Equal(wakes, []time.Duration{0}) {
+		t.Fatalf("retiring reveal did not publish exactly one idle update: revealing=%v wakes=%v", turn.revealing, wakes)
+	}
+}

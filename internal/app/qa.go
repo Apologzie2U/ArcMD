@@ -23,6 +23,7 @@ import (
 	"github.com/Ciao1019/ArcMD/internal/i18n"
 	"github.com/Ciao1019/ArcMD/internal/mdz"
 	"github.com/Ciao1019/ArcMD/internal/pdfdoc"
+	"github.com/Ciao1019/ArcMD/internal/prefs"
 	"github.com/Ciao1019/ArcMD/internal/spacefs"
 	"github.com/Ciao1019/ArcMD/internal/vault"
 	"github.com/Ciao1019/ArcMD/internal/whiteboard"
@@ -153,6 +154,13 @@ func (a *App) trackQAInputFocus(el ui.Element) {
 	ui.OnCleanup(func() { set(false) })
 }
 
+type qaWheelGlide struct {
+	active    bool
+	remaining float32
+	lastAt    time.Time
+	cancel    func()
+}
+
 // qaSession is one space's conversation.
 type qaSession struct {
 	spaceID string
@@ -167,9 +175,20 @@ type qaSession struct {
 	cancel    context.CancelFunc
 	list      *ui.ListElement[qaRow, qaRow]
 	scroll    *ui.ScrollState
+	wheel     qaWheelGlide
 	rows      []qaRow
 	rowState  []qaRowsState
 	preview   qaPreviewState
+}
+
+func (s *qaSession) cancelWheel() {
+	if s == nil {
+		return
+	}
+	if s.wheel.cancel != nil {
+		s.wheel.cancel()
+	}
+	s.wheel = qaWheelGlide{}
 }
 
 func (s *qaSession) running() bool {
@@ -660,12 +679,18 @@ func (a *App) askQA() {
 func (a *App) ask(spaceID, question string) {
 	defer a.modelChanged()
 	s := a.qaSession(spaceID)
+	if a.prefs.AssistantFollowMode() == prefs.AssistantScrollAlways {
+		s.cancelWheel()
+		if s.list == nil {
+			s.scroll = nil
+		} else {
+			// Resume following before the new rows are laid out. ScrollToEnd
+			// here would ask MyGo for the previous last row instead.
+			s.list.FollowEnd()
+		}
+	}
 	turn := &qaTurn{question: question, start: len(s.history), running: true}
 	s.turns = append(s.turns, turn)
-	if s.list != nil {
-		s.list.FollowEnd()
-		s.list.ScrollToEnd()
-	}
 	if err := a.qaReady(); err != nil {
 		turn.running, turn.err = false, err
 		return

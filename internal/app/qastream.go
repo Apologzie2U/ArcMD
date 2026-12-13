@@ -211,6 +211,7 @@ func (t *qaTurn) displayAnswer() string {
 
 func (t *qaTurn) prepareStream(wake func(time.Duration)) {
 	c := ui.Current()
+	wasRevealing := t.revealing
 	if !t.stream.initialized && !t.revealing {
 		t.stream.sync(t.answer, c.Now())
 	}
@@ -226,6 +227,11 @@ func (t *qaTurn) prepareStream(wake func(time.Duration)) {
 	}
 	if t.revealing && !t.running {
 		wake(time.Second / 60)
+	}
+	if wasRevealing && !t.revealing {
+		// Other parts of the panel may already have read the old busy
+		// state in this frame. Publish the end of presentation once more.
+		wake(0)
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 
 	"github.com/Ciao1019/ArcMD/internal/agent"
 	"github.com/Ciao1019/ArcMD/internal/i18n"
+	"github.com/Ciao1019/ArcMD/internal/prefs"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
@@ -368,7 +369,7 @@ func TestQAFitChip(t *testing.T) {
 		wantCompact bool
 		wantWidth   float32
 	}{
-		{"unconstrained", "+2", 1, -1, defaultLabel, "+2", false, qaChipWidth(measure, defaultLabel, "+2", leftPad, rightPad, false)},
+		{"unconstrained", "+2", 1, -1, defaultLabel, "+2", false, qaChipWidth(measure, defaultLabel, "+2", leftPad, rightPad, false, 1)},
 		{"narrow single", "", 2, 80, "2026…", "", false, 80},
 		{"tiny single", "", 2, 40, "2", "", true, 24},
 		{"medium multi", "+2", 3, 95, "202…", "+2", false, 94},
@@ -378,7 +379,7 @@ func TestQAFitChip(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := qaFitChipWith(measure, title, tc.extra, tc.num, leftPad, rightPad, tc.maxWidth)
+			got := qaFitChipWith(measure, title, tc.extra, tc.num, leftPad, rightPad, tc.maxWidth, 1)
 			if got.label != tc.wantLabel || got.extra != tc.wantExtra || got.compact != tc.wantCompact || got.width != tc.wantWidth {
 				t.Fatalf("qaFitChipWith() = %+v, want {label:%q extra:%q compact:%v width:%v}",
 					got, tc.wantLabel, tc.wantExtra, tc.wantCompact, tc.wantWidth)
@@ -395,19 +396,19 @@ func TestQAFitChipKeepsGraphemes(t *testing.T) {
 	for _, cluster := range []string{"#️⃣", "e\u0301", "🇨🇳", "👩‍💻"} {
 		t.Run(cluster, func(t *testing.T) {
 			title := "A" + cluster + "文档"
-			maxWidth := qaChipWidth(measure, "A字…", "", 0, 2, false)
-			got := qaFitChipWith(measure, title, "", 1, 0, 2, maxWidth)
+			maxWidth := qaChipWidth(measure, "A字…", "", 0, 2, false, 1)
+			got := qaFitChipWith(measure, title, "", 1, 0, 2, maxWidth, 1)
 			if got.compact || got.label != "A…" {
 				t.Errorf("truncating %q to width %v gave %+v, want A…", title, maxWidth, got)
 			}
 			want := "A" + cluster + "…"
-			maxWidth = qaChipWidth(measure, want, "", 0, 2, false)
-			got = qaFitChipWith(measure, title, "", 1, 0, 2, maxWidth)
+			maxWidth = qaChipWidth(measure, want, "", 0, 2, false, 1)
+			got = qaFitChipWith(measure, title, "", 1, 0, 2, maxWidth, 1)
 			if got.compact || got.label != want {
 				t.Errorf("width %v fits %q, got %+v", maxWidth, want, got)
 			}
 			title = "0123456789" + cluster + "文档"
-			got = qaFitChipWith(measure, title, "", 1, 0, 2, -1)
+			got = qaFitChipWith(measure, title, "", 1, 0, 2, -1, 1)
 			if got.compact || got.label != "0123456789…" {
 				t.Errorf("12-rune cap on %q gave %+v, want 0123456789…", title, got)
 			}
@@ -415,8 +416,8 @@ func TestQAFitChipKeepsGraphemes(t *testing.T) {
 	}
 	// A single combining sequence can exceed the entire title cap by itself.
 	title := "e" + strings.Repeat("\u0301", qaChipMaxRunes)
-	got := qaFitChipWith(measure, title, "", 2, 0, 2, -1)
-	if !got.compact || got.label != "2" || got.width != qaChipWidth(measure, "2", "", 0, 2, true) {
+	got := qaFitChipWith(measure, title, "", 2, 0, 2, -1, 1)
+	if !got.compact || got.label != "2" || got.width != qaChipWidth(measure, "2", "", 0, 2, true, 1) {
 		t.Errorf("unconstrained number badge for %q has layout %+v", title, got)
 	}
 }
@@ -489,8 +490,18 @@ func TestQATableCitationBoundsAndResize(t *testing.T) {
 	if math.Abs(float64(narrowPara.W-defaultPara.W)) > 0.5 {
 		t.Fatalf("paragraph chip width changed across resize: got %v want %v", narrowPara.W, defaultPara.W)
 	}
+	// A font change must invalidate the old shaped widths: both the compact
+	// pill and the link hit target still belong to the last cell at 200%.
+	a.prefs.AssistantFontSize = prefs.MaxAssistantFontSize
+	a.savePrefs()
+	tt.Resize(640, 940)
+	settle(tt)
+	largePara, _ := checkBounds("narrow enlarged")
+	if largePara.H <= narrowPara.H {
+		t.Fatalf("citation chip did not scale: %v to %v", narrowPara, largePara)
+	}
 	if err := tt.Click(multiLabel); err != nil {
-		t.Fatalf("clicking the final column at minimum width: %v", err)
+		t.Fatalf("clicking the enlarged final column at minimum width: %v", err)
 	}
 	tt.Frame()
 	if a.doc == nil || a.doc.rel != "2026年产品路线图与待办清单.md" {

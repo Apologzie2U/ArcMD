@@ -85,6 +85,7 @@ type qaTurnView struct {
 	byNum                      map[int]citeRef
 	numbers                    map[string]int
 	chipWidths                 map[string]float32
+	chipScale                  float32
 	doc                        *parser.Document
 	streaming                  bool
 	tailUnits                  int

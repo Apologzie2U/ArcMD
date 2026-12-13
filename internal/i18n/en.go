@@ -730,7 +730,17 @@ var en = map[string]string{
 	"正文":              "Text",
 	"正文 / 标题 1–6":     "Text / Headings 1–6",
 	"正文字体":            "Body font",
-	"正文字号":            "Body size",
+	"助手字号":            "Assistant text size",
+
+	"助手回复跟随":  "Follow assistant replies",
+	"智能跟随":    "Smart follow",
+	"发送后总是跟随": "Always follow after sending",
+	"只手动滚动":   "Manual scrolling",
+	"发送前已在底部时跟随；正在翻阅时保留位置。":  "Follow if you were at the bottom when sending. Otherwise, keep your place.",
+	"发送时前往最新内容；生成中往上滚可暂停跟随。": "Go to the latest when sending. Scroll up while the reply streams to pause.",
+	"新回复不自动滚动；仍可滚动或点「回到最新」。": "New replies do not scroll the view. You can still scroll or use Jump to latest.",
+
+	"正文字号": "Body size",
 	"正文的字体、页面宽度、字号与行距，所有文档共用。代码块保持等宽字体。": "The body's typeface, page width, size and leading, for every document. Code keeps its monospace.",
 	"此空间暂无文档。": "This space has no documents.",
 	"段落":       "Paragraph",

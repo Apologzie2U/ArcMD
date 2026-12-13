@@ -1086,57 +1086,45 @@ func (a *App) settingsAppearance(pal settingsLook) {
 		&a.prefs.Minimap, a.savePrefs)
 	settingsDivider(pal)
 
-	for idx, item := range []struct {
-		key   string
-		label string
-		value float32
-		step  float32
-		lo    float32
-		hi    float32
-		size  bool
-	}{
-		{"font-size", i18n.T("正文字号"), a.prefs.ReadingSize(), 1, 12, 28, true},
-		{"line-height", i18n.T("行距"), a.prefs.ReadingLine(), .1, 1.2, 2.2, false},
-	} {
-		if idx > 0 {
-			settingsDivider(pal)
-		}
-		ui.Row().Key(item.key).Style(style.Padding(13, 0), style.Gap(10), style.Align(style.Center)).Children(func() {
-			ui.Text(item.label).Style(style.FontSize(13.5), style.FontWeight(500), style.TextColor(pal.text), style.Grow(1))
+	stepperRow := func(key, label string, value, stepSize, lo, hi float32, set func(float32)) {
+		ui.Row().Key(key).Style(style.Padding(13, 0), style.Gap(10), style.Align(style.Center)).Children(func() {
+			ui.Text(label).Style(style.FontSize(13.5), style.FontWeight(500), style.TextColor(pal.text), style.Grow(1))
 
 			ui.Row().Key("stepper").Style(style.Height(32), style.Padding(3), style.Gap(2), style.Radius(9.5), style.Background(pal.segTrackBg), style.BorderWidth(1), style.BorderColor(pal.segTrackRim), style.Align(style.Center)).Children(func() {
-				step := func(k, label string, icon *ui.SVG, disabled bool, delta float32) {
+				step := func(k, aria string, icon *ui.SVG, disabled bool, delta float32) {
 					btn := ui.ButtonBase().Key(k).Style(style.Width(28), style.Height(26)).Style(style.Radius(6.5), style.Align(style.Center), style.Justify(style.Center)).
-						Focusable().Role(ui.RoleButton).Label(label).Disabled(disabled)
+						Focusable().Role(ui.RoleButton).Label(aria).Disabled(disabled)
 					ic := pal.text.Alpha(0.84)
 					if disabled {
 						ic = pal.muted.Alpha(0.40)
 					} else {
 						btn.Style(style.Cursor(style.CursorPointer)).Style(style.Background(pal.segThumbBg)).Style(style.BorderWidth(1), style.BorderColor(pal.segThumbRim))
-						{
-							btn.Style(style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Spread: 0, Color: pal.segThumbShadow}))
-						}
+						btn.Style(style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Spread: 0, Color: pal.segThumbShadow}))
 						btn.Style(style.Hover(style.Background(pal.btnHover), style.BorderWidth(1), style.BorderColor(pal.btnHoverBorder), style.TextColor(pal.text)), style.Pressed(style.Shadow(style.BoxShadow{})))
 					}
 					btn.Children(func() {
 						ui.Icon(icon).Style(style.FontSize(13), style.TextColor(ic))
 					})
 					btn.OnClick(func() {
-						if item.size {
-							a.prefs.FontSize = max(12, min(28, a.prefs.ReadingSize()+delta))
-						} else {
-							a.prefs.LineHeight = max(1.2, min(2.2, a.prefs.ReadingLine()+delta))
-						}
+						set(max(lo, min(hi, value+delta)))
 						a.savePrefs()
-						a.modelChanged()
 					})
 				}
-				step("dec", i18n.T("减小")+item.label, iconMinus, item.value <= item.lo+0.001, -item.step)
-				ui.Textf("%.2g", item.value).Style(style.Width(48), style.FontSize(13), style.FontWeight(600), style.TextColor(pal.text), style.TextAlign(style.Center), style.NoWrap(true))
-				step("inc", i18n.T("增大")+item.label, iconPlus, item.value >= item.hi-0.001, item.step)
+				step("dec", i18n.T("减小")+label, iconMinus, value <= lo+0.001, -stepSize)
+				ui.Textf("%.2g", value).Style(style.Width(48), style.FontSize(13), style.FontWeight(600), style.TextColor(pal.text), style.TextAlign(style.Center), style.NoWrap(true))
+				step("inc", i18n.T("增大")+label, iconPlus, value >= hi-0.001, stepSize)
 			})
 		})
 	}
+
+	stepperRow("font-size", i18n.T("正文字号"), a.prefs.ReadingSize(), 1, 12, 28, func(v float32) { a.prefs.FontSize = v })
+	settingsDivider(pal)
+	stepperRow("line-height", i18n.T("行距"), a.prefs.ReadingLine(), .1, 1.2, 2.2, func(v float32) { a.prefs.LineHeight = v })
+
+	settingsSection(pal, i18n.T("助手"), "")
+	stepperRow("assistant-font-size", i18n.T("助手字号"), a.prefs.AssistantReadingSize(), 1, prefs.MinAssistantFontSize, prefs.MaxAssistantFontSize, func(v float32) { a.prefs.AssistantFontSize = v })
+	settingsDivider(pal)
+	a.settingsAssistantScrollMode(pal)
 
 	settingsSection(pal, i18n.T("工具栏与样式"), "")
 	ui.Row().Key("toolbar-row").Style(style.Padding(14, 0), style.Gap(12), style.Align(style.Center)).Children(func() {
@@ -1171,6 +1159,7 @@ func (a *App) settingsAppearance(pal settingsLook) {
 	ui.Row().Style(style.Padding(14, 0, 2, 0), style.Align(style.Center)).Children(func() {
 		settingsBtn(pal, "appearance-reset", i18n.T("恢复默认外观"), sbtnSecondary, false).OnClick(func() {
 			a.prefs.FontSize, a.prefs.LineHeight, a.prefs.Font, a.prefs.Page, a.prefs.SidebarDensity, a.prefs.PaperPreset = 0, 0, "", "", "", ""
+			a.prefs.AssistantFontSize = 0
 			a.prefs.PreferPresetPaper = a.hasCustomPaper()
 			a.prefs.OutlineDensity, a.prefs.OutlinePosition, a.prefs.OutlineWidth = "", "", 0
 			a.prefs.SidebarWidth = 0
@@ -1179,6 +1168,44 @@ func (a *App) settingsAppearance(pal settingsLook) {
 			a.pageWidthBeforeFull = ""
 			a.savePrefs()
 			a.jumpDockToSidebar()
+		})
+	})
+}
+
+// settingsAssistantScrollMode changes follow behavior without scrolling the open conversation.
+func (a *App) settingsAssistantScrollMode(pal settingsLook) {
+	type choice struct {
+		mode        prefs.AssistantScrollMode
+		label, note string
+	}
+	modes := []choice{
+		{prefs.AssistantScrollSmart, "智能跟随", "发送前已在底部时跟随；正在翻阅时保留位置。"},
+		{prefs.AssistantScrollAlways, "发送后总是跟随", "发送时前往最新内容；生成中往上滚可暂停跟随。"},
+		{prefs.AssistantScrollManual, "只手动滚动", "新回复不自动滚动；仍可滚动或点「回到最新」。"},
+	}
+	ui.DynamicOn(func() prefs.AssistantScrollMode {
+		a.watchModel()
+		return a.prefs.AssistantFollowMode()
+	}, func(current prefs.AssistantScrollMode) {
+		selected := modes[0]
+		for _, c := range modes {
+			if c.mode == current {
+				selected = c
+			}
+		}
+		ui.Row().Key("assistant-scroll-mode").Style(style.Padding(14, 0), style.Gap(12), style.Align(style.Center)).Children(func() {
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2.5)).Children(func() {
+				ui.Text(i18n.T("助手回复跟随")).Style(style.FontSize(13.5), style.FontWeight(500), style.TextColor(pal.text))
+				ui.Text(i18n.T(selected.note)).Style(style.FontSize(12), style.LineHeight(1.45), style.TextColor(pal.muted))
+			})
+			a.settingsMenuBtn(pal, "mode", i18n.T(selected.label), func(m *editor.PopupMenu) {
+				for _, c := range modes {
+					menuChoiceItem(m, i18n.T(c.label), c.mode == current).OnClick(func() {
+						a.prefs.AssistantScrollMode = c.mode
+						a.savePrefs()
+					})
+				}
+			})
 		})
 	})
 }

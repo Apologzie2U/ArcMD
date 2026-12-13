@@ -204,13 +204,13 @@ func (a *App) qaMermaidCard(turn *qaTurn, b *qaBlock) {
 	// fenced block is still open during streaming.
 	c := ui.Current()
 	if turn != nil && (turn.running || turn.revealing || turn.view.streaming) && qaMermaidFenceOpen(b.raw) {
-		qaMarkdownCode(b)
+		qaMarkdownCode(b, a.qaReadingStyle())
 		return
 	}
 
 	diag, err := qaParseMermaid(b.text)
 	if err != nil {
-		qaMarkdownCode(b)
+		qaMarkdownCode(b, a.qaReadingStyle())
 		return
 	}
 
@@ -280,9 +280,7 @@ func (a *App) qaMermaidCard(turn *qaTurn, b *qaBlock) {
 			// Body: native vector diagram preview or highlighted Mermaid source.
 			if state.showSource {
 				spans := editor.CodeSpansFor("mermaid", b.text, pg)
-				ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX)).Key("scroll").Children(func() {
-					ui.Spans(spans).Key("code").Style(style.Font("monospace"), style.FontSize(12.5), style.LineHeight(1.62), style.NoWrap(true), style.Padding(10, 14, 12, 14)).Selectable()
-				})
+				qaCodeText(spans, a.qaReadingStyle())
 			} else {
 				estW := float32(320)
 				if state.canvasW > 40 {

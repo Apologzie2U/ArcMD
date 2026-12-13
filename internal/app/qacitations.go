@@ -387,22 +387,28 @@ func qaChipName(title string) string {
 	return name
 }
 
-var qaChipTextStyle = style.Of(style.FontSize(11), style.FontWeight(500))
+func qaChipTextStyle(scale float32) style.Attr {
+	return style.Of(style.FontSize(11*scale), style.FontWeight(500))
+}
 
 func measureSpan(span ui.Span) (float32, float32) {
 	return textlayout.ShapeText(span.Text, span.Style, 0).Size()
 }
 
-func qaChipTextWidth(turn *qaTurn, s string) float32 {
+func qaChipTextWidth(turn *qaTurn, s string, scale float32) float32 {
 	if s == "" {
 		return 0
 	}
-	if turn != nil && turn.view.chipWidths != nil {
+	if turn != nil {
+		if turn.view.chipScale != scale {
+			clear(turn.view.chipWidths)
+			turn.view.chipScale = scale
+		}
 		if w, ok := turn.view.chipWidths[s]; ok {
 			return w
 		}
 	}
-	w, _ := textlayout.ShapeText(s, qaChipTextStyle, 0).Size()
+	w, _ := textlayout.ShapeText(s, qaChipTextStyle(scale), 0).Size()
 	w = float32(math.Ceil(float64(w)))
 	if turn != nil {
 		if turn.view.chipWidths == nil {
@@ -414,7 +420,7 @@ func qaChipTextWidth(turn *qaTurn, s string) float32 {
 }
 
 type qaDrawnChip struct {
-	at        int
+	scale     float32
 	leftPad   float32
 	rightPad  float32
 	compact   bool
@@ -435,30 +441,30 @@ type qaChipLayout struct {
 	width   float32
 }
 
-func qaChipWidth(measure func(string) float32, label, extra string, leftPad, rightPad float32, compact bool) float32 {
+func qaChipWidth(measure func(string) float32, label, extra string, leftPad, rightPad float32, compact bool, scale float32) float32 {
 	w := leftPad + rightPad + measure(label)
 	if compact {
-		w += 2 * qaChipCompactPadX
+		w += 2 * qaChipCompactPadX * scale
 	} else {
-		w += 2 + qaChipMonoSize + 4 + 6
+		w += (2 + qaChipMonoSize + 4 + 6) * scale
 	}
 	if extra != "" {
-		w += 4 + measure(extra)
+		w += 4*scale + measure(extra)
 	}
 	return w
 }
 
-func qaFitChip(turn *qaTurn, title, extra string, num int, leftPad, rightPad, maxWidth float32) qaChipLayout {
+func qaFitChip(turn *qaTurn, title, extra string, num int, leftPad, rightPad, maxWidth, scale float32) qaChipLayout {
 	return qaFitChipWith(func(s string) float32 {
-		return qaChipTextWidth(turn, s)
-	}, title, extra, num, leftPad, rightPad, maxWidth)
+		return qaChipTextWidth(turn, s, scale)
+	}, title, extra, num, leftPad, rightPad, maxWidth, scale)
 }
 
-func qaFitChipWith(measure func(string) float32, title, extra string, num int, leftPad, rightPad, maxWidth float32) qaChipLayout {
+func qaFitChipWith(measure func(string) float32, title, extra string, num int, leftPad, rightPad, maxWidth, scale float32) qaChipLayout {
 	name := qaChipName(title)
 	rs := []rune(name)
 	if len(rs) <= qaChipMaxRunes {
-		w := qaChipWidth(measure, name, extra, leftPad, rightPad, false)
+		w := qaChipWidth(measure, name, extra, leftPad, rightPad, false, scale)
 		if maxWidth < 0 || w <= maxWidth {
 			return qaChipLayout{label: name, extra: extra, width: w}
 		}
@@ -467,10 +473,10 @@ func qaFitChipWith(measure func(string) float32, title, extra string, num int, l
 	// Keep a rune for the ellipsis. Ask the text engine where each earlier
 	// grapheme starts so a shorter label never shows only part of a character.
 	prefix := rs[:min(len(rs), qaChipMaxRunes)]
-	layout := ui.ShapeText(string(prefix), qaChipTextStyle, 0)
+	layout := ui.ShapeText(string(prefix), qaChipTextStyle(scale), 0)
 	for end := layout.PreviousBoundary(len(prefix)); end > 0; end = layout.PreviousBoundary(end) {
 		label := strings.TrimSpace(string(prefix[:end])) + "…"
-		if w := qaChipWidth(measure, label, extra, leftPad, rightPad, false); maxWidth < 0 || w <= maxWidth {
+		if w := qaChipWidth(measure, label, extra, leftPad, rightPad, false, scale); maxWidth < 0 || w <= maxWidth {
 			return qaChipLayout{label: label, extra: extra, width: w}
 		}
 	}
@@ -480,13 +486,13 @@ func qaFitChipWith(measure func(string) float32, title, extra string, num int, l
 		numLabel = strconv.Itoa(num)
 	}
 	if extra != "" {
-		if cw := qaChipWidth(measure, numLabel, extra, leftPad, rightPad, true); maxWidth < 0 || cw <= maxWidth {
+		if cw := qaChipWidth(measure, numLabel, extra, leftPad, rightPad, true, scale); maxWidth < 0 || cw <= maxWidth {
 			return qaChipLayout{label: numLabel, extra: extra, compact: true, width: cw}
 		}
 	}
 	// MyGo only treats spans with ObjectWidth > 0 as inline objects (0 renders U+FFFC),
 	// so keep a positive floor when clamping an ultra-narrow cell.
-	cw := qaChipWidth(measure, numLabel, "", leftPad, rightPad, true)
+	cw := qaChipWidth(measure, numLabel, "", leftPad, rightPad, true, scale)
 	if maxWidth >= 0 {
 		cw = max(1, min(cw, maxWidth))
 	}
@@ -509,35 +515,38 @@ func paintQAChipObject(p *ui.Painter, ch qaDrawnChip, r ui.Rect) {
 		p.FocusRing(pill, rad)
 	}
 
-	label := textlayout.ShapeText(ch.label, qaChipTextStyle, 0)
+	scale := ch.scale
+	fontStyle := qaChipTextStyle(scale)
+	label := textlayout.ShapeText(ch.label, fontStyle, 0)
 	lw, lh := label.Size()
-	x := pill.X + qaChipCompactPadX
+	x := pill.X + qaChipCompactPadX*scale
 	if ch.compact {
 		if ch.extra == "" {
 			x = pill.X + (pill.W-lw)/2
 		}
 	} else {
-		mono := ui.Rect{X: pill.X + 2, Y: pill.Y + (pill.H-qaChipMonoSize)/2, W: qaChipMonoSize, H: qaChipMonoSize}
-		font, ink := style.FontSize(10.5), ch.ink
+		monoSize := qaChipMonoSize * scale
+		mono := ui.Rect{X: pill.X + 2*scale, Y: pill.Y + (pill.H-monoSize)/2, W: monoSize, H: monoSize}
+		font, ink := style.FontSize(10.5*scale), ch.ink
 		if !ch.isEmoji {
-			p.Fill(mono, ch.monoBg, qaChipMonoSize/2)
-			font, ink = style.Of(style.FontSize(9.5), style.FontWeight(600)), ch.monoInk
+			p.Fill(mono, ch.monoBg, monoSize/2)
+			font, ink = style.Of(style.FontSize(9.5*scale), style.FontWeight(600)), ch.monoInk
 		}
 		glyph := textlayout.ShapeText(ch.monogram, font, 0)
 		mw, mh := glyph.Size()
 		glyph.Draw(p, mono.X+(mono.W-mw)/2, mono.Y+(mono.H-mh)/2, ink)
-		x = mono.X + mono.W + 4
+		x = mono.X + mono.W + 4*scale
 	}
 
 	draw := func() {
 		label.Draw(p, x, pill.Y+(pill.H-lh)/2, ch.ink)
 		if ch.extra != "" {
-			extra := textlayout.ShapeText(ch.extra, qaChipTextStyle, 0)
+			extra := textlayout.ShapeText(ch.extra, fontStyle, 0)
 			_, eh := extra.Size()
-			extra.Draw(p, x+float32(math.Ceil(float64(lw)))+4, pill.Y+(pill.H-eh)/2, scaleAlpha(ch.ink, 0.60))
+			extra.Draw(p, x+float32(math.Ceil(float64(lw)))+4*scale, pill.Y+(pill.H-eh)/2, scaleAlpha(ch.ink, 0.60))
 		}
 	}
-	if ch.compact && ch.extra == "" && pill.W < 2*qaChipCompactPadX+float32(math.Ceil(float64(lw))) {
+	if ch.compact && ch.extra == "" && pill.W < 2*qaChipCompactPadX*scale+float32(math.Ceil(float64(lw))) {
 		p.Clip(pill, rad, draw)
 	} else {
 		draw()
@@ -563,9 +572,21 @@ func qaMonogram(title string, size, radius float32, cols qaCitationLook) ui.Elem
 	})
 }
 
+// qaCitationScale applies gentle damped scaling to citation chrome (inline
+// source chips, collapsed/expanded sources list, and hover preview cards) so
+// metadata stays legible at larger assistant text sizes without overwhelming
+// the main answer prose.
+func qaCitationScale(scale float32) float32 {
+	if scale <= 0 {
+		return 1
+	}
+	return 1 + (scale-1)*0.36
+}
+
 // qaCitationPreview renders Kokonut UI's warm-gliding floating preview card
 // above (or below) the active inline source chip.
 func (a *App) qaCitationPreview(s *qaSession) {
+	scale := qaCitationScale(a.qaReadingStyle().scale)
 	c := ui.Current()
 	p := &s.preview
 	if !p.open || p.turn == nil || len(p.nums) == 0 {
@@ -608,14 +629,14 @@ func (a *App) qaCitationPreview(s *qaSession) {
 				for _, ref := range refs {
 					ui.Column().Key(fmt.Sprintf("src-%d", ref.n)).Style(style.Padding(10), style.Radius(8), style.Gap(5)).Children(func() {
 						ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-							qaMonogram(ref.title, 16, 4, cols)
-							ui.Text(qaPreviewOrigin(ref)).Style(style.FontSize(11.5), style.TextColor(cols.cardMuted), style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
+							qaMonogram(ref.title, 16*scale, 4*scale, cols)
+							ui.Text(qaPreviewOrigin(ref)).Style(style.FontSize(11.5*scale), style.TextColor(cols.cardMuted), style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
 							ui.Spacer()
-							ui.Text(strconv.Itoa(ref.n)).Style(style.FontSize(11.5), style.FontFeatures("tnum"), style.TextColor(cols.cardMuted), style.NoWrap(true), style.NoShrink(true))
+							ui.Text(strconv.Itoa(ref.n)).Style(style.FontSize(11.5*scale), style.FontFeatures("tnum"), style.TextColor(cols.cardMuted), style.NoWrap(true), style.NoShrink(true))
 						})
-						ui.Text(qaPreviewHeading(ref)).Style(style.FontSize(13.5), style.FontWeight(550), style.LineHeight(1.35), style.TextColor(cols.cardTitle), style.MaxLines(2))
+						ui.Text(qaPreviewHeading(ref)).Style(style.FontSize(13.5*scale), style.FontWeight(550), style.LineHeight(1.35), style.TextColor(cols.cardTitle), style.MaxLines(2))
 						if ref.excerpt != "" {
-							ui.Text(ref.excerpt).Style(style.FontSize(12), style.LineHeight(1.5), style.TextColor(cols.cardMuted), style.MaxLines(3))
+							ui.Text(ref.excerpt).Style(style.FontSize(12*scale), style.LineHeight(1.5), style.TextColor(cols.cardMuted), style.MaxLines(3))
 						}
 					})
 				}
@@ -683,6 +704,7 @@ func (a *App) qaSources(spaceID string, turn *qaTurn) {
 	t := c.Theme()
 	cols := qaCitationColors(t)
 	countLabel := qaSourcesCountLabel(len(refs))
+	scale := qaCitationScale(a.qaReadingStyle().scale)
 
 	ui.Column().Key("sources").Style(style.Padding(4, 0, 0, 0)).Children(func() {
 		ui.Row().Children(func() {
@@ -691,27 +713,30 @@ func (a *App) qaSources(spaceID string, turn *qaTurn) {
 			btn.Style(style.Hover(style.Background(cols.toggleHover)))
 			btn.Children(func() {
 				k := min(len(refs), 4)
-				stackW := float32(20 + max(0, k-1)*16)
-				ui.Box().Key("stack").Style(style.Width(stackW), style.Height(20)).Style(style.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
+				circleD := 20 * scale
+				stepX := 16 * scale
+				ringPad := 2 * scale
+				stackW := circleD + float32(max(0, k-1))*stepX
+				ui.Box().Key("stack").Style(style.Width(stackW), style.Height(circleD)).Style(style.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
 					for i := range k {
-						cx := r.X + float32(i)*16
-						p.Fill(ui.Rect{X: cx - 2, Y: r.Y - 2, W: 24, H: 24}, cols.stackRing, 12)
-						circle := ui.Rect{X: cx, Y: r.Y, W: 20, H: 20}
+						cx := r.X + float32(i)*stepX
+						p.Fill(ui.Rect{X: cx - ringPad, Y: r.Y - ringPad, W: circleD + 2*ringPad, H: circleD + 2*ringPad}, cols.stackRing, circleD/2+ringPad)
+						circle := ui.Rect{X: cx, Y: r.Y, W: circleD, H: circleD}
 						glyph, isEmoji := qaMonogramGlyph(refs[i].title)
 						if isEmoji {
-							p.Fill(circle, cols.monoFill, 10)
-							sp := ui.Span{Text: glyph, Style: style.Of(style.FontSize(11), style.TextColor(cols.monoInk))}
+							p.Fill(circle, cols.monoFill, circleD/2)
+							sp := ui.Span{Text: glyph, Style: style.Of(style.FontSize(11*scale), style.TextColor(cols.monoInk))}
 							mw, mh := measureSpan(sp)
 							p.RichText(circle.X+(circle.W-mw)/2, circle.Y+(circle.H-mh)/2, 0, sp)
 						} else {
-							p.Fill(circle, cols.monoFill, 10)
-							sp := ui.Span{Text: glyph, Style: style.Of(style.FontSize(9.5), style.FontWeight(600), style.TextColor(cols.monoInk))}
+							p.Fill(circle, cols.monoFill, circleD/2)
+							sp := ui.Span{Text: glyph, Style: style.Of(style.FontSize(9.5*scale), style.FontWeight(600), style.TextColor(cols.monoInk))}
 							mw, mh := measureSpan(sp)
 							p.RichText(circle.X+(circle.W-mw)/2, circle.Y+(circle.H-mh)/2, 0, sp)
 						}
 					}
 				})
-				ui.Text(countLabel).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(cols.toggleInk), style.NoWrap(true))
+				ui.Text(countLabel).Style(style.FontSize(12*scale), style.FontWeight(500), style.TextColor(cols.toggleInk), style.NoWrap(true))
 				rot := func() style.Transform {
 					a.watchModel()
 					if turn.sourcesOpen {
@@ -719,10 +744,11 @@ func (a *App) qaSources(spaceID string, turn *qaTurn) {
 					}
 					return style.Transform{}
 				}
-				ui.Box().Key("chev").Style(style.Width(14), style.Height(14)).Style(style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).
+				chevD := 14 * scale
+				ui.Box().Key("chev").Style(style.Width(chevD), style.Height(chevD)).Style(style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).
 					Style(style.Pose(rot), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: qaCiteEase}, Pose: true})).
 					Children(func() {
-						ui.Icon(iconChevronDown).Style(style.FontSize(13.5), style.TextColor(cols.chevInk))
+						ui.Icon(iconChevronDown).Style(style.FontSize(13.5*scale), style.TextColor(cols.chevInk))
 					})
 			})
 			btn.OnClick(func() {
@@ -755,25 +781,25 @@ func (a *App) qaSources(spaceID string, turn *qaTurn) {
 						a.modelChanged()
 					})
 					row.Children(func() {
-						ui.Text(strconv.Itoa(ref.n)).Style(style.Width(14), style.TextAlign(style.End), style.FontSize(12), style.FontFeatures("tnum"), style.TextColor(cols.rowMeta), style.NoWrap(true), style.NoShrink(true))
-						qaMonogram(ref.title, 16, 4, cols)
-						ui.Text(title).Style(style.FontSize(13), style.TextColor(cols.rowTitle), style.SingleLine(true), style.Grow(1), style.Shrink(1), style.MinWidth(0))
-						if sf := qaSourceShortFolder(ref.folder); sf != "" {
-							ui.Row().Style(style.Gap(3), style.Align(style.Center), style.NoShrink(true)).Children(func() {
-								ui.Text(sf).Style(style.FontSize(11.5), style.TextColor(cols.rowMeta), style.SingleLine(true), style.MaxWidth(56), style.Shrink(1), style.MinWidth(0))
-								ui.Text("·").Style(style.FontSize(11.5), style.TextColor(cols.rowMeta), style.NoWrap(true), style.NoShrink(true))
-								ui.Text(lines).Style(style.FontSize(11.5), style.TextColor(cols.rowMeta), style.NoWrap(true), style.NoShrink(true))
-							})
-						} else {
-							ui.Text(lines).Style(style.FontSize(11.5), style.TextColor(cols.rowMeta), style.NoWrap(true), style.NoShrink(true))
-						}
+						ui.Text(strconv.Itoa(ref.n)).Style(style.MinWidth(14*scale), style.TextAlign(style.End), style.FontSize(12*scale), style.FontFeatures("tnum"), style.TextColor(cols.rowMeta), style.NoWrap(true), style.NoShrink(true))
+						qaMonogram(ref.title, 16*scale, 4*scale, cols)
+						// Keep the title and location readable even at 200% in a narrow
+						// panel. Let the location move to its own line when necessary.
+						ui.Row().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Wrap(true), style.GapX(6), style.GapY(2), style.Align(style.Center)).Children(func() {
+							ui.Text(title).Style(style.FontSize(13*scale), style.TextColor(cols.rowTitle), style.Grow(1), style.Shrink(1), style.MinWidth(0))
+							location := lines
+							if sf := qaSourceShortFolder(ref.folder); sf != "" {
+								location = sf + " · " + lines
+							}
+							ui.Text(location).Style(style.FontSize(11.5*scale), style.TextColor(cols.rowMeta), style.Shrink(1), style.MinWidth(0))
+						})
 						arrowCol := func() style.Color {
 							if active() {
 								return cols.arrowHover
 							}
 							return cols.arrowInk
 						}
-						ui.Icon(iconArrowUpRight).Style(style.FontSize(13.5), style.TextColor(arrowCol), style.NoShrink(true))
+						ui.Icon(iconArrowUpRight).Style(style.FontSize(13.5*scale), style.TextColor(arrowCol), style.NoShrink(true))
 					})
 					row.OnClick(func() {
 						a.openCitation(spaceID, ref.cite)

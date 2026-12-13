@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -24,6 +25,52 @@ const (
 	qaMaxWidth    = prefs.MaxAssistantWidth
 	qaMinDocWidth = float32(280)
 )
+
+type qaReadingStyle struct {
+	scale      float32
+	codeNoWrap bool
+}
+
+// Keep the conversation's type hierarchy proportional without zooming controls,
+// diagrams or the document. The panel-only renderer is also used without an App.
+func (a *App) qaReadingStyle() qaReadingStyle {
+	if a == nil || a.prefs == nil {
+		return qaReadingStyle{scale: 1}
+	}
+	return qaReadingStyle{a.prefs.AssistantReadingSize() / prefs.DefaultAssistantFontSize, a.prefs.CodeNoWrap}
+}
+
+func (s *qaSession) stepWheel(now time.Time, manual bool, schedule func()) {
+	if s == nil || !s.wheel.active || s.list == nil {
+		s.cancelWheel()
+		return
+	}
+	dt := now.Sub(s.wheel.lastAt)
+	if dt <= 0 {
+		s.wheel.lastAt = now
+		schedule()
+		return
+	}
+	s.wheel.lastAt = now
+	frac := float32(1 - math.Exp(-dt.Seconds()/0.045))
+	step := s.wheel.remaining * frac
+	if math.Abs(float64(s.wheel.remaining)) < 0.75 || math.Abs(float64(s.wheel.remaining-step)) < 0.5 {
+		step = s.wheel.remaining
+	}
+	if step < 0 && !manual {
+		s.list.HoldPlace()
+	}
+	if !s.list.ScrollBy(step) {
+		s.cancelWheel()
+		return
+	}
+	s.wheel.remaining -= step
+	if math.Abs(float64(s.wheel.remaining)) < 0.5 {
+		s.cancelWheel()
+		return
+	}
+	schedule()
+}
 
 func (a *App) qaPreferredWidth() float32 {
 	if a.qa.width > 0 {
@@ -271,12 +318,17 @@ func (a *App) qaBody(spaceID, name string, s *qaSession) {
 		}
 		return rows
 	}
+	// Deduplicate identical row lists so model ticks that only mutate inline text
+	// or UI state do not mark the virtual list stale and wipe measured row heights.
+	rowsMemo := ui.NewMemoFunc(func() []qaRow {
+		return append([]qaRow(nil), rowsNow()...)
+	}, slices.Equal)
 	wrap := ui.Column().Key("qa-list-wrap").Style(style.Grow(1), style.MinHeight(0))
 	wrap.Draw(func(_ *ui.Painter, r ui.Rect) {
 		s.preview.panelRect = r
 	})
-	wrap.Children(func() {
-		list := ui.List(rowsNow, func(r qaRow) qaRow { return r }, func(r qaRow, row ui.ListRow) {
+	listBody := func(manual bool) {
+		list := ui.List(rowsMemo, func(r qaRow) qaRow { return r }, func(r qaRow, row ui.ListRow) {
 			rows := s.rows
 			gap := r.gap()
 			if row.Index()+1 < len(rows) && rows[row.Index()+1].turn != r.turn {
@@ -287,9 +339,9 @@ func (a *App) qaBody(spaceID, name string, s *qaSession) {
 				case qaEmptyRow:
 					modelView(a, a.qaMode, func() { a.qaEmpty(name) })
 				case qaQuestionRow:
-					a.qaQuestion(r.turn)
+					modelView(a, a.prefs.AssistantReadingSize, func() { a.qaQuestion(r.turn) })
 				case qaNarrativeRow:
-					a.qaNarrativeRow(r.turn, r.index)
+					modelView(a, a.prefs.AssistantReadingSize, func() { a.qaNarrativeRow(r.turn, r.index) })
 				case qaStepsRow:
 					type timeline struct {
 						count         int
@@ -306,6 +358,7 @@ func (a *App) qaBody(spaceID, name string, s *qaSession) {
 					type content struct {
 						raw      string
 						revision uint32
+						reading  qaReadingStyle
 						partBase int
 						kind     qaBlockKind
 					}
@@ -315,7 +368,7 @@ func (a *App) qaBody(spaceID, name string, s *qaSession) {
 							return content{}
 						}
 						b := &r.turn.view.blocks[r.index]
-						return content{b.raw, b.revision, b.partBase, b.kind}
+						return content{b.raw, b.revision, a.qaReadingStyle(), b.partBase, b.kind}
 					}, func(content) {
 						if r.index < len(r.turn.view.blocks) {
 							a.qaAnswerBlock(spaceID, s, r.turn, &r.turn.view.blocks[r.index])
@@ -324,7 +377,7 @@ func (a *App) qaBody(spaceID, name string, s *qaSession) {
 				case qaActionsRow:
 					ui.DynamicOn(func() uint64 { a.watchModel(); return r.turn.actionVer }, func(uint64) { a.qaActions(r.turn) })
 				case qaSourcesRow:
-					a.qaSources(spaceID, r.turn)
+					modelView(a, a.prefs.AssistantReadingSize, func() { a.qaSources(spaceID, r.turn) })
 				case qaStatusRow:
 					type status struct {
 						running, stopped, thinking, retrying bool
@@ -339,33 +392,120 @@ func (a *App) qaBody(spaceID, name string, s *qaSession) {
 			})
 		})
 		list.Label(i18n.T("助手对话")).Style(style.Grow(1), style.MinHeight(0), style.Padding(14)).Key("qa-scroll-" + spaceID).Scrollbars(false)
-		restoreReading := s.scroll != nil && ui.Untrack(func() bool { return s.scroll.Y()+1 < s.scroll.MaxY() })
+		// DynamicOn mounts the replacement list before running the previous
+		// list's OnCleanup, so capture the live bottom state before overwriting s.list.
+		atEnd := s.scroll == nil
+		if s.list != nil {
+			atEnd = s.list.AtEnd()
+		}
+		s.cancelWheel()
+		if atEnd {
+			s.scroll = nil
+		}
+		if !manual {
+			// MyGo tracks the reader's intent across both appended and resized
+			// rows. Streaming callbacks must not rearm it against their wishes.
+			list.FollowEnd().FollowAnimation(ui.Smooth)
+			if !atEnd {
+				list.HoldPlace()
+			}
+		}
 		if s.scroll == nil {
 			s.scroll = ui.NewScrollState()
 		}
 		list.TrackScroll(s.scroll)
-		list.FollowAnimation(ui.Smooth)
-		ui.Watch(func() bool {
-			a.watchModel()
-			if n := len(s.turns); n > 0 {
-				last := s.turns[n-1]
-				return last.running || last.revealing || !last.stepsOpen()
+		if manual && atEnd && len(s.turns) > 0 {
+			// Preserve or initialize the bottom anchor in manual mode without
+			// arming auto-follow.
+			list.ScrollToEnd()
+		}
+		var scheduleWheel func()
+		scheduleWheel = func() {
+			if s.wheel.cancel != nil {
+				return
 			}
-			return true
-		}, func(follow, _ bool) {
-			if follow {
-				list.FollowEnd()
-				if restoreReading {
-					list.HoldPlace()
+			// Drive the notched wheel glide on a dedicated timer instead of
+			// wakeModelAfter/modelChanged so gliding never triggers a global
+			// model broadcast or invalidates virtual row height measurements.
+			s.wheel.cancel = c.After(16*time.Millisecond, func() {
+				if s.list != list {
+					return
 				}
-			} else {
+				s.wheel.cancel = nil
+				if !a.qa.open || c.Preferences().ReduceMotion {
+					s.cancelWheel()
+					return
+				}
+				s.stepWheel(c.Now(), manual, scheduleWheel)
+			})
+		}
+		// Stop coasting before a child starts selecting text or dragging.
+		// Observe the press without taking pointer capture from the child.
+		list.ObserveInput(func(ev ui.InputEvent) {
+			if ev.Kind == ui.InputPointerDown && s.list == list {
+				s.cancelWheel()
+			}
+		})
+		list.OnScroll(func(ev ui.ScrollEvent) bool {
+			dy := ev.DY
+			// At a code block's horizontal edge, ignore vertical drift from
+			// a sideways swipe instead of breaking reply follow.
+			if s.list != list || !a.qa.open || dy == 0 || ev.Mods&ui.Shift != 0 || math.Abs(float64(ev.DX)) > math.Abs(float64(dy)) {
+				return false
+			}
+			if dy < 0 && !manual {
+				// Disarm auto-follow and smooth follow glide immediately on
+				// upward scroll so streaming cannot pull the viewport back down.
 				list.HoldPlace()
 			}
-			restoreReading = false
+			if ev.Precise || c.Preferences().ReduceMotion {
+				s.cancelWheel()
+				return list.ScrollBy(dy)
+			}
+			// Bypass MyGo's absolute-offset notched wheel glide, which can
+			// jump to the bottom when streaming invalidates virtual row heights.
+			const (
+				immediateFrac = float32(0.35)
+				maxPending    = float32(1200)
+			)
+			first := dy * immediateFrac
+			if !list.ScrollBy(first) {
+				s.cancelWheel()
+				return false
+			}
+			rest := dy - first
+			if s.wheel.active && (s.wheel.remaining < 0) == (rest < 0) {
+				s.wheel.remaining += rest
+			} else {
+				s.wheel.remaining = rest
+			}
+			if s.wheel.remaining > maxPending {
+				s.wheel.remaining = maxPending
+			} else if s.wheel.remaining < -maxPending {
+				s.wheel.remaining = -maxPending
+			}
+			s.wheel.active = true
+			s.wheel.lastAt = c.Now()
+			scheduleWheel()
+			return true
 		})
 		s.list = list
+		ui.Watch(func() bool {
+			a.watchModel()
+			return !a.qa.open || c.Preferences().ReduceMotion
+		}, func(stop, _ bool) {
+			if stop && s.list == list {
+				s.cancelWheel()
+			}
+		})
 		ui.OnCleanup(func() {
 			if s.list == list {
+				s.cancelWheel()
+				// Restore a reading anchor on remount, but clear stale offsets
+				// when closing at the bottom so reopening lands cleanly at end.
+				if list.AtEnd() {
+					s.scroll = nil
+				}
 				s.list = nil
 			}
 		})
@@ -387,11 +527,23 @@ func (a *App) qaBody(spaceID, name string, s *qaSession) {
 					ui.Text(i18n.T("回到最新")).Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(col.title), style.NoWrap(true))
 				})
 				pill.OnClick(func() {
-					s.list.ScrollToEnd()
+					if s.list == list {
+						s.cancelWheel()
+						list.ScrollToEnd()
+					}
 				})
 			})
 		})
-		ui.DynamicOn(func() int { a.watchModel(); return len(s.rows) }, func(int) { a.qaThreadTOC(spaceID, s, s.rows) })
+		ui.DynamicOn(func() int { return len(rowsMemo.Get()) }, func(int) { a.qaThreadTOC(spaceID, s, s.rows) })
+	}
+	wrap.Children(func() {
+		// MyGo's FollowEnd is a mount-time feature without a disable method.
+		// Only crossing the manual boundary remounts the list, with the same
+		// tracked row anchor. The composer stays mounted.
+		ui.DynamicOn(func() bool {
+			a.watchModel()
+			return a.prefs.AssistantFollowMode() == prefs.AssistantScrollManual
+		}, listBody)
 	})
 	ui.Watch(a.watchModel, func(_, _ uint64) { s.finishCitationFrame(a.wakeModelAfter) })
 	ui.DynamicOn(func() struct {
@@ -414,7 +566,7 @@ func (a *App) qaBody(spaceID, name string, s *qaSession) {
 		x, y float32
 		open bool
 	}) {
-		a.qaCitationPreview(s)
+		modelView(a, a.prefs.AssistantReadingSize, func() { a.qaCitationPreview(s) })
 	})
 
 	ui.Box().Style(style.Height(1), style.Background(separator(t)))
@@ -641,7 +793,7 @@ func (a *App) qaQuestion(turn *qaTurn) {
 	ui.Row().Key("q").Style(style.Of(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseOut}, Position: true, Size: true, Colors: true, Shadow: true, Opacity: true, Pose: true}), style.Enter(style.Y(5), style.Opacity(0)))).Children(func() {
 		ui.Spacer()
 		ui.Box().Key("bubble").Style(style.Padding(9, 13), style.Radius(13), style.Background(style.Palette.Accent.Alpha(0.13)), style.BorderWidth(1), style.BorderColor(style.Palette.Accent.Alpha(0.20)), style.MaxWidth(style.Percent(84))).Children(func() {
-			ui.Text(turn.question).Style(style.FontSize(13.5), style.LineHeight(1.5)).Selectable()
+			ui.Text(turn.question).Style(style.FontSize(13.5*a.qaReadingStyle().scale), style.LineHeight(1.5)).Selectable()
 		})
 	})
 }
@@ -1084,6 +1236,10 @@ func (a *App) qaSteps(spaceID string, turn *qaTurn) {
 			})
 		})
 		head.OnClick(func() {
+			if list := a.qaSession(spaceID).list; !open && list != nil {
+				// Keep the heading under the pointer as its details unfold.
+				list.HoldPlace()
+			}
 			turn.expanded = !open
 			turn.userToggled = true
 			a.modelChanged()

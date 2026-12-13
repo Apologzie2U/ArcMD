@@ -33,6 +33,13 @@ const (
 	DefaultOutlineWidth float32 = 248
 )
 
+// Assistant reading sizes are in DIPs, independent of the document and its zoom.
+const (
+	MinAssistantFontSize     float32 = 12
+	DefaultAssistantFontSize float32 = 14
+	MaxAssistantFontSize     float32 = 28
+)
+
 // Assistant panel width bounds and default in DIPs; 0 in prefs.json means DefaultAssistantWidth.
 const (
 	MinAssistantWidth     float32 = 300
@@ -48,11 +55,23 @@ const (
 	DefaultSidebarWidth float32 = 230
 )
 
+// AssistantScrollMode controls how the assistant conversation responds to a
+// newly sent question and streamed replies. The zero preference is smart.
+type AssistantScrollMode string
+
+const (
+	AssistantScrollSmart  AssistantScrollMode = "smart"
+	AssistantScrollAlways AssistantScrollMode = "always"
+	AssistantScrollManual AssistantScrollMode = "manual"
+)
+
 // Prefs are the preferences.
 type Prefs struct {
-	Version    int     `json:"version"`
-	FontSize   float32 `json:"fontSize,omitempty"`
-	LineHeight float32 `json:"lineHeight,omitempty"`
+	Version             int                 `json:"version"`
+	FontSize            float32             `json:"fontSize,omitempty"`
+	AssistantFontSize   float32             `json:"assistantFontSize,omitempty"`
+	AssistantScrollMode AssistantScrollMode `json:"assistantScrollMode,omitempty"`
+	LineHeight          float32             `json:"lineHeight,omitempty"`
 	// PageZoom scales the entire document page proportionally (0.50–2.00);
 	// 0 means 100% (DefaultPageZoom).
 	PageZoom float32 `json:"pageZoom,omitempty"`
@@ -257,6 +276,23 @@ func (p *Prefs) ReadingSize() float32 {
 	}
 	return 16
 }
+
+// AssistantReadingSize preserves the existing 14 DIP type for older preferences.
+func (p *Prefs) AssistantReadingSize() float32 {
+	if p != nil && p.AssistantFontSize >= MinAssistantFontSize && p.AssistantFontSize <= MaxAssistantFontSize {
+		return p.AssistantFontSize
+	}
+	return DefaultAssistantFontSize
+}
+
+// AssistantFollowMode defaults to smart for older or unrecognized preferences.
+func (p *Prefs) AssistantFollowMode() AssistantScrollMode {
+	if p != nil && (p.AssistantScrollMode == AssistantScrollAlways || p.AssistantScrollMode == AssistantScrollManual) {
+		return p.AssistantScrollMode
+	}
+	return AssistantScrollSmart
+}
+
 func (p *Prefs) ReadingLine() float32 {
 	if p.LineHeight >= 1.2 && p.LineHeight <= 2.2 {
 		return p.LineHeight
@@ -536,6 +572,12 @@ func (p *Prefs) normalize() {
 	}
 	if !(p.FontSize >= 12 && p.FontSize <= 28) {
 		p.FontSize = 0
+	}
+	if p.AssistantReadingSize() == DefaultAssistantFontSize {
+		p.AssistantFontSize = 0
+	}
+	if p.AssistantFollowMode() == AssistantScrollSmart {
+		p.AssistantScrollMode = ""
 	}
 	if !(p.LineHeight >= 1.2 && p.LineHeight <= 2.2) {
 		p.LineHeight = 0
