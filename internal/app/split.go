@@ -331,9 +331,7 @@ func (a *App) separateSplit() {
 	if !a.confirmLeaveDocs(leaving, a.separateSplit) {
 		return
 	}
-	for _, d := range leaving {
-		a.rememberReadingPosition(d)
-	}
+	a.rememberPanePositions()
 	s.panes = slices.Delete(s.panes, s.active, s.active+1)
 	s.active = min(s.active, len(s.panes)-1)
 	a.equalSplit()
@@ -356,7 +354,11 @@ func (a *App) separateSplit() {
 	a.modelChanged()
 }
 
-func (a *App) suspendSplit() { a.syncSplit(); a.split = nil }
+func (a *App) suspendSplit() {
+	a.syncSplit()
+	a.rememberPanePositions()
+	a.split = nil
+}
 
 func (a *App) restoreSplit(s *splitGroup, index int) bool {
 	if s == nil {

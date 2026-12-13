@@ -1372,11 +1372,12 @@ func (a *App) showIn(sp *space.Space, rel string, shown ...func(*document)) bool
 	if !a.confirmNavigation(func() { a.openIn(sp, rel, shown...) }) {
 		return false
 	}
+	prev := a.doc
 	if a.split != nil && a.doc != nil && !a.paneNavigation {
 		a.suspendSplit()
+	} else {
+		a.rememberReadingPosition(prev)
 	}
-	prev := a.doc
-	a.rememberReadingPosition(prev)
 	a.syncOpen() // the document left, if pinned, stays open
 	activeSp := a.state.ActiveSpace()
 	var cached *document
@@ -2101,17 +2102,6 @@ func (a *App) switchSpaceOnly(id string) bool {
 	a.home.justCaptured = ""
 	from := a.pagerShown(a.now)
 	if cur := a.state.ActiveSpace(); cur != nil {
-		if a.split != nil {
-			for _, p := range a.split.panes {
-				if p != nil {
-					a.rememberReadingPositionNoSave(p.doc)
-				}
-			}
-		}
-		a.rememberReadingPositionNoSave(a.doc)
-		if a.readingPosDirty {
-			a.saveReadingPositions()
-		}
 		a.session(cur.ID).doc = a.doc
 		a.session(cur.ID).splitShown = a.split != nil
 	}

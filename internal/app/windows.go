@@ -173,17 +173,9 @@ func (a *App) windowView(w *docWindow) {
 	c := ui.Current()
 	a.bindWindowModel(c, false)
 	c.SetMenuPresentation(ui.PopoverMenus)
-	d := w.doc
-	if d == nil {
-		paper := a.documentTheme(a.paperDark)
-		c.SetTheme(paper)
-		c.Root().Style(s.Background(paper.Background))
-		ui.Text(i18n.T("文档已关闭")).Style(s.TextColor(s.Palette.TextMuted), s.Padding(80, 24))
-		return
-	}
 	paperFor := func(base *ui.Theme) *ui.Theme {
 		dark := a.paperDark
-		if d.space != nil {
+		if d := w.doc; d != nil && d.space != nil {
 			th := space.ThemeOf(d.space)
 			if f := &a.spaceForm; f.open && f.id == d.space.ID {
 				th = f.theme
@@ -207,6 +199,19 @@ func (a *App) windowView(w *docWindow) {
 		}
 	})
 	c.Root().Style(s.Background(func() s.Color { return paperTheme.Get().Background }))
+	// A file watch can replace the document without closing its window. Rebind
+	// shortcuts, title and unsaved prompts along with the editor in that case.
+	ui.DynamicOn(func() *document { a.watchModel(); return w.doc }, func(d *document) {
+		if d == nil {
+			ui.Text(i18n.T("文档已关闭")).Style(s.TextColor(s.Palette.TextMuted), s.Padding(80, 24))
+			return
+		}
+		a.windowDocument(w, d, paperTheme)
+	})
+}
+
+func (a *App) windowDocument(w *docWindow, d *document, paperTheme *ui.Signal[*ui.Theme]) {
+	c := ui.Current()
 	if w.win != nil {
 		w.win.SetTitle(docName(d.title()))
 	}
@@ -228,12 +233,11 @@ func (a *App) windowView(w *docWindow) {
 			})
 			for id, delta := range map[string]int{"zoom-in": 1, "zoom-out": -1, "zoom-reset": 0} {
 				a.commandShortcut(id, func() {
-					cur := w.doc
-					if cur != nil && a.canZoomPage(cur) {
+					if a.canZoomPage(d) {
 						if delta == 0 {
-							a.resetPageZoomFor(cur)
+							a.resetPageZoomFor(d)
 						} else {
-							a.stepPageZoomFor(cur, delta)
+							a.stepPageZoomFor(d, delta)
 						}
 					}
 				})
@@ -263,18 +267,15 @@ func (a *App) windowView(w *docWindow) {
 				ui.Box().Style(s.Grow(1))
 
 				type winActionsState struct {
-					doc     *document
-					zoom    float32
 					winW    float32
 					dark    bool
 					blocked bool
 				}
 				ui.DynamicOn(func() winActionsState {
 					a.watchModel()
-					cur := w.doc
-					return winActionsState{cur, a.pageZoomFor(cur), c.Size().Get().Width, paperTheme.Get().Dark, a.docCaptionBlocked(cur)}
+					return winActionsState{c.Size().Get().Width, paperTheme.Get().Dark, a.docCaptionBlocked(d)}
 				}, func(st winActionsState) {
-					a.documentCornerWidth(st.doc, st.winW)
+					a.documentCornerWidth(d, st.winW)
 					winCap := a.docCaptionWindow(w)
 					t := ui.Current().Theme()
 					ui.Row().Key("window-actions").Style(s.NoShrink(true), s.Align(s.Center)).Children(func() {
@@ -294,7 +295,7 @@ func (a *App) windowView(w *docWindow) {
 				dark bool
 			}
 			ui.DynamicOn(func() winDocState {
-				pres := a.pagePresentation(w.doc)
+				pres := a.pagePresentation(d)
 				var width float32
 				if pres.doc != nil && (pres.doc.isMDZ() || pres.doc.isDatabase() || pres.mapView != nil) {
 					width = c.Size().Get().Width

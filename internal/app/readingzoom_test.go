@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/Ciao1019/ArcMD/internal/editor"
 	"github.com/Ciao1019/ArcMD/internal/vault"
@@ -466,5 +467,125 @@ func TestZoomPDFFitOffsetAndBoardSanitization(t *testing.T) {
 	a.rememberReadingPosition(a.doc)
 	if _, exists := a.readingPos[place{a.state.ActiveSpace().ID, a.doc.rel}]; exists {
 		t.Fatal("RequestFit did not clear persisted whiteboard viewport")
+	}
+}
+
+func TestPDFZoomKeepsViewportAtPageBoundaries(t *testing.T) {
+	a, tt := newTestApp(t)
+	if err := os.WriteFile(filepath.Join(root(a), "Reading.pdf"), buildRichSamplePDF(t), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.refreshTree()
+	a.open("Reading.pdf")
+	settle(tt)
+	v := a.doc.pdf
+	// The toolbar follows the most visible page before the top edge reaches it.
+	v.RestorePosition(0, .84)
+	settle(tt)
+	tt.Advance(time.Second)
+	v.Scroll.SetY(v.Scroll.Y() + 1)
+	tt.Frame()
+	before := v.Scroll.Y()
+	if v.CurrentPage != 1 {
+		t.Fatalf("expected the second page in the toolbar, got index %d", v.CurrentPage)
+	}
+	v.SetZoom(1.8)
+	settle(tt)
+	v.SetZoom(1)
+	settle(tt)
+	if got := v.Scroll.Y(); math.Abs(float64(got-before)) > 2 {
+		t.Fatalf("zoom round trip moved the viewport from %v to %v", before, got)
+	}
+	// The destination after zooming lies beyond the previous canvas bounds.
+	v.RestorePosition(1, .27)
+	settle(tt)
+	oldMax := v.Scroll.MaxY()
+	v.SetZoom(2.2)
+	settle(tt)
+	if page, frac := v.Position(); page != 1 || math.Abs(float64(frac-.27)) > .01 || v.Scroll.Y() <= oldMax {
+		t.Fatalf("after zoom: page=%d fraction=%v scroll=%v old max=%v", page, frac, v.Scroll.Y(), oldMax)
+	}
+}
+
+func TestPDFIgnoresInvalidZoomAndPosition(t *testing.T) {
+	a, tt := newTestApp(t)
+	if err := os.WriteFile(filepath.Join(root(a), "Reading.pdf"), buildRichSamplePDF(t), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.refreshTree()
+	a.open("Reading.pdf")
+	settle(tt)
+	v := a.doc.pdf
+	v.SetZoom(1.5)
+	settle(tt)
+	for _, invalid := range []float32{float32(math.NaN()), float32(math.Inf(1)), float32(math.Inf(-1))} {
+		v.SetZoom(invalid)
+		v.RestorePosition(1, invalid)
+		settle(tt)
+		if zoom, fit := v.ViewState(); zoom != 1.5 || fit != editor.PDFFreeZoom {
+			t.Fatalf("invalid zoom %v changed view to %v / %v", invalid, zoom, fit)
+		}
+		if page, frac := v.Position(); page != 1 || frac != 0 {
+			t.Fatalf("invalid fraction %v restored at (%d, %v)", invalid, page, frac)
+		}
+	}
+}
+
+func TestPDFZoomAcrossHomeAndSplitNavigation(t *testing.T) {
+	for _, route := range []string{"home", "suspended", "picked", "separated"} {
+		t.Run(route, func(t *testing.T) {
+			a, tt := newTestApp(t)
+			if err := os.WriteFile(filepath.Join(root(a), "Report.pdf"), buildRichSamplePDF(t), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"Note.md", "Other.md"} {
+				if err := vault.Write(root(a), name, "Text\n"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			a.refreshTree()
+			sp := a.state.ActiveSpace()
+			a.open("Report.pdf")
+			settle(tt)
+			a.doc.pdf.SetZoom(1.7)
+			settle(tt)
+			switch route {
+			case "home":
+				a.openSpaceHome()
+			case "picked":
+				a.open("Note.md")
+				a.openPickedInSplit(sp, []string{"Report.pdf", "Other.md"})
+				settle(tt)
+				if a.split == nil || a.doc.rel != "Report.pdf" {
+					t.Fatal("expected PDF in first pane")
+				}
+			case "suspended", "separated":
+				a.openSplit(sp, "Note.md", false, false)
+				settle(tt)
+				if a.split == nil || a.doc.rel != "Note.md" {
+					t.Fatal("expected Markdown as active pane")
+				}
+				if route == "separated" {
+					a.openSplit(sp, "Other.md", false, false)
+					a.separateSplit()
+				} else {
+					a.open("Other.md")
+				}
+				if a.split != nil {
+					t.Fatal("old split was not suspended")
+				}
+			}
+			settle(tt)
+			a.flushReadingPositions()
+			reopened, err := New(a.cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(reopened.closePlugins)
+			reopened.open("Report.pdf")
+			if z, m := reopened.doc.pdf.ViewState(); math.Abs(float64(z-1.7)) > .01 || m != editor.PDFFreeZoom {
+				t.Fatalf("PDF zoom after restart: got %v mode %v, want 170%% free zoom", z, m)
+			}
+		})
 	}
 }

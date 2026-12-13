@@ -176,3 +176,42 @@ func TestWindowViewReactivityAndMainTimers(t *testing.T) {
 		t.Fatalf("expected main window wakeModelAfter timer to advance modelRevision after secondary window closed (stayed %d)", revBefore)
 	}
 }
+
+func TestWindowCommandsFollowExternalReload(t *testing.T) {
+	a, _ := newTestApp(t)
+	a.prefs.NoAutosave = true
+	const rel = "Window.md"
+	if err := vault.Write(root(a), rel, "Before\n"); err != nil {
+		t.Fatal(err)
+	}
+	a.refreshTree()
+	a.newWindow = func(title string, view func(), close func() bool) windowHandle {
+		return &fakeWindow{title: title, view: view, close: close}
+	}
+	a.openInWindow(a.state.ActiveSpace(), rel)
+	w := a.windows[0]
+	tt := ui.NewTester(w.win.(*fakeWindow).view, 960, 720)
+	settle(tt)
+	old := w.doc
+	if err := vault.Write(root(a), rel, "After\n"); err != nil {
+		t.Fatal(err)
+	}
+	a.withDocument(old, a.checkDisk)
+	a.modelChanged()
+	settle(tt)
+	if w.doc == old || w.doc.ed.Text() != "After" {
+		t.Fatal("window did not reload the changed file")
+	}
+	w.doc.ed.SetSelection(w.doc.ed.Len(), w.doc.ed.Len())
+	w.doc.ed.ReplaceText(nil, " edit")
+	tt.Key(ui.Cmd, ui.KeyS)
+	settle(tt)
+	if saved, err := vault.Read(root(a), rel); err != nil || strings.TrimSpace(saved) != "After edit" {
+		t.Errorf("save after reload: %q, %v", saved, err)
+	}
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyM)
+	settle(tt)
+	if !w.doc.source || old.source {
+		t.Errorf("source mode applied to wrong document: new=%t old=%t", w.doc.source, old.source)
+	}
+}

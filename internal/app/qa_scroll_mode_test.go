@@ -905,3 +905,41 @@ func TestQAScrollWheelUpTallRowsAndStreaming(t *testing.T) {
 		})
 	}
 }
+
+func TestQAMultilineSendRespectsReadingPosition(t *testing.T) {
+	for _, mode := range []prefs.AssistantScrollMode{prefs.AssistantScrollSmart, prefs.AssistantScrollManual, prefs.AssistantScrollAlways} {
+		t.Run(string(mode), func(t *testing.T) {
+			a, tt := qaApp(t, &scripted{steps: []func(agent.Request) agent.Message{reply(strings.Repeat("Reply.\n\n", 12))}})
+			a.prefs.AssistantScrollMode = mode
+			a.prefs.AI.SendShortcut = prefs.AISendCmdEnter
+			s := qaScrollModeFixture(a, tt)
+			view := qaTextBounds(t, tt, "助手对话")
+			tt.Scroll(view.Center(), 0, -635)
+			if s.list.AtEnd() {
+				t.Fatal("expected to be reading earlier replies")
+			}
+			hold := qaScrollModeAnchor(t, tt, s)
+			if err := tt.Click("问题"); err != nil {
+				t.Fatal(err)
+			}
+			// Growing and then clearing the composer changes the conversation height twice.
+			draft := strings.Repeat("第一行。\n", 6) + "末行。"
+			tt.Type(draft)
+			tt.Frame()
+			hold("growing the composer")
+			tt.Key(ui.Cmd, ui.KeyEnter)
+			settleQAReveal(t, tt, s)
+			settle(tt)
+			if len(s.turns) != 2 || s.turns[1].question != draft {
+				t.Fatal("incomplete multiline question")
+			}
+			if mode == prefs.AssistantScrollAlways {
+				if !s.list.AtEnd() {
+					t.Error("new reply did not come into view")
+				}
+			} else {
+				hold("sending a multiline question")
+			}
+		})
+	}
+}

@@ -299,9 +299,7 @@ func (a *App) openSpaceHome() {
 	a.moreMenuOpen = false
 	a.peek = false
 	a.peekLeave = time.Time{}
-	if a.split != nil {
-		a.suspendSplit()
-	}
+	a.suspendSplit()
 	prev := a.doc
 	a.syncOpen()
 	if len(a.history) > 0 && a.at < len(a.history) {

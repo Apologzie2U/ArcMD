@@ -260,17 +260,20 @@ func (a *App) flushReadingPositions() {
 			a.rememberReadingPositionNoSave(w.doc)
 		}
 	}
+	a.rememberPanePositions()
+}
+
+// Capture all panes before hiding the group. A reader can zoom or scroll
+// a document without giving its pane focus. Write the group in one pass.
+func (a *App) rememberPanePositions() {
 	if a.split != nil {
 		for _, p := range a.split.panes {
-			if p != nil {
+			if p != nil && p.doc != a.doc {
 				a.rememberReadingPositionNoSave(p.doc)
 			}
 		}
 	}
-	a.rememberReadingPositionNoSave(a.doc)
-	if a.readingPosDirty {
-		a.saveReadingPositions()
-	}
+	a.rememberReadingPosition(a.doc)
 }
 
 func (a *App) readingPositionsPath() string {

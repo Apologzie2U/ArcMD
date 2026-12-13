@@ -821,6 +821,7 @@ func (a *App) openPickedInSplit(sp *space.Space, docRels []string) {
 				return
 			}
 			d = a.openDoc(sp, rel, text, false)
+			a.restoreReadingPosition(d)
 		}
 		keep = append(keep, d)
 		panes = append(panes, &splitPane{
