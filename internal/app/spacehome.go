@@ -1353,29 +1353,40 @@ func (a *App) renderActionMorphOverlay(sp *space.Space, slot ui.Element, hasDocs
 								track := ui.Row().Key("choice-track").Style(style.Width(trackW), style.Height(34), style.Padding(3), style.Radius(17), style.Background(pal.morphTrackBg)).
 									Role(ui.RoleRadioGroup).Label(activeSpec.choiceTitle)
 								pillX := ui.Spring(func() float32 { a.watchModel(); return float32(draft.choice) * segW }, ui.SpringOptions{Duration: 210 * time.Millisecond, Bounce: .08})
+								ui.Effect(func() { pillX.Get(); track.Repaint() })
 								track.Draw(func(p *ui.Painter, r ui.Rect) {
-									pr := ui.Rect{X: r.X + 3 + pillX.Get(), Y: r.Y + 3, W: segW, H: r.H - 6}
+									pr := ui.Rect{X: r.X + 3 + pillX.Peek(), Y: r.Y + 3, W: segW, H: r.H - 6}
 									p.Shadow(pr, 14, 0, 1, 4, 0, pal.morphPillShadow)
 									p.Fill(pr, pal.morphPillBg, 14)
 								})
 								track.Children(func() {
 									for idx, ch := range activeSpec.choices {
 										ci := idx
-										checked := ci == draft.choice
+										checked := func() bool { a.watchModel(); return ci == draft.choice }
 										cb := ui.Box().Key(fmt.Sprintf("ch-%d", ci)).Style(style.Grow(1), style.Basis(0), style.Height(28), style.Radius(14), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Focusable().
 											Role(ui.RoleRadio).Checked(checked).Label(ch)
-										ink := pal.muted
-										weight := 500
-										if checked {
-											ink = pal.ink
-											weight = 650
-										}
 										cb.Children(func() {
-											ui.Text(ch).Style(style.FontSize(12.5), style.FontWeight(style.Weight(weight)), style.TextColor(ink), style.SingleLine(true))
+											ui.Text(ch).Style(
+												style.FontSize(12.5),
+												style.FontWeight(func() style.Weight {
+													if checked() {
+														return 650
+													}
+													return 500
+												}),
+												style.TextColor(func() style.Color {
+													if checked() {
+														return pal.ink
+													}
+													return pal.muted
+												}),
+												style.SingleLine(true),
+											)
 										})
 										cb.OnClick(func() {
 											draft.choice = ci
 											h.morphFocus = true
+											a.modelChanged()
 										})
 									}
 								})

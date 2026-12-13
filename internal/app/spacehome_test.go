@@ -247,6 +247,54 @@ func TestSpaceHomeActionMorphLifecycle(t *testing.T) {
 	}
 }
 
+func TestSpaceHomeComposerChoiceSelectionUpdatesImmediately(t *testing.T) {
+	a, tt := newTestApp(t)
+	tt.Resize(1360, 860)
+	a.openSpaceHome()
+	tt.Frame()
+
+	tt.Key(0, ui.KeyN)
+	settle(tt)
+
+	choiceChecked := func(name string) bool {
+		t.Helper()
+		info, ok := tt.AccessNamed(name)
+		if !ok {
+			t.Fatalf("missing composer choice %q", name)
+		}
+		return info.Checked
+	}
+
+	if !choiceChecked("今日笔记") || choiceChecked("灵感摘录") {
+		t.Fatalf("expected initial choice 今日笔记 checked, got 今日笔记=%v 灵感摘录=%v", choiceChecked("今日笔记"), choiceChecked("灵感摘录"))
+	}
+
+	if err := tt.Click("灵感摘录"); err != nil {
+		t.Fatalf("click 灵感摘录: %v", err)
+	}
+	tt.Frame()
+
+	spID := a.state.ActiveSpace().ID
+	if got := a.session(spID).morphDrafts[homeActNote].choice; got != 1 {
+		t.Fatalf("expected draft.choice=1, got %d", got)
+	}
+	if choiceChecked("今日笔记") || !choiceChecked("灵感摘录") {
+		t.Fatalf("choice checked state did not update immediately after click: 今日笔记=%v 灵感摘录=%v", choiceChecked("今日笔记"), choiceChecked("灵感摘录"))
+	}
+
+	tt.Type("灵光一现")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+
+	saved, err := vault.Read(root(a), "灵感摘录.md")
+	if err != nil {
+		t.Fatalf("expected 灵感摘录.md created: %v", err)
+	}
+	if !strings.Contains(saved, "灵光一现") {
+		t.Fatalf("expected captured text in 灵感摘录.md, got %q", saved)
+	}
+}
+
 func TestSpaceHomeRhythmUnlinkedAndEnglish(t *testing.T) {
 	a, tt := newTestApp(t)
 	t.Cleanup(func() { i18n.SetLanguage("zh-Hans") })
