@@ -1208,12 +1208,6 @@ func (e *Editor) syncMotionAfterShift(owner string, afterY, dy float32) {
 			}
 		}
 	}
-	for trID, slide := range e.motion.tableRows {
-		if slide.laidY >= afterY {
-			slide.laidY += dy
-			e.motion.tableRows[trID] = slide
-		}
-	}
 }
 
 func (e *Editor) resizerRangeForOwner(owner string) (start, end int) {
@@ -1290,14 +1284,14 @@ func (e *Editor) materializeTable(rowIndex int, owner string, o Options) bool {
 		if e.motion.tableRows != nil && len(table.Children)+1 == len(newTable.rows) {
 			for ri, tr := range table.Children {
 				if _, ok := e.motion.tableRows[tr.ID]; ok {
-					e.motion.tableRows[tr.ID] = blockSlide{laidY: newTable.rows[ri]}
+					e.motion.tableRows[tr.ID] = blockSlide{laidY: newTable.rows[ri] - newTable.rect.Y}
 				}
 			}
 		}
 		if e.motion.tableCols != nil && len(table.Children) > 0 && len(table.Children[0].Children)+1 == len(newTable.cols) {
 			for ci, cell := range table.Children[0].Children {
 				if _, ok := e.motion.tableCols[cell.ID]; ok {
-					e.motion.tableCols[cell.ID] = blockSlide{laidX: newTable.cols[ci]}
+					e.motion.tableCols[cell.ID] = blockSlide{laidX: newTable.cols[ci] - newTable.rect.X}
 				}
 			}
 		}

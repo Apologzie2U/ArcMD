@@ -347,22 +347,48 @@ func (e *Editor) marqueeTo(y float32) {
 	e.SelectBlocks(e.handles[anchor].id, e.handles[end].id)
 }
 
-// paintBlockSelection fills the selected blocks, which are always one run,
-// as one band under their text.
-func (e *Editor) paintBlockSelection(p *ui.Painter, bounds ui.Rect, t *ui.Theme) {
+func (e *Editor) blockSelectionRect(bounds ui.Rect) (ui.Rect, bool) {
 	if len(e.blocks.ids) == 0 || e.printing {
-		return
+		return ui.Rect{}, false
 	}
 	first, last := e.selectionEnds()
 	if first < 0 || last < 0 {
-		return
+		return ui.Rect{}, false
 	}
-	top := e.indexedHandle(first).top
-	bottom := e.contentEnd
-	if last+1 < len(e.handles) {
-		bottom = e.indexedHandle(last + 1).top
+	if plan := e.currentDragPlan(); plan.active && first >= plan.first && last <= plan.last {
+		return ui.Rect{}, false
 	}
-	p.Fill(ui.Rect{X: bounds.X + e.padding - 8, Y: bounds.Y + top - 4, W: e.bodyWidth() + 16, H: bottom - top}, t.Selection, 6)
+	var visTop, visBottom float32
+	for i := first; i <= last; i++ {
+		h := e.indexedHandle(i)
+		hTop := h.top
+		hBottom := e.contentEnd
+		if i+1 < len(e.handles) {
+			hBottom = e.indexedHandle(i + 1).top
+		}
+		dy := e.ownerVisualDY(h.id)
+		top, bottom := hTop+dy, hBottom+dy
+		if i == first || top < visTop {
+			visTop = top
+		}
+		if i == first || bottom > visBottom {
+			visBottom = bottom
+		}
+	}
+	return ui.Rect{
+		X: bounds.X + e.padding - 8,
+		Y: bounds.Y + visTop - 4,
+		W: e.bodyWidth() + 16,
+		H: visBottom - visTop,
+	}, true
+}
+
+// paintBlockSelection fills the selected blocks, which are always one run,
+// as one band under their text, following their active slide animation offset.
+func (e *Editor) paintBlockSelection(p *ui.Painter, bounds ui.Rect, t *ui.Theme) {
+	if r, ok := e.blockSelectionRect(bounds); ok {
+		p.Fill(r, t.Selection, 6)
+	}
 }
 
 // writeFragment puts a fragment on the clipboard as ArcMD's structure,

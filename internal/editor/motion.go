@@ -699,7 +699,9 @@ func (e *Editor) recordTableRowAnchors(snap, revChanged bool, decay float32) {
 		}
 		for ri, tr := range b.Children {
 			m.seen[tr.ID] = true
-			y := d.rows[ri]
+			// Store row Y relative to the table top so whole-table block
+			// translation only animates once via m.blocks[tableID].
+			y := d.rows[ri] - d.rect.Y
 			if snap {
 				m.tableRows[tr.ID] = blockSlide{laidY: y}
 				continue
@@ -752,7 +754,9 @@ func (e *Editor) recordTableColAnchors(snap, revChanged bool, decay float32) {
 		}
 		for ci, cell := range b.Children[0].Children {
 			m.seen[cell.ID] = true
-			x := d.cols[ci]
+			// Store column X relative to the table left edge so horizontal
+			// table shifts do not double-animate cell content.
+			x := d.cols[ci] - d.rect.X
 			if snap {
 				m.tableCols[cell.ID] = blockSlide{laidX: x}
 				continue
