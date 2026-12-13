@@ -210,7 +210,20 @@ const (
 	AIWriteAuto = "auto"
 )
 
-// AI selects a model service, its streaming protocol, and assistant write policy.
+// AISendShortcut controls how Enter and Cmd/Ctrl+Enter behave in the assistant composer.
+type AISendShortcut string
+
+const (
+	// AISendEnter sends on Enter and inserts a newline on Shift+Enter (default).
+	AISendEnter AISendShortcut = "enter"
+	// AISendCmdEnterMultiline sends on Enter for single-line drafts, and requires
+	// Cmd/Ctrl+Enter once the draft spans multiple lines (Enter inserts a newline).
+	AISendCmdEnterMultiline AISendShortcut = "multiline"
+	// AISendCmdEnter always inserts a newline on Enter and sends on Cmd/Ctrl+Enter.
+	AISendCmdEnter AISendShortcut = "cmd-enter"
+)
+
+// AI selects a model service, its streaming protocol, and assistant preferences.
 type AI struct {
 	// Provider is a preset's ID (agent.Presets), "custom" for another.
 	Provider string `json:"provider,omitempty"`
@@ -221,6 +234,9 @@ type AI struct {
 	// before mutating space files: "" or "ask" prompts every write (default),
 	// while "auto" runs normal writes automatically (destructive ops still ask).
 	WritePolicy string `json:"writePolicy,omitempty"`
+	// SendShortcut controls how Enter vs Cmd/Ctrl+Enter sends assistant prompts:
+	// "" or "enter" (default), "multiline", or "cmd-enter".
+	SendShortcut AISendShortcut `json:"sendShortcut,omitempty"`
 }
 
 // EffectiveWritePolicy returns AIWriteAuto when WritePolicy is "auto",
@@ -230,6 +246,17 @@ func (a AI) EffectiveWritePolicy() string {
 		return AIWriteAuto
 	}
 	return AIWriteAsk
+}
+
+// EffectiveSendShortcut returns the active assistant send shortcut mode,
+// defaulting to AISendEnter for unset or unrecognized values.
+func (a AI) EffectiveSendShortcut() AISendShortcut {
+	switch a.SendShortcut {
+	case AISendCmdEnterMultiline, AISendCmdEnter:
+		return a.SendShortcut
+	default:
+		return AISendEnter
+	}
 }
 
 // Store reads and writes prefs.json.
@@ -518,6 +545,9 @@ func (p *Prefs) normalize() {
 	}
 	if p.AI.WritePolicy != AIWriteAsk && p.AI.WritePolicy != AIWriteAuto {
 		p.AI.WritePolicy = ""
+	}
+	if p.AI.EffectiveSendShortcut() == AISendEnter {
+		p.AI.SendShortcut = ""
 	}
 	if p.Language != "zh-Hans" && p.Language != "zh-Hant" && p.Language != "en" {
 		p.Language = ""

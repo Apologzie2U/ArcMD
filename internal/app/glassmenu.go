@@ -81,7 +81,16 @@ func (a *App) textInput(value *string) *ui.TextInputElement {
 func (a *App) textArea(value *string) *ui.TextAreaElement {
 	draft := ui.NewSignal(*value)
 	ui.Watch(func() string { a.watchModel(); return *value }, func(text, _ string) { draft.Set(text) })
-	return uimenu.BoundTextArea(draft).OnChange(func() { *value = draft.Peek(); a.modelChanged() })
+	syncDraft := func() {
+		if text := draft.Peek(); *value != text {
+			*value = text
+			a.modelChanged()
+		}
+	}
+	// MyGo restores undo/redo snapshots through the value signal without
+	// firing OnChange. Keep normal edits synchronous for other handlers.
+	ui.Watch(draft.Get, func(_, _ string) { syncDraft() })
+	return uimenu.BoundTextArea(draft).OnChange(syncDraft)
 }
 
 func glassTextInput(value *string) *ui.TextInputElement {

@@ -181,6 +181,37 @@ func (a *App) settingsAI(pal settingsLook) {
 		})
 	})
 
+	sep()
+	modelView(a, func() prefs.AISendShortcut { return ai.EffectiveSendShortcut() }, func() {
+		current := ai.EffectiveSendShortcut()
+		mod := qaSendModName()
+		choices := []struct {
+			mode  prefs.AISendShortcut
+			label string
+		}{
+			{prefs.AISendEnter, "Enter"},
+			{prefs.AISendCmdEnterMultiline, fmt.Sprintf(i18n.T("%s + Enter 发送多行提示词"), mod)},
+			{prefs.AISendCmdEnter, fmt.Sprintf(i18n.T("始终 %s + Enter"), mod)},
+		}
+		selected := choices[0].label
+		for _, ch := range choices {
+			if ch.mode == current {
+				selected = ch.label
+				break
+			}
+		}
+		row("send-shortcut", i18n.T("发送快捷键"), i18n.T("选择 Enter 是发送提示词还是插入换行"), func() {
+			a.settingsMenuBtn(pal, "shortcut", selected, func(m *editor.PopupMenu) {
+				for _, ch := range choices {
+					menuChoiceItem(m, ch.label, ch.mode == current).OnClick(func() {
+						ai.SendShortcut = ch.mode
+						a.savePrefs()
+					})
+				}
+			})
+		})
+	})
+
 	modelView(a, func() string {
 		if err := a.qa.modelsErr; err != nil {
 			return err.Error()

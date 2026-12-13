@@ -3173,4 +3173,10 @@ var en = map[string]string{
 	"注意：将忽略不支持的菜单位置：%s":                 "Note: unsupported menu location(s) will be ignored: %s",
 	"已安装插件「%s」（已忽略不支持的菜单位置：%s）。":        "Installed plugin \"%s\" (ignored unsupported menu locations: %s).",
 	"已更新插件「%s」到 v%s（已忽略不支持的菜单位置：%s）。":   "Updated plugin \"%s\" to v%s (ignored unsupported menu locations: %s).",
+
+	"发送快捷键": "Send Shortcut",
+	"选择 Enter 是发送提示词还是插入换行": "Choose whether Enter sends the prompt or inserts a newline.",
+	"%s + Enter 发送多行提示词":    "%s + Enter for multiline prompts",
+	"始终 %s + Enter":         "Always %s + Enter",
+	"发送 (%s+Enter)":         "Send (%s+Enter)",
 }
