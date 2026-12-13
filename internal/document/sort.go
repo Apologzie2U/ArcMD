@@ -1,6 +1,7 @@
 package document
 
 import (
+	"cmp"
 	"sort"
 	"strconv"
 	"strings"
@@ -50,43 +51,65 @@ func (e *Engine) SortTable(id string, col int, descending bool) {
 	})
 }
 
-// naturalLess compares as people sort: whole numbers by value, the rest
-// by letter, ignoring case.
+// naturalLess also recognizes formatted numbers occupying a whole table cell.
 func naturalLess(a, b string) bool {
 	if x, err := strconv.ParseFloat(strings.ReplaceAll(a, ",", ""), 64); err == nil {
 		if y, err := strconv.ParseFloat(strings.ReplaceAll(b, ",", ""), 64); err == nil {
 			return x < y
 		}
 	}
-	ra, rb := []rune(strings.ToLower(a)), []rune(strings.ToLower(b))
-	i, j := 0, 0
-	for i < len(ra) && j < len(rb) {
-		if unicode.IsDigit(ra[i]) && unicode.IsDigit(rb[j]) {
-			si := i
-			for i < len(ra) && unicode.IsDigit(ra[i]) {
-				i++
+	return CompareNaturalText(a, b) < 0
+}
+
+// CompareNaturalText compares text case-insensitively, treating each run of
+// digits as a number so that "file 2" sorts before "file 10". Leading zeros
+// do not break ties, so later parts of the text can decide the order.
+func CompareNaturalText(a, b string) int {
+	a, b = strings.Map(naturalRune, a), strings.Map(naturalRune, b)
+	for a != "" && b != "" {
+		if isDigit(a[0]) && isDigit(b[0]) {
+			na, restA := cutDigits(a)
+			nb, restB := cutDigits(b)
+			// Compare significant digits directly, even for numbers too long
+			// to fit in a machine integer.
+			if c := cmp.Compare(len(na), len(nb)); c != 0 {
+				return c
 			}
-			sj := j
-			for j < len(rb) && unicode.IsDigit(rb[j]) {
-				j++
+			if c := strings.Compare(na, nb); c != 0 {
+				return c
 			}
-			na := strings.TrimLeft(string(ra[si:i]), "0")
-			nb := strings.TrimLeft(string(rb[sj:j]), "0")
-			if len(na) != len(nb) {
-				return len(na) < len(nb)
-			}
-			if na != nb {
-				return na < nb
-			}
+			a, b = restA, restB
 			continue
 		}
-		if ra[i] != rb[j] {
-			return ra[i] < rb[j]
+		if c := cmp.Compare(a[0], b[0]); c != 0 {
+			return c
 		}
-		i++
-		j++
+		a, b = a[1:], b[1:]
 	}
-	return len(ra)-i < len(rb)-j
+	return cmp.Compare(len(a), len(b))
+}
+
+// naturalRune folds case and maps decimal digits to ASCII so mixed widths
+// compare by value. Unicode encodes decimal digits in consecutive sets of ten.
+func naturalRune(r rune) rune {
+	if r <= unicode.MaxASCII || !unicode.IsDigit(r) {
+		return unicode.ToLower(r)
+	}
+	first := r
+	for unicode.IsDigit(first - 1) {
+		first--
+	}
+	return '0' + (r-first)%10
+}
+
+func isDigit(b byte) bool { return '0' <= b && b <= '9' }
+
+func cutDigits(s string) (digits, rest string) {
+	i := 0
+	for i < len(s) && isDigit(s[i]) {
+		i++
+	}
+	return strings.TrimLeft(s[:i], "0"), s[i:]
 }
 
 // DelimitedTable builds a table from rows of fields, the first row its

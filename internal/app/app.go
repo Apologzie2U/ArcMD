@@ -2010,8 +2010,14 @@ func (a *App) renameTreeInPlace(sp *space.Space, from, to string) {
 	}
 	node.Name = path.Base(to)
 	node.Path = to
-	*parent = append(*parent, node)
-	sortTreeNodes(*parent)
+	if sp.SortOf(parentDir(to)) == "name" {
+		// Only this title changed. Its siblings are still in natural order.
+		i, _ := slices.BinarySearchFunc(*parent, node, compareNodeTitles)
+		*parent = slices.Insert(*parent, i, node)
+	} else {
+		*parent = append(*parent, node)
+		sortTreeNodes(*parent)
+	}
 
 	a.docs = a.docs[:0]
 	var walk func([]*vault.Node)

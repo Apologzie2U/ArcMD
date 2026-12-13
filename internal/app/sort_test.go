@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Ciao1019/ArcMD/internal/uitest"
+	"github.com/egoist/mygo/ui"
 )
 
 func TestFolderSortByNameAndTime(t *testing.T) {
@@ -50,6 +51,46 @@ func TestFolderSortByNameAndTime(t *testing.T) {
 	if sp.SortOf("Journal") != "name" {
 		t.Fatal("kept")
 	}
+}
+
+func TestFolderSortByNameNatural(t *testing.T) {
+	a, tt := newTestApp(t)
+	for _, name := range []string{"第10章", "第2章"} {
+		if err := os.Mkdir(filepath.Join(root(a), "Journal", name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, title := range []string{"2026-12", "2026-1", "2026-9"} {
+		writeElsewhere(t, a, "Journal/"+title+".md", "# "+title)
+	}
+	a.refreshTree()
+	settle(tt)
+	if err := tt.RightClick("Journal"); err != nil {
+		t.Fatal(err)
+	}
+	if err := uitest.ChooseMenuItem(tt, "排序方式", "按名称"); err != nil {
+		t.Fatal(err, uitest.Menu(tt))
+	}
+	check := func(want ...string) {
+		t.Helper()
+		settle(tt)
+		var lastY float32
+		for _, title := range want {
+			row, ok := tt.AccessByRole(ui.RoleTreeItem, title)
+			if !ok || row.Bounds.Y <= lastY {
+				t.Fatalf("missing or misplaced row %q, want %v", title, want)
+			}
+			lastY = row.Bounds.Y
+		}
+	}
+	check("第2章", "第10章", "2026-1", "2026-9", "2026-12", "Ideas")
+
+	// Autosave renames a new note in place without re-reading the tree.
+	a.newDoc("Journal")
+	tt.Frame()
+	tt.Type("2026-10")
+	saveSettle(tt)
+	check("第2章", "第10章", "2026-1", "2026-9", "2026-10", "2026-12", "Ideas")
 }
 
 func TestPaletteRecentCommandsAndConfirm(t *testing.T) {

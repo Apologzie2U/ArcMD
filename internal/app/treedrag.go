@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Ciao1019/ArcMD/internal/cards"
+	model "github.com/Ciao1019/ArcMD/internal/document"
 	"github.com/Ciao1019/ArcMD/internal/i18n"
 	"github.com/Ciao1019/ArcMD/internal/space"
 	"github.com/Ciao1019/ArcMD/internal/vault"
@@ -113,19 +114,25 @@ func dropTreeFolder(nodes []*vault.Node, folder string) []*vault.Node {
 	return filter(nodes)
 }
 
+// compareNodeTitles keeps folders first and uses the vault's filename order
+// to break ties like "Note 2" and "Note 02" consistently after a rename.
+func compareNodeTitles(x, y *vault.Node) int {
+	if x.Dir != y.Dir {
+		return b2i(y.Dir) - b2i(x.Dir)
+	}
+	if c := model.CompareNaturalText(x.Title(), y.Title()); c != 0 {
+		return c
+	}
+	return strings.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name))
+}
+
 func arrangeNodes(sp *space.Space, dir string, nodes []*vault.Node) {
 	if len(nodes) == 0 {
 		return
 	}
 	switch sp.SortOf(dir) {
 	case "name":
-		// Folders first, then documents, each by name as people read it.
-		slices.SortStableFunc(nodes, func(x, y *vault.Node) int {
-			if x.Dir != y.Dir {
-				return b2i(y.Dir) - b2i(x.Dir)
-			}
-			return strings.Compare(strings.ToLower(x.Title()), strings.ToLower(y.Title()))
-		})
+		slices.SortStableFunc(nodes, compareNodeTitles)
 	case "modified":
 		// Folders first, then documents, each newest-first — same grouping as "name".
 		slices.SortStableFunc(nodes, func(x, y *vault.Node) int {

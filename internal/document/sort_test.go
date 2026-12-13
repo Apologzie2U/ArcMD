@@ -37,6 +37,26 @@ func TestSortTable(t *testing.T) {
 	}
 }
 
+func TestCompareNaturalText(t *testing.T) {
+	for _, tc := range []struct {
+		a, b string
+		want int
+	}{
+		{"2026-9", "2026-12", -1},
+		{"第2章第9节", "第02章第10节", -1},
+		{"第９章", "第12章", -1},
+		{"第０2章", "第2章", 0},
+		{"1.2", "1.10", -1},
+		{"file 2", "File 002", 0},
+		{"Note 0", "Note 0a", -1},
+		{"99999999999999999999", "100000000000000000000", -1},
+	} {
+		if got, rev := CompareNaturalText(tc.a, tc.b), CompareNaturalText(tc.b, tc.a); got != tc.want || rev != -tc.want {
+			t.Errorf("comparing %q and %q: got %d and %d, want %d and %d", tc.a, tc.b, got, rev, tc.want, -tc.want)
+		}
+	}
+}
+
 func TestDelimitedTablePadsRaggedRows(t *testing.T) {
 	table := DelimitedTable([][]string{{"a", "b", "c"}, {"1"}})
 	if len(table.Children[1].Children) != 3 || table.Children[1].Children[0].Text() != "1" {
