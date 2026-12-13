@@ -559,6 +559,9 @@ func (a *App) editorOptionsFor(width float32, focus bool, d *document) editor.Op
 		Page:               a.pageStyleFor(d, dark),
 		OnCustomizeToolbar: a.openCustomToolbar,
 		OnAskAssistant:     func(action, selection string) { run(func() { a.handleEditorAskAssistant(action, selection) }) },
+		PluginMenuItems: func(hasSelection bool) []editor.PluginMenuItem {
+			return a.editorPluginMenuItems(hasSelection, run)
+		},
 		Attach:             func() { run(a.pickImages) },
 		DropFiles:          func(paths []string, at int) { run(func() { a.handleEditorFileDrop(paths, at) }) },
 		PasteImage:         func(data []byte) { run(func() { a.pasteImage(data) }) },

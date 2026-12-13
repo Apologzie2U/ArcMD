@@ -48,6 +48,85 @@ func TestParseManifest(t *testing.T) {
 	}
 }
 
+func TestParseManifestMenusAndGroupParsing(t *testing.T) {
+	validWithMenus := `{
+	  "id": "dev.arcmd.base64",
+	  "name": "Base64",
+	  "version": "0.1.0",
+	  "runtime": "wasm",
+	  "main": "plugin.wasm",
+	  "contributes": {
+	    "commands": [
+	      {"id": "encode", "title": "Base64 编码选区", "when": "selection"},
+	      {"id": "stamp", "title": "插入时间戳", "when": "document"}
+	    ],
+	    "menus": [
+	      {"command": "encode", "where": "editor/selection", "group": "plugin@10"},
+	      {"command": "stamp", "where": "editor", "group": "plugin@20"},
+	      {"command": "stamp", "where": "files", "group": "other@1"},
+	      {"command": "encode", "where": "space"},
+	      {"command": "stamp", "where": "files"}
+	    ]
+	  }
+	}`
+	m, err := ParseManifest([]byte(validWithMenus))
+	if err != nil {
+		t.Fatalf("manifest with menus and unknown where should parse: %v", err)
+	}
+	if len(m.Contributes.Menus) != 5 {
+		t.Fatalf("menus len = %d, want 5", len(m.Contributes.Menus))
+	}
+	unknown := m.UnknownMenuLocations()
+	if len(unknown) != 2 || unknown[0] != "files" || unknown[1] != "space" {
+		t.Fatalf("UnknownMenuLocations() = %q, want [files space]", unknown)
+	}
+
+	// Unknown command or empty where must be rejected.
+	badMenu := `{
+	  "id": "dev.arcmd.badmenu",
+	  "name": "Bad Menu",
+	  "version": "0.1.0",
+	  "runtime": "wasm",
+	  "main": "plugin.wasm",
+	  "contributes": {
+	    "commands": [{"id": "encode", "title": "Encode"}],
+	    "menus": [
+	      {"command": "missing", "where": "editor"},
+	      {"command": "encode", "where": "   "}
+	    ]
+	  }
+	}`
+	_, err = ParseManifest([]byte(badMenu))
+	if err == nil {
+		t.Fatal("expected bad menu manifest to fail validation")
+	}
+	for _, want := range []string{"unknown command", "where is missing"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not mention %q", err, want)
+		}
+	}
+
+	// ParseMenuGroup cases.
+	cases := []struct {
+		in    string
+		group string
+		order int
+		has   bool
+	}{
+		{"plugin@10", "plugin", 10, true},
+		{" plugin @ -5 ", "plugin", -5, true},
+		{"plugin", "plugin", 0, false},
+		{"plugin@abc", "plugin", 0, false},
+		{"", "", 0, false},
+	}
+	for _, tc := range cases {
+		g, o, has := ParseMenuGroup(tc.in)
+		if g != tc.group || o != tc.order || has != tc.has {
+			t.Errorf("ParseMenuGroup(%q) = (%q, %d, %v), want (%q, %d, %v)", tc.in, g, o, has, tc.group, tc.order, tc.has)
+		}
+	}
+}
+
 func zipOf(t *testing.T, files map[string]string) []byte {
 	t.Helper()
 	var buf bytes.Buffer

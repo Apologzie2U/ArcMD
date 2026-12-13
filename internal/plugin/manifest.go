@@ -16,6 +16,7 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -86,8 +87,65 @@ type Manifest struct {
 // Contributes is what a plugin adds to ArcMD's interface.
 type Contributes struct {
 	Commands []Command      `json:"commands,omitempty"`
+	Menus    []MenuItem     `json:"menus,omitempty"`
 	Panels   []Panel        `json:"panels,omitempty"`
 	Settings []SettingField `json:"settings,omitempty"`
+}
+
+const (
+	// MenuWhereEditor shows a command in the editor context menu with or without a selection.
+	MenuWhereEditor = "editor"
+	// MenuWhereEditorSelection shows a command in the editor context menu only when text is selected.
+	MenuWhereEditorSelection = "editor/selection"
+)
+
+// MenuItem contributes one command entry to a native context menu.
+type MenuItem struct {
+	Command string `json:"command"`
+	Where   string `json:"where"`
+	Group   string `json:"group,omitempty"`
+}
+
+// KnownMenuWhere reports whether where is supported by this version of ArcMD.
+func KnownMenuWhere(where string) bool {
+	return where == MenuWhereEditor || where == MenuWhereEditorSelection
+}
+
+// UnknownMenuLocations returns unique unsupported menu locations in declaration
+// order so installers can warn the user without blocking installation.
+func (m *Manifest) UnknownMenuLocations() []string {
+	if m == nil {
+		return nil
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, item := range m.Contributes.Menus {
+		w := strings.TrimSpace(item.Where)
+		if w == "" || KnownMenuWhere(w) || seen[w] {
+			continue
+		}
+		seen[w] = true
+		out = append(out, w)
+	}
+	return out
+}
+
+// ParseMenuGroup parses a VS Code-style "group@order" specification.
+func ParseMenuGroup(spec string) (group string, order int, hasOrder bool) {
+	spec = strings.TrimSpace(spec)
+	if spec == "" {
+		return "", 0, false
+	}
+	name, rawOrder, found := strings.Cut(spec, "@")
+	name = strings.TrimSpace(name)
+	if !found {
+		return name, 0, false
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(rawOrder))
+	if err != nil {
+		return name, 0, false
+	}
+	return name, n, true
 }
 
 // Command is an action in the command bar.
@@ -207,6 +265,14 @@ func (m *Manifest) Validate() error {
 		case "", "document", "selection":
 		default:
 			bad("command %q: when %q is not \"document\" or \"selection\"", c.ID, c.When)
+		}
+	}
+	for _, menu := range m.Contributes.Menus {
+		if !seen["c:"+menu.Command] {
+			bad("menu %q: unknown command %q", menu.Where, menu.Command)
+		}
+		if strings.TrimSpace(menu.Where) == "" {
+			bad("menu command %q: where is missing", menu.Command)
 		}
 	}
 	for _, p := range m.Contributes.Panels {

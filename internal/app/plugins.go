@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -1206,16 +1207,25 @@ func (a *App) confirmInstallPlugin() {
 		}
 		id := inst.Manifest.ID
 		hasSettings := len(inst.Manifest.Contributes.Settings) > 0
+		unknownMenus := inst.Manifest.UnknownMenuLocations()
 		name := i18n.T(inst.Manifest.Name)
 		ver := inst.Manifest.Version
 		*st = pluginInstallState{}
 		a.closePluginInstance(id)
 		a.reloadPlugins()
 		if updatingFrom != "" {
-			a.notify("已更新插件「%s」到 v%s。", name, ver)
+			if len(unknownMenus) > 0 {
+				a.notify("已更新插件「%s」到 v%s（已忽略不支持的菜单位置：%s）。", name, ver, strings.Join(unknownMenus, ", "))
+			} else {
+				a.notify("已更新插件「%s」到 v%s。", name, ver)
+			}
 			return
 		}
-		a.notify("已安装插件「%s」。", name)
+		if len(unknownMenus) > 0 {
+			a.notify("已安装插件「%s」（已忽略不支持的菜单位置：%s）。", name, strings.Join(unknownMenus, ", "))
+		} else {
+			a.notify("已安装插件「%s」。", name)
+		}
 		if hasSettings {
 			a.openPluginSettings(id)
 		}
@@ -1533,6 +1543,9 @@ func (a *App) pluginInstallConfirmView() {
 			})
 			if m.Runtime == plugin.RuntimeProcess {
 				ui.Text(i18n.T("注意：此插件以本机进程运行，拥有你的系统用户权限。")).Style(style.FontSize(12), style.TextColor(t.Danger))
+			}
+			if unknown := m.UnknownMenuLocations(); len(unknown) > 0 {
+				ui.Text(fmt.Sprintf(i18n.T("注意：将忽略不支持的菜单位置：%s"), strings.Join(unknown, ", "))).Style(style.FontSize(12), style.TextColor(t.TextMuted))
 			}
 			ui.Text(func() string { a.watchModel(); return st.err }).Style(style.FontSize(12), style.TextColor(t.Danger)).Hidden(func() bool { a.watchModel(); return st.err == "" })
 			ui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
@@ -1935,6 +1948,88 @@ func (a *App) pluginMarkdownView() {
 			})
 		})
 	})
+}
+
+func (a *App) editorPluginMenuItems(hasSelection bool, run func(func())) []editor.PluginMenuItem {
+	type entry struct {
+		group    string
+		order    int
+		hasOrder bool
+		item     editor.PluginMenuItem
+	}
+	var entries []entry
+	for _, p := range a.installed {
+		if p == nil || !p.Enabled || p.Manifest == nil || len(p.Manifest.Contributes.Menus) == 0 {
+			continue
+		}
+		cmds := make(map[string]plugin.Command, len(p.Manifest.Contributes.Commands))
+		for _, c := range p.Manifest.Contributes.Commands {
+			cmds[c.ID] = c
+		}
+		pluginPtr := p
+		for _, menu := range p.Manifest.Contributes.Menus {
+			switch menu.Where {
+			case plugin.MenuWhereEditor:
+			case plugin.MenuWhereEditorSelection:
+				if !hasSelection {
+					continue
+				}
+			default:
+				continue
+			}
+			cmd, ok := cmds[menu.Command]
+			if !ok {
+				continue
+			}
+			label := i18n.T(cmd.Title)
+			if strings.TrimSpace(label) == "" {
+				label = cmd.ID
+			}
+			group, order, hasOrder := plugin.ParseMenuGroup(menu.Group)
+			cmdID := cmd.ID
+			entries = append(entries, entry{
+				group:    group,
+				order:    order,
+				hasOrder: hasOrder,
+				item: editor.PluginMenuItem{
+					Label: label,
+					Group: group,
+					Run: func() {
+						run(func() { a.runPluginCommand(pluginPtr, cmdID, nil, false) })
+					},
+				},
+			})
+		}
+	}
+	if len(entries) == 0 {
+		return nil
+	}
+	slices.SortStableFunc(entries, func(x, y entry) int {
+		if x.group != y.group {
+			if x.group == "" {
+				return 1
+			}
+			if y.group == "" {
+				return -1
+			}
+			return strings.Compare(x.group, y.group)
+		}
+		if x.hasOrder != y.hasOrder {
+			if x.hasOrder {
+				return -1
+			}
+			return 1
+		}
+		if x.hasOrder {
+			return cmp.Compare(x.order, y.order)
+		}
+		return 0
+	})
+	out := make([]editor.PluginMenuItem, len(entries))
+	for i, e := range entries {
+		out[i] = e.item
+	}
+	return out
 }
 
 func (a *App) runPluginCommand(p *plugin.Installed, cmdID string, args map[string]any, quiet bool) {

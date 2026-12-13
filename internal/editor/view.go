@@ -889,6 +889,9 @@ type Options struct {
 	// action is one of "polish", "rewrite", "translate", "summarize", or "ask";
 	// selection is the editor's current SelectedText() (empty when collapsed).
 	OnAskAssistant func(action, selection string)
+	// PluginMenuItems returns plugin-contributed editor context menu items for
+	// the current selection state (hasSelection is true when Anchor != Caret).
+	PluginMenuItems func(hasSelection bool) []PluginMenuItem
 	// Outline opens the outline beside the page; SetOutline, when set,
 	// shows the outline's buttons and keeps what the reader picks. Without
 	// it the page has no outline, as in thumbnails.

@@ -520,6 +520,13 @@ type inlineImageContext struct {
 	origin ui.Rect
 }
 
+// PluginMenuItem is one plugin command contributed to the editor context menu.
+type PluginMenuItem struct {
+	Label string
+	Group string // adjacent items with different group names are separated
+	Run   func()
+}
+
 type bodyMenuRowOpts struct {
 	iconTint s.Color
 	shortcut string
@@ -1067,6 +1074,30 @@ func (e *Editor) bodyContextMenu(surface ui.Element, o Options, read func() stri
 				askItem, _ := menuRow(m.Item(), iconLaser, s.Color{}, i18n.T("向助手提问…"), "", false, false)
 				askItem.OnClick(func() {
 					o.OnAskAssistant("ask", "")
+				})
+			}
+		}
+
+		pluginMenuFn := o.PluginMenuItems
+		if e.mount != nil && e.mount.options.PluginMenuItems != nil {
+			pluginMenuFn = e.mount.options.PluginMenuItems
+		}
+		if pluginMenuFn != nil {
+			if pluginItems := pluginMenuFn(e.Anchor != e.Caret); len(pluginItems) > 0 {
+				glassMenuSeparator(pal)
+				submenu(iconPlugins, i18n.T("插件"), func(m *ui.MenuParts) {
+					for i, item := range pluginItems {
+						if i > 0 && item.Group != pluginItems[i-1].Group {
+							glassMenuSeparator(pal)
+						}
+						it, _ := menuRow(m.Item(), nil, s.Color{}, item.Label, "", false, false)
+						run := item.Run
+						it.OnClick(func() {
+							if run != nil {
+								run()
+							}
+						})
+					}
 				})
 			}
 		}

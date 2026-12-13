@@ -67,6 +67,7 @@ root:
 | `main` | Path inside the plugin: the `.wasm` module, or the executable |
 | `permissions` | Only those listed in `plugin.Permissions`; shown to the user in the install confirmation dialog |
 | `contributes.commands` | Appear in the command bar; `when` is `""`, `document` or `selection`; `primary` surfaces the card's primary action button; `inSettings` renders a button in the settings modal |
+| `contributes.menus` | Context menu entries referencing `contributes.commands` by `command`; `where` supports `"editor"` (always in editor right-click menu) and `"editor/selection"` (only with a non-empty text selection); optional VS Code-style `group` (`name@order`) sorts items inside the editor's Plugins submenu; unknown `where` values are ignored with an install warning |
 | `contributes.panels` | Sidebar panels / sheets whose content the plugin returns as Markdown; need `ui:panel` |
 | `contributes.settings` | Declarative native settings rendered by ArcMD (`segmented`, `select`, `string`, `secret`, `bool`, `spaces`), with optional `group`, `presets` menu, and conditional `when: { "field": …, "equals": … }` |
 
