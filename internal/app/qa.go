@@ -117,6 +117,40 @@ type qaState struct {
 	sessionLists       map[string][]agent.SessionSummary
 	listsLoaded        map[string]bool
 	deletedSessions    map[string]bool
+
+	// inputFocused counts currently focused text inputs inside the non-modal
+	// AI Assistant panel so sibling single-key shortcuts (such as Space Desk's
+	// N/C) unmount while typing in the assistant.
+	inputFocused *ui.Signal[int]
+}
+
+func (a *App) qaInputFocusSignal() *ui.Signal[int] {
+	if a.qa.inputFocused == nil {
+		a.qa.inputFocused = ui.NewSignal(0)
+	}
+	return a.qa.inputFocused
+}
+
+func (a *App) qaInputFocused() bool {
+	return a.qa.focusInput || a.qaInputFocusSignal().Get() > 0
+}
+
+func (a *App) trackQAInputFocus(el ui.Element) {
+	sig := a.qaInputFocusSignal()
+	focused := false
+	set := func(on bool) {
+		if on == focused {
+			return
+		}
+		focused = on
+		if on {
+			sig.Set(sig.Peek() + 1)
+		} else if cur := sig.Peek(); cur > 0 {
+			sig.Set(cur - 1)
+		}
+	}
+	ui.Effect(func() { set(el.Focused()) })
+	ui.OnCleanup(func() { set(false) })
 }
 
 // qaSession is one space's conversation.

@@ -1290,3 +1290,151 @@ func TestSpaceHomeSingleFolderKeepsGridColumnWidth(t *testing.T) {
 		t.Fatalf("expected Journal drawer opened cleanly, openFolder=%q texts=%v", a.home.openFolder, tt.Texts())
 	}
 }
+
+func TestSpaceHomeShortcutsDoNotSwallowTyping(t *testing.T) {
+	dir := t.TempDir()
+	a, err := New(Config{ConfigDir: filepath.Join(dir, "config"), DocumentsDir: filepath.Join(dir, "docs")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.tour = tour{}
+	a.tourSeen()
+	if sp := a.state.ActiveSpace(); sp != nil && sp.Theme != nil {
+		sp.Theme.TimeGradient = false
+		sp.Theme.Noise = 0
+	}
+	if a.prefs != nil {
+		a.prefs.PetHidden = true
+	}
+	a.pluginsUI.sync = true
+	t.Cleanup(a.closePlugins)
+
+	// Register fallback single-key shortcuts BEFORE a.View(). MyGo checks
+	// shortcuts from last-mounted to first-mounted, so these canaries fire if
+	// and only if spaceHomeView did NOT claim the bare letter key.
+	passed := map[ui.Key]int{}
+	tt := ui.NewTester(func() {
+		for _, k := range []ui.Key{ui.KeyN, ui.KeyC, ui.KeyD, ui.KeyB, ui.KeyA} {
+			key := k
+			ui.Shortcut(0, key, func() { passed[key]++ })
+		}
+		a.View()
+	}, 1200, 760)
+	tt.SetLocale("zh-Hans")
+	tt.SetTitleBar(ui.TitleBar{Height: 46, Left: 78})
+
+	a.openSpaceHome()
+	tt.Frame()
+
+	// 1. Resting FAB: bare N opens the Quick-Note composer and is claimed by Space Home.
+	tt.Key(0, ui.KeyN)
+	tt.Frame()
+	if a.home.morphView != homeMorphComposer || a.home.morphAction != homeActNote {
+		t.Fatalf("bare N did not open quick-note composer: view=%v act=%v", a.home.morphView, a.home.morphAction)
+	}
+	if passed[ui.KeyN] != 0 {
+		t.Fatalf("expected Space Home to claim N in resting FAB, canary=%d", passed[ui.KeyN])
+	}
+
+	// 2. Inside every morph composer (Note, Doc, Board, Ask), bare n and c must
+	// not be claimed by Space Home's window shortcuts (Issue #292).
+	for _, act := range []homeMorphAction{homeActNote, homeActDoc, homeActBoard, homeActAsk} {
+		a.setMorphView(homeMorphComposer, act)
+		a.modelChanged()
+		tt.Frame()
+		beforeN, beforeC := passed[ui.KeyN], passed[ui.KeyC]
+		tt.Key(0, ui.KeyN)
+		tt.Key(0, ui.KeyC)
+		tt.Frame()
+		if passed[ui.KeyN] != beforeN+1 || passed[ui.KeyC] != beforeC+1 {
+			t.Fatalf("composer action=%v swallowed n/c: passedN=%d->%d passedC=%d->%d",
+				act, beforeN, passed[ui.KeyN], beforeC, passed[ui.KeyC])
+		}
+		if a.home.morphView != homeMorphComposer || a.home.morphAction != act {
+			t.Fatalf("typing n/c changed composer state: view=%v act=%v", a.home.morphView, a.home.morphAction)
+		}
+	}
+
+	// 3. Back to resting FAB: bare C opens the action menu, then N picks Quick Note.
+	a.setMorphView(homeMorphFAB, homeActNote)
+	a.modelChanged()
+	tt.Frame()
+	beforeC := passed[ui.KeyC]
+	tt.Key(0, ui.KeyC)
+	tt.Frame()
+	if a.home.morphView != homeMorphMenu || passed[ui.KeyC] != beforeC {
+		t.Fatalf("bare C in resting FAB: view=%v passedC=%d->%d", a.home.morphView, beforeC, passed[ui.KeyC])
+	}
+	beforeN := passed[ui.KeyN]
+	tt.Key(0, ui.KeyN)
+	tt.Frame()
+	if a.home.morphView != homeMorphComposer || a.home.morphAction != homeActNote || passed[ui.KeyN] != beforeN {
+		t.Fatalf("bare N in action menu: view=%v act=%v passedN=%d->%d", a.home.morphView, a.home.morphAction, beforeN, passed[ui.KeyN])
+	}
+
+	// 4. Opening AI Assistant beside Space Home focuses the QA input; immediate
+	// bare n and c must not be swallowed, and blurring back to Space Home
+	// restores N shortcut.
+	a.setMorphView(homeMorphFAB, homeActNote)
+	a.modelChanged()
+	tt.Frame()
+	a.toggleQA()
+	tt.Frame()
+	beforeN, beforeC = passed[ui.KeyN], passed[ui.KeyC]
+	tt.Key(0, ui.KeyN)
+	tt.Key(0, ui.KeyC)
+	tt.Frame()
+	if passed[ui.KeyN] != beforeN+1 || passed[ui.KeyC] != beforeC+1 || a.home.morphView != homeMorphFAB {
+		t.Fatalf("QA input beside Space Home had n/c swallowed: passedN=%d->%d passedC=%d->%d view=%v",
+			beforeN, passed[ui.KeyN], beforeC, passed[ui.KeyC], a.home.morphView)
+	}
+
+	// 5. Even if homeMorphMenu is open while QA input has focus, N/D/B/A must not hijack typing.
+	a.home.morphView = homeMorphMenu
+	a.modelChanged()
+	tt.Frame()
+	for _, k := range []ui.Key{ui.KeyN, ui.KeyD, ui.KeyB, ui.KeyA} {
+		before := passed[k]
+		tt.Key(0, k)
+		tt.Frame()
+		if passed[k] != before+1 || a.home.morphView != homeMorphMenu {
+			t.Fatalf("homeMorphMenu hijacked key %v while QA input focused: passed=%d->%d view=%v",
+				k, before, passed[k], a.home.morphView)
+		}
+	}
+
+	// Closing QA returns focus away from text input so resting N works again.
+	a.home.morphView = homeMorphFAB
+	a.toggleQA()
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+	beforeN = passed[ui.KeyN]
+	tt.Key(0, ui.KeyN)
+	tt.Frame()
+	if a.home.morphView != homeMorphComposer || passed[ui.KeyN] != beforeN {
+		t.Fatalf("bare N after closing QA did not restore Space Home shortcut: view=%v passedN=%d->%d",
+			a.home.morphView, beforeN, passed[ui.KeyN])
+	}
+
+	// 6. Space Home Esc does not shadow global Esc when no folder/footprint is open,
+	// yet still dismisses footprint when open.
+	a.setMorphView(homeMorphFAB, homeActNote)
+	a.picks = map[string]bool{"Welcome.md": true}
+	a.picksSpace = a.state.ActiveSpace().ID
+	a.modelChanged()
+	tt.Frame()
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if len(a.picks) != 0 {
+		t.Fatalf("Space Home shadowed global Escape when no drawer/footprint was open: picks=%v", a.picks)
+	}
+	a.home.footprintOpen = true
+	a.modelChanged()
+	tt.Frame()
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if a.home.footprintOpen {
+		t.Fatal("Escape did not close Space Home footprint panel")
+	}
+}

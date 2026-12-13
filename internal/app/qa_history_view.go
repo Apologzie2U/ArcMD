@@ -94,6 +94,7 @@ func (a *App) qaHistoryDrawer(spaceID string, s *qaSession) {
 						ui.Icon(iconSearch).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
 						in := a.textInput(&a.qa.historyQuery).Placeholder(i18n.T("搜索对话"))
 						in.Style(style.Grow(1), style.MinWidth(0), style.Height(28), style.Background(style.Transparent), style.BorderWidth(0), style.BorderColor(style.Transparent)).FocusRing(false).Label(i18n.T("搜索对话")).AutoFocus()
+						a.trackQAInputFocus(in.Element)
 						if in.Focused() {
 							bar.Style(style.BorderWidth(1), style.BorderColor(style.Palette.Accent.Alpha(0.55)))
 						}

@@ -437,6 +437,7 @@ func (a *App) qaBody(spaceID, name string, s *qaSession) {
 				return fmt.Sprintf(i18n.T("让助手处理「%s」…"), name)
 			})
 			in.Style(style.Grow(1), style.MinWidth(0), style.Height(36), style.Radius(10), style.Padding(0, 12, 0, 12), style.Background(field(t))).Label(i18n.T("问题"))
+			a.trackQAInputFocus(in.Element)
 			// The composer stays mounted while Library is open. Consume each
 			// focus request here, including ones superseded by another surface.
 			ui.Watch(a.watchModel, func(_, _ uint64) {
