@@ -801,6 +801,45 @@ type dragPlan struct {
 	floatDY      float32
 }
 
+// dropHandleIndex returns the handle index matching e.dropIndex (a Doc.Blocks
+// index), clamped to valid handles.
+func (e *Editor) dropHandleIndex() int {
+	if len(e.handles) == 0 {
+		return -1
+	}
+	for i, h := range e.handles {
+		if h.index == e.dropIndex {
+			return i
+		}
+		if h.index > e.dropIndex {
+			return max(0, i-1)
+		}
+	}
+	return len(e.handles) - 1
+}
+
+// multiBlockDropTarget maps e.dropIndex to the Doc.Blocks insertion index
+// expected by Engine.MoveBlocks (before `to`, len(Doc.Blocks) for the end).
+// It returns (0, false) when the drop stays inside the selected run.
+func (e *Editor) multiBlockDropTarget() (int, bool) {
+	first, last := e.selectionEnds()
+	target := e.dropHandleIndex()
+	if first < 0 || last < 0 || target < 0 {
+		return 0, false
+	}
+	switch {
+	case target < first:
+		return e.handles[target].index, true
+	case target > last:
+		if target+1 < len(e.handles) {
+			return e.handles[target+1].index, true
+		}
+		return len(e.Doc.Blocks), true
+	default:
+		return 0, false
+	}
+}
+
 func (e *Editor) currentDragPlan() dragPlan {
 	if e.dragID == "" || !e.dragActive || len(e.handles) == 0 {
 		return dragPlan{}
@@ -819,7 +858,10 @@ func (e *Editor) currentDragPlan() dragPlan {
 	}
 	slotH := max(26, e.blockBottom(last)-e.indexedHandle(first).top)
 	slotY := e.indexedHandle(first).top
-	target := max(0, min(e.dropIndex, len(e.handles)-1))
+	target := e.dropHandleIndex()
+	if target < 0 {
+		return dragPlan{}
+	}
 	if multi {
 		switch {
 		case target < first:
@@ -870,7 +912,10 @@ func (e *Editor) updateDragShifts(dt float64) {
 	if dt > 0 {
 		alpha = 1 - float32(math.Exp(-dt/0.038))
 	}
-	target := max(0, min(e.dropIndex, len(e.handles)-1))
+	target := e.dropHandleIndex()
+	if target < 0 {
+		return
+	}
 	for idx, h := range e.handles {
 		var want float32
 		switch {

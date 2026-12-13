@@ -3198,8 +3198,8 @@ func (e *Editor) paint(p *ui.Painter, bounds ui.Rect, t *ui.Theme, caret bool) {
 			p.Icon(iconPlus, ui.Rect{X: pr.X + 4, Y: pr.Y + 4, W: 16, H: 16}, t.TextMuted.Alpha(.7))
 		}
 	}
-	if e.dragID != "" && !plan.active && e.dropIndex >= 0 && e.dropIndex < len(e.handles) {
-		y := bounds.Y + e.indexedHandle(e.dropIndex).top - 4
+	if ti := e.dropHandleIndex(); e.dragID != "" && !plan.active && ti >= 0 {
+		y := bounds.Y + e.indexedHandle(ti).top - 4
 		p.Fill(ui.Rect{X: bounds.X + e.padding, Y: y - 1, W: e.bodyWidth(), H: 2}, t.Accent, 1)
 	}
 	if e.fileOver >= 0 {
@@ -3824,10 +3824,12 @@ func (e *Editor) structuralPointer(ev canvasinput.Event) bool {
 			case old == e.dropIndex:
 				e.commitBlockDragMotion()
 			case len(e.blocks.ids) > 1 && e.blockSelected(e.dragID):
-				// The selected blocks go together, before the block the line
-				// shows.
+				// Match the drag slot: before target when moving up, after target
+				// when moving down, and no-op when dropped inside the selection.
 				e.commitBlockDragMotion()
-				e.Engine.MoveBlocks(e.BlockSelection(), e.dropIndex)
+				if to, ok := e.multiBlockDropTarget(); ok {
+					e.Engine.MoveBlocks(e.BlockSelection(), to)
+				}
 			default:
 				e.commitBlockDragMotion()
 				e.Engine.MoveBlock(e.dragID, e.dropIndex)
