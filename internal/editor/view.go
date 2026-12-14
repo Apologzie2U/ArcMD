@@ -1729,6 +1729,7 @@ func View(e *Editor, o Options) ui.Element {
 					}
 					surface.Repaint()
 					lastBookmarkBucket = int(in.scrollY / 400)
+					e.watchWikiPreview(o.PreviewWiki)
 					layoutUpdate.Set(layoutUpdate.Peek() + 1)
 				})
 				gripItems := ui.NewSignalFunc([]embedGrip(nil), func(a, b []embedGrip) bool { return len(a) == 0 && len(b) == 0 })
@@ -1946,8 +1947,7 @@ func View(e *Editor, o Options) ui.Element {
 		rev := layoutUpdate.Get()
 		sel := e.Selection().Range
 		hasPopup := !e.ReadOnly && (e.slashOpen || e.colorOpen || e.wiki.open || e.complete.open || e.dbPickerOpen || e.markPop.open || e.selMenuOpen() || e.tableSel.ok || e.tableDanger || e.cellFillOpen || ((e.focused || e.ctxMenuOpen) && sel.Start != sel.End))
-		hasWikiPreview := o.PreviewWiki != nil && (e.wikiHover.open || e.wikiHover.name != "" || (e.pointerInside && e.wikiAtPoint(e.pointer.X, e.pointer.Y) != ""))
-		if !hasPopup && !hasWikiPreview {
+		if !hasPopup {
 			return 0
 		}
 		return rev
@@ -1955,14 +1955,17 @@ func View(e *Editor, o Options) ui.Element {
 		if rev == 0 {
 			return
 		}
-		if !e.ReadOnly {
-			e.popups(surface)
-			e.wikiMenu(surface)
-			e.completeMenu(surface)
-			e.databasePickerControl(surface, o)
-		}
-		e.wikiPreview(surface, o.PreviewWiki)
+		e.popups(surface)
+		e.wikiMenu(surface)
+		e.completeMenu(surface)
+		e.databasePickerControl(surface, o)
 	})
+	// Keep the preview button mounted between press and release. Entering
+	// the panel invalidates the editor, even though the preview hasn't changed.
+	ui.DynamicOn(func() wikiPreviewPanel {
+		layoutUpdate.Get()
+		return e.wikiPreviewPanel(surface)
+	}, e.wikiPreview)
 	ui.DynamicOn(func() string { layoutUpdate.Get(); return e.boardModalID }, func(string) { e.boardModalView(o) })
 	ui.DynamicOn(func() string { layoutUpdate.Get(); return e.pdfModalID }, func(string) { e.pdfModalView(o) })
 	ui.DynamicOn(func() string { layoutUpdate.Get(); return e.bookModalID }, func(string) { e.bookModalView(o) })

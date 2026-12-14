@@ -77,6 +77,47 @@ func TestWikiLinks(t *testing.T) {
 	}
 }
 
+func TestWikiPreviewOpensNote(t *testing.T) {
+	a, tt := newTestApp(t)
+	writePage(t, a, "弹窗目标.md", "目标笔记的正文")
+	writePage(t, a, "测试.md", "悬停后点“打开笔记”：[[弹窗目标]]")
+	a.open("测试.md")
+	settle(tt)
+	surface, ok := tt.Find("文档")
+	if !ok {
+		t.Fatal("no document surface")
+	}
+	at := a.doc.ed.Len() - 4
+	r, _, ok := a.doc.ed.BoundsForRange(ui.TextInputRange{Start: at, End: at})
+	if !ok {
+		t.Fatal("no bounds for wiki link")
+	}
+	tt.MoveTo(ui.Point{X: surface.X + r.X, Y: surface.Y + r.Y + r.H/2})
+	tt.Advance(600 * time.Millisecond)
+	button, ok := tt.Find("打开笔记")
+	excerpt, hasExcerpt := tt.Find("目标笔记的正文")
+	if !ok || !hasExcerpt {
+		t.Fatalf("no wiki preview: %q", tt.Texts())
+	}
+	tt.MoveTo(button.Center())
+	tt.Advance(200 * time.Millisecond)
+	// Releasing outside the button cancels the click and leaves the preview open.
+	tt.Press(button.Center(), 0)
+	tt.Release(excerpt.Center())
+	if a.doc.rel != "测试.md" || !tt.HasText("打开笔记") {
+		t.Fatal("dragging off the button opened the note or dismissed the preview")
+	}
+
+	// A single-frame Click would miss the button being replaced mid-press.
+	tt.Press(button.Center(), 0)
+	tt.Advance(80 * time.Millisecond)
+	tt.Release(button.Center())
+	settle(tt)
+	if a.doc.rel != "弹窗目标.md" || tt.HasText("打开笔记") {
+		t.Fatalf("after clicking the preview, showing %q, preview open: %v", a.doc.rel, tt.HasText("打开笔记"))
+	}
+}
+
 // Renaming a document renames the links to it, in the open document and
 // in files.
 func TestRenameFollowsLinks(t *testing.T) {

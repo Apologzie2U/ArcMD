@@ -343,7 +343,7 @@ type wikiHoverState struct {
 	preview    WikiPreview
 }
 
-func (e *Editor) wikiPreview(surface ui.Element, load func(string) WikiPreview) {
+func (e *Editor) watchWikiPreview(load func(string) WikiPreview) {
 	c := ui.Current()
 	hover := &e.wikiHover
 	scrollY := ui.Untrack(func() float32 { return e.Scroll.Y() })
@@ -353,9 +353,7 @@ func (e *Editor) wikiPreview(surface ui.Element, load func(string) WikiPreview) 
 	}
 
 	name := ""
-	at := 0
 	if e.pointerInside {
-		at, _ = e.IndexForPoint(e.pointer)
 		name = e.wikiAtPoint(e.pointer.X, e.pointer.Y)
 	}
 	if name == "" && hover.open {
@@ -386,21 +384,53 @@ func (e *Editor) wikiPreview(surface ui.Element, load func(string) WikiPreview) 
 			return
 		}
 		hover.preview = load(name)
+		at, _ := e.IndexForPoint(e.pointer)
 		hover.at, _, _ = e.BoundsForRange(ui.TextInputRange{Start: at, End: at})
 		hover.open = true
 	}
-	ui.Shortcut(0, ui.KeyEscape, func() { *hover = wikiHoverState{scroll: e.Scroll.Y()}; e.invalidate() })
+}
 
-	w, h := c.Size().Get().Width, c.Size().Get().Height
-	pw := min(float32(320), w-24)
+type wikiPreviewPanel struct {
+	name        string
+	preview     WikiPreview
+	x, y, width float32
+	canOpen     bool
+}
+
+func (e *Editor) wikiPreviewPanel(surface ui.Element) wikiPreviewPanel {
+	hover := &e.wikiHover
+	if !hover.open {
+		return wikiPreviewPanel{}
+	}
+	size := ui.Current().Size().Get()
+	pw := min(float32(320), size.Width-24)
 	b := surface.Bounds()
-	x := max(float32(12), min(w-pw-12, b.X+hover.at.X))
-	y := max(float32(12), min(h-240, b.Y+hover.at.Y+hover.at.H+4))
+	return wikiPreviewPanel{
+		name:    hover.name,
+		preview: hover.preview,
+		x:       max(float32(12), min(size.Width-pw-12, b.X+hover.at.X)),
+		y:       max(float32(12), min(size.Height-240, b.Y+hover.at.Y+hover.at.H+4)),
+		width:   pw,
+		canOpen: !hover.preview.Missing && e.openWiki != nil,
+	}
+}
+
+func (e *Editor) wikiPreview(state wikiPreviewPanel) {
+	if state.name == "" {
+		return
+	}
+	hover := &e.wikiHover
+	ui.Shortcut(0, ui.KeyEscape, func() { *hover = wikiHoverState{scroll: e.Scroll.Y()}; e.invalidate() })
 	themedOverlay(func() {
-		panel := ui.Column().Key("wiki-preview").Style(style.Position(style.Absolute), style.Left(x), style.Top(y), style.Width(pw), style.MaxHeight(230), style.Padding(14), style.Gap(8), style.Radius(10), style.Background(e.page.Popover), style.BorderWidth(1), style.BorderColor(e.page.MathBorder), style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: 20, Spread: 0, Color: e.page.MathShadow})).Style(popoverTransition).KeepFocus()
+		panel := ui.Column().Key("wiki-preview").Style(
+			style.Position(style.Absolute), style.Left(state.x), style.Top(state.y), style.Width(state.width),
+			style.MaxHeight(230), style.Padding(14), style.Gap(8), style.Radius(10),
+			style.Background(e.page.Popover), style.BorderWidth(1), style.BorderColor(e.page.MathBorder),
+			style.Shadow(style.BoxShadow{Y: 6, Blur: 20, Color: e.page.MathShadow}),
+		).Style(popoverTransition).KeepFocus()
 		panel.OnHover(func(in bool) { hover.over = in; e.updateAfter(0) })
 		panel.Children(func() {
-			p := hover.preview
+			p := state.preview
 			ui.Text(p.Title).Style(style.FontSize(15), style.FontWeight(600), style.MaxLines(1))
 			ui.Text(p.Location).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.MaxLines(1))
 			text := p.Text
@@ -411,9 +441,9 @@ func (e *Editor) wikiPreview(surface ui.Element, load func(string) WikiPreview) 
 				text = i18n.T("这篇笔记还是空的")
 			}
 			ui.Text(text).Style(style.FontSize(13), style.MaxLines(6))
-			if !p.Missing && e.openWiki != nil {
+			if state.canOpen {
 				ui.Button(i18n.T("打开笔记")).OnClick(func() {
-					e.openWiki(name)
+					e.openWiki(state.name)
 					*hover = wikiHoverState{scroll: e.Scroll.Y()}
 					e.invalidate()
 				})
