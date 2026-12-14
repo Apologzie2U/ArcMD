@@ -13,7 +13,7 @@ CGO_ENABLED=0 go run "github.com/egoist/mygo/cmd/mygo@${mygo_version}" build
 ```
 
 On Apple Silicon Macs, this writes `ArcMD.app` and
-`arcmd-0.8.4-arm64.dmg` into `dist/darwin-arm64/`. `mygo.json` configures
+`arcmd-0.9.0-arm64.dmg` into `dist/darwin-arm64/`. `mygo.json` configures
 Developer ID signing and Apple notarization (`arcmd-notary`); for local
 unsigned testing without the Developer ID certificate, pass
 `-sign - -skip-notarize`. Add `-platform darwin/universal` for a package
@@ -90,6 +90,7 @@ macOS, then builds these packages with `CGO_ENABLED=0`:
 | Windows | 64-bit (`amd64`) | NSIS installer `.exe` and portable `.zip` |
 | Linux | x86-64 (`amd64`) | `.AppImage`, `.deb`, `.tar.gz`, and Arch Linux `.pkg.tar.zst` |
 | Linux | ARM64 (`arm64`) | `.AppImage`, `.deb`, and `.tar.gz` |
+| Android | ARM64 (`arm64`) | `.apk` |
 
 **Windows 32-bit is currently blocked by the MyGo version pinned in `go.mod`.** Its Windows backend
 only implements `amd64` and `arm64`. A `windows/386` build selects an
@@ -138,8 +139,8 @@ on GitHub and in the application's updater. Commit the prepared source,
 then push the matching tag:
 
 ```sh
-git tag v0.8.4
-git push origin v0.8.4
+git tag v0.9.0
+git push origin v0.9.0
 ```
 
 The workflow rejects mismatched tag/package/app versions. After every
@@ -150,7 +151,7 @@ but cannot replace an already published release. Only the release job has
 write permission, using GitHub's built-in `GITHUB_TOKEN`.
 
 For a validation run without publishing, push a preparation branch and use
-**Run workflow** with that branch selected. Manual runs build all five
+**Run workflow** with that branch selected. Manual runs build all six
 targets and upload Actions artifacts, including the Arch Linux package in the
 `linux-amd64` artifact, but never create a Release. Do not push a version tag
 until publication is intended.

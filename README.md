@@ -6,8 +6,8 @@
 
 简体中文 · [English](README.en.md)
 
-<a href="mygo.json"><img src="https://img.shields.io/badge/version-0.8.4-F21158" alt="版本 0.8.4"></a>
-<img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-F25F11" alt="支持 macOS、Windows 与 Linux">
+<a href="mygo.json"><img src="https://img.shields.io/badge/version-0.9.0-F21158" alt="版本 0.9.0"></a>
+<img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20Android-F25F11" alt="支持 macOS、Windows、Linux 与 Android">
 <a href="https://github.com/egoist/mygo"><img src="https://img.shields.io/badge/built%20with-Go%20%2B%20MyGo-00ADD8?logo=go&amp;logoColor=white" alt="使用 Go 与 MyGo 原生开发"></a>
 <a href=".github/workflows/build.yml"><img src="https://img.shields.io/badge/CI-GitHub%20Actions-2088ff?logo=githubactions&amp;logoColor=white" alt="CI 工作流配置"></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-C912D6" alt="MIT 许可证"></a>
@@ -27,7 +27,7 @@
 <a href="https://github.com/Ciao1019/ArcMD/releases"><img src="docs/images/download-windows-zh-CN.svg" height="56" alt="下载 ArcMD Windows 版：x64 安装程序与 ZIP"></a>
 <a href="https://github.com/Ciao1019/ArcMD/releases"><img src="docs/images/download-linux-zh-CN.svg" height="56" alt="下载 ArcMD Linux 版，支持 x64 和 ARM64 的 AppImage、DEB 和 TAR.GZ"></a>
 
-<sub>当前版本为 0.8.4，按钮会打开发布页；也可以直接<a href="#从源码运行">从源码运行</a>。</sub>
+<sub>当前版本为 0.9.0，按钮会打开发布页；也可以直接<a href="#从源码运行">从源码运行</a>。</sub>
 
 <br><br>
 
@@ -175,6 +175,7 @@ ArcMD 直接以标准 **`.md` Markdown** 作为主格式，编辑时在后台原
 | Windows | x64 | `.exe` 安装程序、`.zip` 便携包（尚未代码签名） |
 | Linux | x64 | `.AppImage`、`.deb`、`.tar.gz`、Arch Linux `.pkg.tar.zst` |
 | Linux | ARM64 | `.AppImage`、`.deb`、`.tar.gz` |
+| Android | ARM64 | `.apk` |
 
 **Linux AppImage** 需要系统安装 GTK 4.14 或更高版本。下载与处理器匹配的文件（x64 选 `amd64`，ARM64 选 `arm64`），将它保存为 `ArcMD.AppImage`，在该目录下运行以下命令。
 
