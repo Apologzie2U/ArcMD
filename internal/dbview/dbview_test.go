@@ -565,3 +565,66 @@ func TestPagePropertiesViewUpdatesOnStoreRevision(t *testing.T) {
 		t.Fatalf("expected PagePropertiesView to update status to 已阻断, texts=%v", pt.Texts())
 	}
 }
+
+func TestPagePropertiesURLHoverDoesNotJitterLayout(t *testing.T) {
+	st := buildTestStore(t)
+	if err := st.AddProperty(database.Property{
+		ID:   "prop_source",
+		Key:  "source",
+		Name: "来源",
+		Type: database.PropURL,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	longURL := "https://ci-example.invalid:8443/job/sample-org/job/pipeline/job/verify-build/117/console"
+	rec := st.RecordByPath("产品路线图/plan.md")
+	if rec == nil {
+		t.Fatal("missing plan.md record")
+	}
+	if _, err := st.SetCell(rec.ID, "prop_source", database.TextValue(longURL)); err != nil {
+		t.Fatal(err)
+	}
+
+	state := dbview.NewState(st)
+	collapsed := false
+	pt := ui.NewTester(func() {
+		c := ui.Current()
+		c.SetTheme(ui.LightTheme())
+		dbview.PagePropertiesView(st, rec.ID, state, &collapsed, dbview.Options{})
+	}, 440, 480)
+	pt.SetLocale("zh-Hans")
+	pt.Frame()
+
+	urlRectBefore, ok := pt.Find(longURL)
+	if !ok {
+		t.Fatalf("missing URL text, texts=%v", pt.Texts())
+	}
+	addRectBefore, ok := pt.Find("添加属性")
+	if !ok {
+		t.Fatalf("missing 添加属性 button, texts=%v", pt.Texts())
+	}
+	if _, ok := pt.Find("打开链接"); ok {
+		t.Fatal("did not expect 打开链接 button visible before hover")
+	}
+
+	pt.MoveTo(ui.Point{X: urlRectBefore.X + 8, Y: urlRectBefore.Y + urlRectBefore.H/2})
+	pt.Frame()
+
+	if _, ok := pt.Find("打开链接"); !ok {
+		t.Fatal("expected 打开链接 button visible on URL hover")
+	}
+	urlRectAfter, ok := pt.Find(longURL)
+	if !ok {
+		t.Fatalf("missing URL text after hover, texts=%v", pt.Texts())
+	}
+	addRectAfter, ok := pt.Find("添加属性")
+	if !ok {
+		t.Fatalf("missing 添加属性 after hover, texts=%v", pt.Texts())
+	}
+	if urlRectAfter != urlRectBefore {
+		t.Fatalf("expected URL bounds unchanged on hover, before=%+v after=%+v", urlRectBefore, urlRectAfter)
+	}
+	if addRectAfter != addRectBefore {
+		t.Fatalf("expected following rows unchanged on hover, before=%+v after=%+v", addRectBefore, addRectAfter)
+	}
+}
