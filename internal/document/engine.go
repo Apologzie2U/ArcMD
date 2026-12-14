@@ -1480,6 +1480,17 @@ func (e *Engine) DeleteBlock(id string) {
 // focuses the replacement/next block otherwise.
 func (e *Engine) RemoveBlock(id string, backward bool) {
 	e.Edit(func() {
+		if cols, _, colIdx, _ := e.findBlockInColumns(id); cols != nil && IsImageRow(cols) {
+			if _, unwrappedAt, _, ok := e.detachBlockForMove(id); ok {
+				if unwrappedAt >= 0 {
+					e.FocusBlock(e.Doc.Blocks[unwrappedAt].ID)
+					return
+				}
+				nextCol := min(colIdx, len(cols.Children)-1)
+				e.FocusBlock(cols.Children[nextCol].Children[0].ID)
+				return
+			}
+		}
 		parent, index := e.find(id)
 		if parent == nil {
 			return
@@ -1855,8 +1866,15 @@ func (e *Engine) TableDelete(id string, rows bool, at int) {
 }
 
 func (e *Engine) SetWidths(id string, widths []float32) {
+	if e.ReadOnly {
+		return
+	}
 	e.Edit(func() {
 		if parent, index := e.find(id); parent != nil {
+			if len(widths) == 0 {
+				(*parent)[index].Widths = nil
+				return
+			}
 			(*parent)[index].Widths = append([]float32(nil), widths...)
 		}
 	})

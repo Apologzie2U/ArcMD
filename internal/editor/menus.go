@@ -1582,10 +1582,22 @@ func (e *Editor) blocksMenu(surface ui.Element, handle *blockHandle) {
 		}
 	}
 	canBg, commonBg := e.blocksBackgroundState(ids)
+	allPics := len(ids) >= 2 && len(ids) <= document.MaxColumns
+	if allPics {
+		for _, id := range ids {
+			if !isPictureBlock(e.blockByID(id)) {
+				allPics = false
+				break
+			}
+		}
+	}
 	rows := (len(items) + gridCols - 1) / gridCols
 	// Keep compact height so short viewports fit every row without clipping.
 	menuH := float32(307 + rows*32)
 	if canBg {
+		menuH += 34
+	}
+	if allPics {
 		menuH += 34
 	}
 
@@ -1630,6 +1642,15 @@ func (e *Editor) blocksMenu(surface ui.Element, handle *blockHandle) {
 						hover(e.glassMenuRow("bms-indent", iconIndent, mygostyle.Color{}, i18n.T("缩进"), "›", glassRowOpts{subOpen: e.menuSub == "indent"}, pal), "indent")
 						if canBg {
 							hover(e.glassMenuRow("bms-bg", iconPaintBucket, mygostyle.Color{}, i18n.T("背景颜色"), "›", glassRowOpts{subOpen: e.menuSub == "bg"}, pal), "bg")
+						}
+						if allPics {
+							hover(e.glassMenuRow("bms-gallery", iconColumns, mygostyle.Color{}, i18n.T("并排展示图片"), "", glassRowOpts{}, pal), "").OnClick(func() {
+								e.seedImageMotion(nil)
+								e.Engine.MergeBlocksIntoColumns(ids)
+								e.clearBlocks()
+								e.ready = false
+								done()
+							})
 						}
 						glassMenuSeparator(pal)
 						for _, row := range []struct {

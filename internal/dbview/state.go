@@ -22,6 +22,7 @@ type Options struct {
 	ReadOnly             bool
 	Embedded             bool
 	HideViewTabs         bool
+	Compact              bool
 	Now                  time.Time
 	LoadImage            func(recPath, imgURL string) *ui.Bitmap
 	OnChanged            func(affectedPaths []string)

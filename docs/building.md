@@ -13,11 +13,12 @@ CGO_ENABLED=0 go run "github.com/egoist/mygo/cmd/mygo@${mygo_version}" build
 ```
 
 On Apple Silicon Macs, this writes `ArcMD.app` and
-`arcmd-0.8.4-arm64.dmg` into `dist/darwin-arm64/`. The default macOS
-signature is ad hoc, for local testing; distribution requires a Developer ID
-and notarization. Add `-platform darwin/universal` for a package supporting
-both Apple Silicon and Intel Macs. Package metadata lives in `mygo.json`;
-keep its version in sync with `internal/app.Version`.
+`arcmd-0.8.4-arm64.dmg` into `dist/darwin-arm64/`. `mygo.json` configures
+Developer ID signing and Apple notarization (`arcmd-notary`); for local
+unsigned testing without the Developer ID certificate, pass
+`-sign - -skip-notarize`. Add `-platform darwin/universal` for a package
+supporting both Apple Silicon and Intel Macs. Package metadata lives in
+`mygo.json`; keep its version in sync with `internal/app.Version`.
 
 When bumping the version, also update the version badge URL and its
 alt text in both `README.md` (Chinese) and `README.en.md` (English). The README's build badge links
@@ -97,10 +98,12 @@ The packaging helper explicitly rejects that target until MyGo implements
 it; CI does not publish an unusable 32-bit installer.
 
 Download `packages-<platform>-<architecture>` from the run's **Artifacts**
-section (retained for 14 days). Each includes SHA-256 checksums. macOS
-packages use ad-hoc signing and are not notarized; Windows packages are
-unsigned. Operating-system code signing and notarization require separate
-certificates; they are independent of the update signing key below.
+section (retained for 14 days). Each includes SHA-256 checksums. Tagged release
+builds and CI runs with Apple signing secrets produce Developer ID signed and
+Apple notarized macOS packages (fork PRs without secrets fall back to ad-hoc
+signing without notarization); Windows packages are unsigned. Operating-system
+code signing and notarization require separate certificates; they are
+independent of the update signing key below.
 
 ## Signed updates
 

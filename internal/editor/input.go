@@ -457,6 +457,10 @@ func (e *Editor) key(ev canvasinput.Event, read func() string, write func(string
 	if e.blockKeys(ev, write) {
 		return true
 	}
+	if key == ui.KeyEscape && (e.imgDrag.holding || e.imgDrag.active) {
+		e.cancelImageDrag()
+		return true
+	}
 	if key == ui.KeyEscape && e.closeHeader() {
 		return true
 	}

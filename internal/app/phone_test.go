@@ -809,3 +809,202 @@ func TestPhoneOtherDocumentTypes(t *testing.T) {
 		})
 	}
 }
+
+func TestPhoneFormatNoBlankAndCenteredTitle(t *testing.T) {
+	_, tt := phoneTest(t, 393, 826)
+	phoneTap(t, tt, "灵感收集")
+	if r, ok := tt.Find("灵感收集"); !ok {
+		t.Fatal("missing editor title")
+	} else if math.Abs(float64(r.Center().X)-393.0/2.0) > 2 {
+		t.Fatalf("title not centered: centerX=%v, want ~196.5", r.Center().X)
+	}
+	phoneTap(t, tt, "更多快捷工具")
+	if _, ok := tt.Find("可重复添加，用竖线给工具分组"); ok {
+		t.Fatal("separator button should not appear in expanded format bar")
+	}
+	if !tt.HasText("表格") || !tt.HasText("代码块") {
+		t.Fatalf("missing tool labels in expanded format bar: %v", tt.Texts())
+	}
+}
+
+func TestPhoneSheetDetentsAndUnsavedBounds(t *testing.T) {
+	a, tt := phoneTest(t, 390, 820)
+	phoneTap(t, tt, "搜索文档")
+	tallClose, ok := tt.Find("关闭")
+	if !ok {
+		t.Fatal("missing close button on tall search sheet")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(500 * time.Millisecond)
+
+	phoneTap(t, tt, a.doc.title())
+	phoneTap(t, tt, "文档操作")
+	compactClose, ok := tt.Find("关闭")
+	if !ok {
+		t.Fatal("missing close button on compact actions sheet")
+	}
+	if compactClose.Y <= tallClose.Y+100 {
+		t.Fatalf("expected compact sheet (%v) to open notably lower than tall sheet (%v)", compactClose.Y, tallClose.Y)
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(500 * time.Millisecond)
+
+	tt.Resize(320, 670)
+	a.unsaved = unsavedPrompt{open: true, docs: []*document{a.doc}}
+	a.modelChanged()
+	tt.Frame()
+	for _, label := range []string{"不保存", "取消", "保存"} {
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("missing %q in unsaved prompt", label)
+		}
+		if r.X < 0 || r.X+r.W > 320 || r.Y < 0 || r.Y+r.H > 670 {
+			t.Fatalf("%q overflows 320x670 screen: %+v", label, r)
+		}
+	}
+}
+
+func TestPhoneEdgeSwipeBack(t *testing.T) {
+	a, tt := phoneTest(t, 390, 820)
+	phoneTap(t, tt, a.doc.title())
+	if !tt.HasText("返回") {
+		t.Fatal("did not enter editor")
+	}
+	drag := func(fromX, toX, y float32) {
+		tt.FingerDown(ui.Point{X: fromX, Y: y})
+		for i := 1; i <= 6; i++ {
+			tt.FingerMove(ui.Point{X: fromX + (toX-fromX)*float32(i)/6, Y: y})
+			tt.Advance(16 * time.Millisecond)
+		}
+		tt.FingerUp(ui.Point{X: toX, Y: y})
+		tt.Advance(500 * time.Millisecond)
+		tt.Frame()
+	}
+	// Swiping from the middle of the page must not dismiss the editor.
+	drag(140, 300, 320)
+	if !tt.HasText("返回") {
+		t.Fatal("middle swipe unexpectedly dismissed editor")
+	}
+	// Swiping from the left edge returns home.
+	drag(12, 240, 320)
+	if !tt.HasText("空间菜单") {
+		t.Fatalf("left-edge swipe did not return home: %v", tt.Texts())
+	}
+}
+
+func TestPhoneTrashSwipeActions(t *testing.T) {
+	_, tt := phoneTest(t, 390, 820)
+	phoneTap(t, tt, "灵感收集")
+	phoneTap(t, tt, "文档操作")
+	phoneTap(t, tt, "移到最近删除")
+	phoneTap(t, tt, "移到最近删除")
+	tt.Advance(500 * time.Millisecond)
+
+	phoneTap(t, tt, "资料库")
+	phoneTap(t, tt, "最近删除")
+	swipeOpen := func() {
+		r, ok := tt.Find("恢复 灵感收集.md")
+		if !ok {
+			t.Fatalf("missing trash row restore button: %v", tt.Texts())
+		}
+		y := r.Center().Y
+		tt.FingerDown(ui.Point{X: 330, Y: y})
+		for i := 1; i <= 6; i++ {
+			tt.FingerMove(ui.Point{X: 330 - float32(i)*35, Y: y})
+			tt.Advance(16 * time.Millisecond)
+		}
+		tt.FingerUp(ui.Point{X: 120, Y: y})
+		tt.Advance(500 * time.Millisecond)
+		tt.Frame()
+	}
+
+	// Swiping open and tapping the row body must close the swipe menu instead of restoring.
+	swipeOpen()
+	rowTitle, ok := tt.Find("灵感收集")
+	if !ok {
+		t.Fatalf("missing trash row title: %v", tt.Texts())
+	}
+	tt.FingerDown(rowTitle.Center())
+	tt.FingerUp(rowTitle.Center())
+	tt.Advance(500 * time.Millisecond)
+	tt.Frame()
+	if _, stillInTrash := tt.Find("恢复 灵感收集.md"); !stillInTrash {
+		t.Fatalf("tapping row body while swipe actions were open unexpectedly restored item: %v", tt.Texts())
+	}
+
+	swipeOpen()
+	phoneTap(t, tt, "移除")
+	tt.Advance(500 * time.Millisecond)
+	if !tt.HasText("这里什么都没有") {
+		t.Fatalf("expected item to be forgotten from trash: %v", tt.Texts())
+	}
+}
+
+func TestPhoneWideLandscapeEdgeSwipeAndBottomLeftUndo(t *testing.T) {
+	// 1. Width > 740 centers phone-document; left-edge swipe on paper must still return home.
+	a, tt := phoneTest(t, 844, 390)
+	phoneTap(t, tt, a.doc.title())
+	paper, ok := tt.Find("文档")
+	if !ok {
+		t.Fatalf("missing document surface: %v", tt.Texts())
+	}
+	if paper.X < 40 {
+		t.Fatalf("expected document surface to be horizontally centered on 844px screen, got X=%v", paper.X)
+	}
+	y := paper.Center().Y
+	fromX, toX := paper.X+2, paper.X+280
+	tt.FingerDown(ui.Point{X: fromX, Y: y})
+	for i := 1; i <= 6; i++ {
+		tt.FingerMove(ui.Point{X: fromX + (toX-fromX)*float32(i)/6, Y: y})
+		tt.Advance(16 * time.Millisecond)
+	}
+	tt.FingerUp(ui.Point{X: toX, Y: y})
+	tt.Advance(500 * time.Millisecond)
+	tt.Frame()
+	if !tt.HasText("空间菜单") {
+		t.Fatalf("left-edge swipe on centered wide screen did not return home: %v", tt.Texts())
+	}
+
+	// 2. Narrow screen: left-edge swipe strip must not block tapping the bottom-left undo button.
+	tt.Resize(320, 670)
+	tt.Frame()
+	phoneTap(t, tt, a.doc.title())
+	before := a.doc.text()
+	a.doc.ed.Focus()
+	tt.Frame()
+	tt.Type("edit-marker")
+	tt.Frame()
+	if a.doc.text() == before {
+		t.Fatal("failed to insert text for undo test")
+	}
+	undoBtn, ok := tt.Find("撤销")
+	if !ok {
+		t.Fatalf("missing bottom undo button: %v", tt.Texts())
+	}
+	tapPt := ui.Point{X: undoBtn.X + 4, Y: undoBtn.Center().Y}
+	tt.FingerDown(tapPt)
+	tt.FingerUp(tapPt)
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	if a.doc.text() != before {
+		t.Fatalf("bottom-left undo tap was blocked (text=%q, want=%q)", a.doc.text(), before)
+	}
+}
+
+func TestPhoneCompactToTallSheetSwitchAndCleanup(t *testing.T) {
+	a, tt := phoneTest(t, 390, 820)
+	phoneTap(t, tt, "空间菜单")
+	phoneTap(t, tt, "更改空间图标")
+	if !a.spaceForm.open || a.spaceForm.edit != "icon" {
+		t.Fatalf("expected spaceForm icon editor to be open, got %+v", a.spaceForm)
+	}
+	if !tt.HasText("表情符号") {
+		t.Fatalf("expected icon picker sheet content, got %v", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(500 * time.Millisecond)
+	tt.Frame()
+	if a.spaceForm.open {
+		t.Fatal("expected spaceForm to be canceled when tall icon sheet closes")
+	}
+}

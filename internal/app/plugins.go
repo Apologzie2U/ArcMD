@@ -477,23 +477,28 @@ func (a *App) libraryPlugins() {
 	t := c.Theme()
 	ink := libraryInk(t)
 
-	ui.Row().Key("plugins-bar").Style(style.Height(36), style.NoShrink(true), style.Margin(10, 8, 4, 7), style.Gap(6), style.Align(style.Center)).Children(func() {
-		ui.Row().Key("plugins-search").Style(style.Height(36), style.Grow(1), style.MinWidth(0), style.Radius(10), style.Padding(0, 12, 0, 12), style.Gap(10), style.Align(style.Center), style.Background(librarySearch(t))).Children(func() {
-			ui.Icon(iconSearch).Style(style.FontSize(14), style.TextColor(ink.Alpha(0.5)))
-			a.textInput(&a.pluginsUI.query).Placeholder(i18n.T("搜索插件…")).Style(style.Grow(1), style.MinWidth(0), style.Height(24), style.Padding(0), style.TextColor(ink.Alpha(0.82)), style.Background(style.Transparent), style.BorderWidth(0), style.BorderColor(style.Transparent), style.FontSize(13)).Label(i18n.T("搜索插件"))
+	barH, barMargin, barGap, searchRad, searchPadX, searchIconFS, inputH, inputFS, actSize, actIconFS := float32(36), style.Margin(10, 8, 4, 7), float32(6), float32(10), float32(12), float32(14), float32(24), float32(13), float32(36), float32(15)
+	if a.cfg.Phone {
+		barH, barMargin, barGap, searchRad, searchPadX, searchIconFS, inputH, inputFS, actSize, actIconFS = 48, style.Margin(4, 4, 8, 4), 8, 16, 14, 18, 32, 15, 48, 19
+	}
+
+	ui.Row().Key("plugins-bar").Style(style.Height(barH), style.NoShrink(true), barMargin, style.Gap(barGap), style.Align(style.Center)).Children(func() {
+		ui.Row().Key("plugins-search").Style(style.Height(barH), style.Grow(1), style.MinWidth(0), style.Radius(searchRad), style.Padding(0, searchPadX, 0, searchPadX), style.Gap(10), style.Align(style.Center), style.Background(librarySearch(t))).Children(func() {
+			ui.Icon(iconSearch).Style(style.FontSize(searchIconFS), style.TextColor(ink.Alpha(0.5)))
+			a.textInput(&a.pluginsUI.query).Placeholder(i18n.T("搜索插件…")).Style(style.Grow(1), style.MinWidth(0), style.Height(inputH), style.Padding(0), style.TextColor(ink.Alpha(0.82)), style.Background(style.Transparent), style.BorderWidth(0), style.BorderColor(style.Transparent), style.FontSize(inputFS)).Label(i18n.T("搜索插件"))
 
 		})
-		addBtn := ui.Box().Key("plugins-install-local").Style(style.Width(36), style.Height(36)).Style(style.NoShrink(true), style.Radius(10), style.Align(style.Center), style.Justify(style.Center), style.Background(librarySearch(t)), style.Cursor(style.CursorPointer)).Focusable().Role(ui.RoleButton).
+		addBtn := ui.Box().Key("plugins-install-local").Style(style.Width(actSize), style.Height(actSize)).Style(style.NoShrink(true), style.Radius(searchRad), style.Align(style.Center), style.Justify(style.Center), style.Background(librarySearch(t)), style.Cursor(style.CursorPointer)).Focusable().Role(ui.RoleButton).
 			Label(i18n.T("从本地安装插件…")).Tooltip(i18n.T("从本地安装插件 (.zip)"))
 		addBtn.Style(style.Hover(style.Background(hoverFill(t))))
 		addBtn.Children(func() {
-			ui.Icon(iconPlus).Style(style.FontSize(15), style.TextColor(ink.Alpha(0.75)))
+			ui.Icon(iconPlus).Style(style.FontSize(actIconFS), style.TextColor(ink.Alpha(0.75)))
 		})
 		addBtn.OnClick(func() {
 			a.pickLocalPluginArchive()
 		})
 		if a.pluginRegistryURL() != "" {
-			refBtn := ui.Box().Key("plugins-refresh").Style(style.Width(36), style.Height(36)).Style(style.NoShrink(true), style.Radius(10), style.Align(style.Center), style.Justify(style.Center), style.Background(librarySearch(t)), style.Cursor(style.CursorPointer)).Focusable().Role(ui.RoleButton).
+			refBtn := ui.Box().Key("plugins-refresh").Style(style.Width(actSize), style.Height(actSize)).Style(style.NoShrink(true), style.Radius(searchRad), style.Align(style.Center), style.Justify(style.Center), style.Background(librarySearch(t)), style.Cursor(style.CursorPointer)).Focusable().Role(ui.RoleButton).
 				Disabled(func() bool { a.watchModel(); return a.pluginsUI.registryLoading }).
 				Label(i18n.T("刷新插件列表")).Tooltip(i18n.T("刷新插件列表"))
 			if !a.pluginsUI.registryLoading {
@@ -504,7 +509,7 @@ func (a *App) libraryPlugins() {
 				refCol = ink.Alpha(0.35)
 			}
 			refBtn.Children(func() {
-				ui.Icon(iconRefresh).Style(style.FontSize(15), style.TextColor(refCol))
+				ui.Icon(iconRefresh).Style(style.FontSize(actIconFS), style.TextColor(refCol))
 			})
 			refBtn.OnClick(func() {
 				a.fetchPluginRegistry(true)
@@ -577,7 +582,7 @@ func (a *App) pluginList(query string, t *ui.Theme, ink style.Color) {
 				ui.Text(i18n.T("已安装")).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(ink.Alpha(0.6)))
 				ui.Spacer()
 				if len(updatable) > 1 {
-					pluginGlassButton("update-all-plugins", i18n.T("全部更新"), i18n.T("全部更新"), len(a.pluginsUI.updating) > 0).OnClick(func() {
+					a.pluginGlassButton("update-all-plugins", i18n.T("全部更新"), i18n.T("全部更新"), len(a.pluginsUI.updating) > 0).OnClick(func() {
 						a.updateAllPluginsFromCatalog()
 					})
 				}
@@ -609,7 +614,7 @@ func (a *App) pluginList(query string, t *ui.Theme, ink style.Color) {
 				ui.Column().Key("plugin-registry-error").Style(style.Gap(8), style.Padding(2, 4), style.Align(style.Start)).Children(func() {
 					ui.Textf(i18n.T("获取插件市场失败：%v"), a.pluginsUI.registryErr).
 						Style(style.FontSize(12), style.TextColor(style.Palette.Danger.Alpha(0.85)))
-					pluginGlassButton("retry-plugin-registry", i18n.T("重试"), i18n.T("重试"), false).OnClick(func() {
+					a.pluginGlassButton("retry-plugin-registry", i18n.T("重试"), i18n.T("重试"), false).OnClick(func() {
 						a.fetchPluginRegistry(true)
 					})
 				})
@@ -653,14 +658,18 @@ func pluginGlassIconTile(icon *ui.SVG, color style.Color) {
 		})
 }
 
-func pluginGlassButton(key, text, label string, disabled bool) ui.Element {
+func (a *App) pluginGlassButton(key, text, label string, disabled bool) ui.Element {
 	c := ui.Current()
 	t := c.Theme()
 	ink := libraryInk(t)
 	if label == "" {
 		label = text
 	}
-	b := ui.Row().Key(key).Style(style.Height(28), style.Padding(0, 12, 0, 12), style.Radius(9), style.Align(style.Center), style.Justify(style.Center)).
+	h, padX, rad, fs := float32(28), float32(12), float32(9), float32(12.5)
+	if a.cfg.Phone {
+		h, padX, rad, fs = 40, 14, 12, 13.5
+	}
+	b := ui.Row().Key(key).Style(style.Height(h), style.Padding(0, padX, 0, padX), style.Radius(rad), style.Align(style.Center), style.Justify(style.Center)).
 		Focusable().Role(ui.RoleButton).Label(label).Disabled(disabled)
 	textCol := ink.Alpha(0.86)
 	if disabled {
@@ -674,7 +683,7 @@ func pluginGlassButton(key, text, label string, disabled bool) ui.Element {
 			Style(style.Shadow(style.BoxShadow{X: 0, Y: 2, Blur: 5, Spread: -1, Color: pluginCardShadow(t)}))
 	}
 	b.Children(func() {
-		ui.Text(text).Style(style.FontSize(12.5), style.FontWeight(500), style.TextColor(textCol), style.NoWrap(true))
+		ui.Text(text).Style(style.FontSize(fs), style.FontWeight(500), style.TextColor(textCol), style.NoWrap(true))
 	})
 	return b
 }
@@ -688,6 +697,10 @@ func (a *App) installedPluginCard(p *plugin.Installed) {
 	st := a.pluginRunState(m.ID)
 	updateListing, hasUpdate := a.availablePluginUpdate(p)
 	isUpdating := a.isPluginUpdating(m.ID)
+	titleFS, metaFS, descFS, menuSize := float32(14), float32(11), float32(12), float32(28)
+	if a.cfg.Phone {
+		titleFS, metaFS, descFS, menuSize = 15.5, 12, 13.5, 40
+	}
 
 	pluginGlassCard("installed-" + m.ID).Children(func() {
 		ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
@@ -697,30 +710,30 @@ func (a *App) installedPluginCard(p *plugin.Installed) {
 			}
 			pluginGlassIconTile(pluginIconSVG(m.Icon), iconCol)
 			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1.5)).Children(func() {
-				ui.Text(name).Style(style.FontSize(14), style.FontWeight(600), style.TextColor(ink.Alpha(0.92)), style.SingleLine(true))
+				ui.Text(name).Style(style.FontSize(titleFS), style.FontWeight(600), style.TextColor(ink.Alpha(0.92)), style.SingleLine(true))
 				verText := "v" + m.Version
 				verCol := ink.Alpha(0.52)
 				if hasUpdate {
 					verText = fmt.Sprintf(i18n.T("v%s → v%s 可更新"), m.Version, updateListing.Version)
 					verCol = style.Palette.Accent
 				}
-				ui.Text(verText).Style(style.FontSize(11), style.TextColor(verCol), style.SingleLine(true))
+				ui.Text(verText).Style(style.FontSize(metaFS), style.TextColor(verCol), style.SingleLine(true))
 			})
 			enabled := ui.NewSignal(p.Enabled)
 			ui.Switch(enabled, "").Key("toggle-" + m.ID).Label(i18n.T("启用 ") + name).OnChange(func() { a.setPluginEnabled(m.ID, enabled.Peek()) })
 		})
 		if m.Description != "" {
-			ui.Text(i18n.T(m.Description)).Style(style.FontSize(12), style.LineHeight(1.48), style.TextColor(ink.Alpha(0.72)))
+			ui.Text(i18n.T(m.Description)).Style(style.FontSize(descFS), style.LineHeight(1.48), style.TextColor(ink.Alpha(0.72)))
 		}
 		switch {
 		case isUpdating:
-			ui.Text(i18n.T("正在更新…")).Style(style.FontSize(12), style.TextColor(style.Palette.Accent))
+			ui.Text(i18n.T("正在更新…")).Style(style.FontSize(metaFS+1), style.TextColor(style.Palette.Accent))
 		case st.busy:
-			ui.Text(i18n.T("正在执行…")).Style(style.FontSize(12), style.TextColor(style.Palette.Accent))
+			ui.Text(i18n.T("正在执行…")).Style(style.FontSize(metaFS+1), style.TextColor(style.Palette.Accent))
 		case st.err != "":
-			ui.Text(st.err).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
+			ui.Text(st.err).Style(style.FontSize(metaFS+1), style.TextColor(style.Palette.Danger))
 		case st.status != "":
-			ui.Text(st.status).Style(style.FontSize(12), style.TextColor(ink.Alpha(0.65)))
+			ui.Text(st.status).Style(style.FontSize(metaFS+1), style.TextColor(ink.Alpha(0.65)))
 		}
 		ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 			if hasUpdate {
@@ -728,7 +741,7 @@ func (a *App) installedPluginCard(p *plugin.Installed) {
 				if isUpdating {
 					updLabel = i18n.T("正在更新…")
 				}
-				pluginGlassButton("update-"+m.ID, updLabel, i18n.T("更新 ")+name, st.busy || isUpdating).Tooltip(fmt.Sprintf(i18n.T("更新到 v%s"), updateListing.Version)).OnClick(func() {
+				a.pluginGlassButton("update-"+m.ID, updLabel, i18n.T("更新 ")+name, st.busy || isUpdating).Tooltip(fmt.Sprintf(i18n.T("更新到 v%s"), updateListing.Version)).OnClick(func() {
 					a.updatePluginFromCatalog(updateListing)
 				})
 			}
@@ -739,23 +752,23 @@ func (a *App) installedPluginCard(p *plugin.Installed) {
 					}
 					cmd := pc
 					btnLabel := i18n.T(shortCommandLabel(m.Name, cmd.Title))
-					pluginGlassButton("primary-"+m.ID+"-"+cmd.ID, btnLabel, "", st.busy || isUpdating).OnClick(func() {
+					a.pluginGlassButton("primary-"+m.ID+"-"+cmd.ID, btnLabel, "", st.busy || isUpdating).OnClick(func() {
 						a.runPluginCommand(p, cmd.ID, nil, false)
 					})
 					break
 				}
 				if m.ID == cloudSyncPluginID {
-					pluginGlassButton("git-"+m.ID, i18n.T("变更"), i18n.T("查看变更与冲突"), false).OnClick(func() {
+					a.pluginGlassButton("git-"+m.ID, i18n.T("变更"), i18n.T("查看变更与冲突"), false).OnClick(func() {
 						a.openGitChanges()
 					})
 				}
 				if len(m.Contributes.Settings) > 0 {
-					pluginGlassButton("settings-"+m.ID, i18n.T("设置…"), name+" "+i18n.T("设置"), false).OnClick(func() {
+					a.pluginGlassButton("settings-"+m.ID, i18n.T("设置…"), name+" "+i18n.T("设置"), false).OnClick(func() {
 						a.openPluginSettings(m.ID)
 					})
 				}
 			} else if !hasUpdate {
-				ui.Text(i18n.T("已停用")).Style(style.FontSize(12), style.TextColor(ink.Alpha(0.45)))
+				ui.Text(i18n.T("已停用")).Style(style.FontSize(descFS), style.TextColor(ink.Alpha(0.45)))
 			}
 			ui.Spacer()
 			a.iconMenuButton("menu-"+m.ID, iconEllipsis, name+i18n.T(" 的菜单"), i18n.T("更多"), false,
@@ -789,7 +802,7 @@ func (a *App) installedPluginCard(p *plugin.Installed) {
 					menuDangerItem(menu, iconTrash, i18n.T("卸载插件")).OnClick(func() {
 						a.uninstallPlugin(m.ID)
 					})
-				}).Style(style.Width(28), style.Height(28))
+				}).Style(style.Width(menuSize), style.Height(menuSize))
 		})
 	})
 }
@@ -804,24 +817,28 @@ func (a *App) catalogPluginCardView(id, rawName, version, author, desc, icon str
 	c := ui.Current()
 	ink := libraryInk(c.Theme())
 	name := i18n.T(rawName)
+	titleFS, metaFS, descFS := float32(14), float32(11), float32(12)
+	if a.cfg.Phone {
+		titleFS, metaFS, descFS = 15.5, 12, 13.5
+	}
 
 	pluginGlassCard("catalog-" + id).Children(func() {
 		ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
 			pluginGlassIconTile(pluginIconSVG(icon), style.Palette.Accent)
 			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1.5)).Children(func() {
-				ui.Text(name).Style(style.FontSize(14), style.FontWeight(600), style.TextColor(ink.Alpha(0.92)), style.SingleLine(true))
+				ui.Text(name).Style(style.FontSize(titleFS), style.FontWeight(600), style.TextColor(ink.Alpha(0.92)), style.SingleLine(true))
 				meta := "v" + version
 				if author != "" {
 					meta += " · " + author
 				}
-				ui.Text(meta).Style(style.FontSize(11), style.TextColor(ink.Alpha(0.54)), style.SingleLine(true))
+				ui.Text(meta).Style(style.FontSize(metaFS), style.TextColor(ink.Alpha(0.54)), style.SingleLine(true))
 			})
-			pluginGlassButton("install-"+id, i18n.T("安装"), i18n.T("安装 ")+name, false).OnClick(func() {
+			a.pluginGlassButton("install-"+id, i18n.T("安装"), i18n.T("安装 ")+name, false).OnClick(func() {
 				onInstall()
 			})
 		})
 		if desc != "" {
-			ui.Text(i18n.T(desc)).Style(style.FontSize(12), style.LineHeight(1.48), style.TextColor(ink.Alpha(0.72)))
+			ui.Text(i18n.T(desc)).Style(style.FontSize(descFS), style.LineHeight(1.48), style.TextColor(ink.Alpha(0.72)))
 		}
 	})
 }

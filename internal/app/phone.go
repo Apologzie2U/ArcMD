@@ -126,13 +126,64 @@ func phoneTheme(n int) space.Theme {
 
 type phoneUI struct {
 	*App
-	chrome  *ui.Signal[*ui.Theme]
-	writing *ui.Signal[bool]
-	panel   *ui.Signal[string]
-	shown   *ui.Signal[bool]
-	target  place
-	editing *ui.Signal[bool]
-	recent  *ui.Signal[bool]
+	chrome       *ui.Signal[*ui.Theme]
+	writing      *ui.Signal[bool]
+	panelCompact *ui.Signal[string]
+	panelTall    *ui.Signal[string]
+	shownCompact *ui.Signal[bool]
+	shownTall    *ui.Signal[bool]
+	target       place
+	editing      *ui.Signal[bool]
+	recent       *ui.Signal[bool]
+}
+
+func (p *phoneUI) dismissSheets() {
+	p.shownCompact.Set(false)
+	p.shownTall.Set(false)
+}
+
+func (a *App) hapticSelection() {
+	if runtime.GOOS == "android" {
+		mygo.Haptics.Selection()
+	}
+}
+
+func (a *App) hapticLight() {
+	if runtime.GOOS == "android" {
+		mygo.Haptics.Light()
+	}
+}
+
+func (a *App) hapticMedium() {
+	if runtime.GOOS == "android" {
+		mygo.Haptics.Medium()
+	}
+}
+
+func (a *App) hapticWarning() {
+	if runtime.GOOS == "android" {
+		mygo.Haptics.Warning()
+	}
+}
+
+func (p *phoneUI) screenShell(key string, modal bool, body func()) {
+	col := ui.Column().Key("phone-screen:"+key).Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.MinHeight(0))
+	if !p.reduceMotion {
+		if modal {
+			col.Style(
+				ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut}, ExitDuration: 140 * time.Millisecond, Opacity: true, Pose: true}),
+				s.Enter(s.Opacity(0), s.Y(18), s.Scale(.975)),
+				s.Exit(s.Opacity(0), s.Y(14), s.Scale(.975)),
+			)
+		} else {
+			col.Style(
+				ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseOut}, ExitDuration: 130 * time.Millisecond, Opacity: true, Pose: true}),
+				s.Enter(s.Opacity(.72), s.Scale(.985)),
+				s.Exit(s.Opacity(0), s.Scale(.985)),
+			)
+		}
+	}
+	col.Children(body)
 }
 
 func (a *App) phoneView() {
@@ -182,7 +233,7 @@ func (a *App) phoneView() {
 		a.maintainDocuments(c)
 		a.showNotices(c)
 	})
-	p := &phoneUI{App: a, chrome: chrome, writing: ui.NewSignal(false), panel: ui.NewSignal(""), shown: ui.NewSignal(false), editing: ui.NewSignal(false), recent: ui.NewSignal(false)}
+	p := &phoneUI{App: a, chrome: chrome, writing: ui.NewSignal(false), panelCompact: ui.NewSignal(""), panelTall: ui.NewSignal(""), shownCompact: ui.NewSignal(false), shownTall: ui.NewSignal(false), editing: ui.NewSignal(false), recent: ui.NewSignal(false)}
 	p.notices()
 	ui.Column().Key("phone").Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center)).Children(func() {
 		ui.Themed(chrome).Style(s.Background(s.Transparent), s.Width(s.Fill), s.MaxWidth(740), s.Height(s.Fill)).Children(func() {
@@ -208,15 +259,15 @@ func (a *App) phoneView() {
 			}, func(v screen) {
 				switch {
 				case v.theme:
-					p.themeEditor()
+					p.screenShell("theme", true, p.themeEditor)
 				case v.library:
-					p.libraryView()
+					p.screenShell("library", true, p.libraryView)
 				case v.recent:
-					p.recentView()
+					p.screenShell("recent", true, p.recentView)
 				case v.doc != nil:
-					p.page(v.doc)
+					p.screenShell("doc", true, func() { p.page(v.doc) })
 				default:
-					p.homeView()
+					p.screenShell("home", false, p.homeView)
 				}
 			})
 			p.sheets()
@@ -230,7 +281,7 @@ func (a *App) phoneView() {
 func (p *phoneUI) showDocument(at place) {
 	if p.openAnywhere(at.space, at.rel) {
 		p.clearLibraryState()
-		p.shown.Set(false)
+		p.dismissSheets()
 		p.recent.Set(false)
 		p.writing.Set(true)
 		p.modelChanged()
@@ -245,7 +296,7 @@ func (p *phoneUI) createDocument(dir string) {
 	old := p.doc
 	p.newDoc(dir)
 	if p.doc != nil && p.doc != old {
-		p.shown.Set(false)
+		p.dismissSheets()
 		p.recent.Set(false)
 		p.writing.Set(true)
 	}

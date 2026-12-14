@@ -137,6 +137,7 @@ func (p *phoneUI) spaceBar() {
 						p.switchSpace(sp.ID)
 					}
 				}).Role(ui.RoleTab).AccessSelected(on).OnLongPress(func() {
+					p.hapticMedium()
 					if sp != p.state.ActiveSpace() {
 						p.switchSpace(sp.ID)
 					}

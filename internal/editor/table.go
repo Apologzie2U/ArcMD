@@ -220,17 +220,50 @@ func (e *Editor) tableColDragLandingX(d decoration) float32 {
 }
 
 func clampedResizeDelta(r *columnHandle, resizeX float32, movedFar bool) (delta float32, snapped bool) {
+	delta, snapped, _ = clampedResizeDeltaEx(r, resizeX, movedFar)
+	return delta, snapped
+}
+
+func clampedResizeDeltaEx(r *columnHandle, resizeX float32, movedFar bool) (delta float32, snapped bool, equalSnap bool) {
 	if r == nil || r.col < 0 || r.col+1 >= len(r.widths) {
-		return 0, false
+		return 0, false, false
 	}
 	raw := resizeX - r.x
 	lo := 48 - r.widths[r.col]
 	hi := r.widths[r.col+1] - 48
+	if r.isImageRow && len(r.equalWidths) == len(r.widths) {
+		allOthersEqual := true
+		for k := range r.widths {
+			if k == r.col || k == r.col+1 {
+				continue
+			}
+			if abs32(r.widths[k]-r.equalWidths[k]) > 1.5 {
+				allOthersEqual = false
+				break
+			}
+		}
+		if allOthersEqual {
+			eqDelta := r.equalWidths[r.col] - r.widths[r.col]
+			if eqDelta >= lo && eqDelta <= hi && abs32(raw-eqDelta) <= 6 && (abs32(eqDelta) > 1 || movedFar) {
+				return eqDelta, true, true
+			}
+		} else {
+			pairEq := r.equalWidths[r.col] + r.equalWidths[r.col+1]
+			if pairEq > 0 {
+				pairW := r.widths[r.col] + r.widths[r.col+1]
+				localW0 := pairW * r.equalWidths[r.col] / pairEq
+				localDelta := localW0 - r.widths[r.col]
+				if localDelta >= lo && localDelta <= hi && abs32(raw-localDelta) <= 6 && (abs32(localDelta) > 1 || movedFar) {
+					return localDelta, true, false
+				}
+			}
+		}
+	}
 	equalDelta := (r.widths[r.col+1] - r.widths[r.col]) * 0.5
 	if equalDelta >= lo && equalDelta <= hi && abs32(raw-equalDelta) <= 6 && (abs32(equalDelta) > 1 || movedFar) {
-		return equalDelta, true
+		return equalDelta, true, false
 	}
-	return max(lo, min(raw, hi)), false
+	return max(lo, min(raw, hi)), false, false
 }
 
 func (e *Editor) tableDragPointer(ev canvasinput.Event) bool {

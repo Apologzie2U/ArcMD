@@ -86,6 +86,8 @@ var (
 	iconTrash         = lucide(`<path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>`)
 	iconArrowUp       = lucide(`<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>`)
 	iconArrowDown     = lucide(`<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>`)
+	iconArrowLeft     = lucide(`<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>`)
+	iconArrowRight    = lucide(`<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>`)
 	iconInsertLeft    = lucide(`<path d="M3 19V5"/><path d="m13 6-6 6 6 6"/><path d="M7 12h14"/>`)
 	iconInsertRight   = lucide(`<path d="M17 12H3"/><path d="m11 18 6-6-6-6"/><path d="M21 5v14"/>`)
 	iconInsertAbove   = lucide(`<path d="M5 3h14"/><path d="m18 13-6-6-6 6"/><path d="M12 7v14"/>`)

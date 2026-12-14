@@ -8,7 +8,7 @@ import (
 
 func (p *phoneUI) editTheme() {
 	p.editSpace(p.state.ActiveSpace())
-	p.shown.Set(false)
+	p.dismissSheets()
 	p.editing.Set(true)
 }
 
@@ -22,16 +22,17 @@ func (p *phoneUI) iconsSheet() {
 	tab := ui.NewSignal(f.picker.symbols)
 	choose := func(icon, symbol string) {
 		f.icon, f.symbol = icon, symbol
+		p.hapticSelection()
 		p.submitSpace()
-		p.shown.Set(false)
+		p.dismissSheets()
 	}
-	ui.Column().Style(s.Width(pickerW), s.MaxWidth(s.Percent(100)), s.AlignSelf(s.Center), s.Grow(1), s.MinHeight(0), s.Gap(8)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.MaxWidth(s.Percent(100)), s.AlignSelf(s.Center), s.Grow(1), s.MinHeight(0), s.Gap(8)).Children(func() {
 		p.pickerHeader(f, tab, choose)
 		ui.DynamicOn(tab.Get, func(symbols bool) {
 			if symbols {
-				symbolGrid(f, choose)
+				symbolGrid(f, choose, true)
 			} else {
-				emojiGrid(f, choose, func() { p.shown.Set(false) })
+				emojiGrid(f, choose, p.dismissSheets, true)
 			}
 		})
 	})
@@ -67,7 +68,6 @@ func (p *phoneUI) themeEditor() {
 		panel := func() {
 			card := ui.Column().Role(ui.RoleDialog).Label(i18n.T("空间主题")).Key("phone-theme-editor").
 				Style(s.Width(width), s.NoShrink(true), s.AlignSelf(s.Center), s.Padding(14, 0), s.Gap(10), s.Align(s.Center), s.Radius(26))
-			p.enter(card)
 			p.observeModel(card)
 			card.Style(s.Dynamic(func() s.Attr {
 				p.watchModel()

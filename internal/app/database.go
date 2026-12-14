@@ -1075,6 +1075,7 @@ func (a *App) databaseWorkspace(d *document, cardWidth float32) {
 	}
 	opts := a.databaseOptionsFor(d)
 	opts.HideViewTabs = true
+	opts.Compact = a.cfg.Phone
 	if a.dbPeek.panelWidth <= 0 {
 		a.dbPeek.panelWidth = min(float32(500), max(float32(340), cardWidth*0.44))
 	}

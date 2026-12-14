@@ -171,7 +171,7 @@ ArcMD 直接以标准 **`.md` Markdown** 作为主格式，编辑时在后台原
 
 | 平台 | 架构 | 安装包 |
 | --- | --- | --- |
-| macOS | Apple Silicon、Intel | `.dmg`（当前为临时 ad-hoc 签名，尚未公证） |
+| macOS | Apple Silicon、Intel | `.dmg`（Developer ID 签名并经 Apple 公证） |
 | Windows | x64 | `.exe` 安装程序、`.zip` 便携包（尚未代码签名） |
 | Linux | x64 | `.AppImage`、`.deb`、`.tar.gz`、Arch Linux `.pkg.tar.zst` |
 | Linux | ARM64 | `.AppImage`、`.deb`、`.tar.gz` |

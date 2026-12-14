@@ -88,6 +88,7 @@ func (a *App) boardOptionsFor(d *document) editor.BoardOptions {
 	return editor.BoardOptions{
 		Theme:             c.Theme(),
 		Page:              a.pageStyle(a.paperDark),
+		Phone:             a.cfg.Phone,
 		ReadOnly:          d.boardReadOnly,
 		WikiSuggest:       func(q string) []string { return a.boardWikiNames(d, q) },
 		OpenWiki:          func(name string, split bool) { a.openWikiFromBoard(d, name, split) },

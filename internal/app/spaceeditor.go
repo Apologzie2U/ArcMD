@@ -177,7 +177,7 @@ func (a *App) themeControls(f *spaceForm, ink style.Color, size, width float32) 
 }
 
 // appearanceSwitch is the segmented control of Sun Cycle / Auto / Light / Dark.
-func appearanceSwitch(f *spaceForm, ink style.Color, now time.Time, phone bool) ui.Element {
+func (a *App) appearanceSwitch(f *spaceForm, ink style.Color, now time.Time, phone bool) ui.Element {
 	w, h := float32(38), float32(26)
 	if phone {
 		w, h = 48, 40
@@ -223,6 +223,7 @@ func appearanceSwitch(f *spaceForm, ink style.Color, now time.Time, phone bool) 
 				ui.Icon(m.icon).Style(style.FontSize(14))
 			})
 			b.OnClick(func() {
+				a.hapticSelection()
 				if m.isTime {
 					th.TimeGradient = true
 					th.Appearance = space.AppearanceAuto
@@ -370,7 +371,7 @@ func (a *App) colorPad(f *spaceForm, ink style.Color, size float32) {
 			if a.cfg.Phone {
 				keySize, modeHalf, offset = 44, 102, 8
 			}
-			appearanceSwitch(f, ink, today(), a.cfg.Phone).Style(style.Position(style.Absolute), style.Left(half-modeHalf), style.Top(offset))
+			a.appearanceSwitch(f, ink, today(), a.cfg.Phone).Style(style.Position(style.Absolute), style.Left(half-modeHalf), style.Top(offset))
 			ui.Row().Key("keys").Style(style.Position(style.Absolute), style.Left(half-keySize-3), style.Top(size-keySize-offset), style.Gap(6)).Children(func() {
 				editorButton("less", iconMinus, i18n.T("减少颜色"), keySize, ink, false, !th.IsTimeGradient() && len(th.Colors) > 1).OnClick(func() {
 					th.TimeGradient = false

@@ -705,7 +705,7 @@ func (e *Editor) bodyContextMenu(surface ui.Element, o Options, read func() stri
 					if name == "" {
 						name = imageName(src)
 					}
-					e.openImageLightbox(name, imgCtx.res, imgCtx.origin, src, o)
+					e.openImageLightbox("", name, imgCtx.res, imgCtx.origin, src, o)
 				})
 			} else if isRemote && o.ReloadImage != nil {
 				hasViewGroup = true

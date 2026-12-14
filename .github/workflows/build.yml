@@ -60,7 +60,7 @@ jobs:
     name: Package ${{ matrix.target }}
     needs: check
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -81,6 +81,9 @@ jobs:
           - target: linux-arm64
             platform: linux/arm64
             runner: ubuntu-24.04-arm
+          - target: android-arm64
+            platform: android/arm64
+            runner: ubuntu-24.04
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -97,6 +100,135 @@ jobs:
       - name: Test Windows platform behavior
         if: matrix.target == 'windows-amd64'
         run: go test -timeout 20m ./...
+      - name: Configure Android toolchain
+        if: matrix.target == 'android-arm64'
+        run: |
+          java_home=${JAVA_HOME_17_X64:-${JAVA_HOME_21_X64:-${JAVA_HOME:-}}}
+          if [[ -z "$java_home" || ! -x "$java_home/bin/java" ]]; then
+            echo 'Missing JDK 17+ for Android Gradle build.' >&2
+            exit 1
+          fi
+          printf 'JAVA_HOME=%s\n' "$java_home" >> "$GITHUB_ENV"
+          printf '%s/bin\n' "$java_home" >> "$GITHUB_PATH"
+          "$java_home/bin/java" -version
+
+          sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}
+          if [[ ! -d "$sdk/platforms" ]]; then
+            echo "Android SDK not found at $sdk" >&2
+            exit 1
+          fi
+          printf 'ANDROID_HOME=%s\n' "$sdk" >> "$GITHUB_ENV"
+
+          ndk=${ANDROID_NDK_HOME:-${ANDROID_NDK_LATEST_HOME:-}}
+          if [[ -z "$ndk" || ! -d "$ndk" ]]; then
+            shopt -s nullglob
+            ndks=("$sdk"/ndk/*)
+            if [[ ${#ndks[@]} -gt 0 ]]; then
+              ndk=$(printf '%s\n' "${ndks[@]}" | sort -V | tail -n 1)
+            fi
+          fi
+          if [[ -z "$ndk" || ! -d "$ndk" ]]; then
+            echo "Android NDK not found under $sdk" >&2
+            exit 1
+          fi
+          printf 'ANDROID_NDK_HOME=%s\n' "$ndk" >> "$GITHUB_ENV"
+
+          if [[ ! -d "$sdk/platforms/android-36" ]]; then
+            shopt -s nullglob
+            mgrs=("$sdk"/cmdline-tools/*/bin/sdkmanager "$sdk"/tools/bin/sdkmanager)
+            sdkmanager=${mgrs[0]:-}
+            if [[ -z "$sdkmanager" || ! -x "$sdkmanager" ]]; then
+              echo "Missing android-36 platform and sdkmanager under $sdk" >&2
+              exit 1
+            fi
+            (yes || true) | "$sdkmanager" --licenses >/dev/null
+            "$sdkmanager" --install 'platforms;android-36'
+          fi
+      - name: Configure Android signing
+        if: matrix.target == 'android-arm64'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [[ -n "$ANDROID_KEYSTORE_BASE64" ]]; then
+            if [[ -z "$ANDROID_KEYSTORE_PASSWORD" || -z "$ANDROID_KEY_ALIAS" ]]; then
+              echo 'ANDROID_KEYSTORE_BASE64 requires ANDROID_KEYSTORE_PASSWORD and ANDROID_KEY_ALIAS.' >&2
+              exit 1
+            fi
+            keystore_path="$RUNNER_TEMP/arcmd-release.jks"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$keystore_path"
+            chmod 600 "$keystore_path"
+            {
+              printf 'ORG_GRADLE_PROJECT_mygoKeystore=%s\n' "$keystore_path"
+              printf 'ORG_GRADLE_PROJECT_mygoKeystorePassword=%s\n' "$ANDROID_KEYSTORE_PASSWORD"
+              printf 'ORG_GRADLE_PROJECT_mygoKeyAlias=%s\n' "$ANDROID_KEY_ALIAS"
+              if [[ -n "$ANDROID_KEY_PASSWORD" ]]; then
+                printf 'ORG_GRADLE_PROJECT_mygoKeyPassword=%s\n' "$ANDROID_KEY_PASSWORD"
+              fi
+            } >> "$GITHUB_ENV"
+          else
+            if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+              echo 'Release builds require ANDROID_KEYSTORE_BASE64.' >&2
+              exit 1
+            fi
+            echo "::warning::ANDROID_KEYSTORE_BASE64 is not set; building Android APK with the runner's ephemeral debug key."
+          fi
+      - name: Configure macOS signing and notarization
+        if: startsWith(matrix.target, 'darwin-')
+        env:
+          APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_NOTARY_KEY_BASE64: ${{ secrets.APPLE_NOTARY_KEY_BASE64 }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: |
+          if [[ -n "$APPLE_CERTIFICATE_BASE64" || -n "$APPLE_CERTIFICATE_PASSWORD" || -n "$APPLE_NOTARY_KEY_BASE64" || -n "$APPLE_NOTARY_KEY_ID" || -n "$APPLE_NOTARY_ISSUER_ID" ]]; then
+            if [[ -z "$APPLE_CERTIFICATE_BASE64" || -z "$APPLE_CERTIFICATE_PASSWORD" || -z "$APPLE_NOTARY_KEY_BASE64" || -z "$APPLE_NOTARY_KEY_ID" || -z "$APPLE_NOTARY_ISSUER_ID" ]]; then
+              echo 'Apple signing requires APPLE_CERTIFICATE_BASE64, APPLE_CERTIFICATE_PASSWORD, APPLE_NOTARY_KEY_BASE64, APPLE_NOTARY_KEY_ID, and APPLE_NOTARY_ISSUER_ID.' >&2
+              exit 1
+            fi
+            keychain="$RUNNER_TEMP/arcmd-signing.keychain-db"
+            keychain_password=$(openssl rand -base64 24)
+            p12_path="$RUNNER_TEMP/arcmd-dev-id.p12"
+            key_path="$RUNNER_TEMP/arcmd-notary.p8"
+            trap 'rm -f "$p12_path" "$key_path"' EXIT
+
+            security create-keychain -p "$keychain_password" "$keychain"
+            security set-keychain-settings "$keychain"
+            security unlock-keychain -p "$keychain_password" "$keychain"
+
+            printf '%s' "$APPLE_CERTIFICATE_BASE64" | tr -d '[:space:]' | base64 --decode > "$p12_path"
+            chmod 600 "$p12_path"
+            security import "$p12_path" -k "$keychain" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
+            rm -f "$p12_path"
+
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain"
+            security list-keychains -d user -s "$keychain" login.keychain-db
+            security default-keychain -d user -s "$keychain"
+
+            printf '%s' "$APPLE_NOTARY_KEY_BASE64" | tr -d '[:space:]' | base64 --decode > "$key_path"
+            chmod 600 "$key_path"
+            xcrun notarytool store-credentials arcmd-notary \
+              --keychain "$keychain" \
+              --key "$key_path" \
+              --key-id "$APPLE_NOTARY_KEY_ID" \
+              --issuer "$APPLE_NOTARY_ISSUER_ID"
+            rm -f "$key_path"
+
+            {
+              printf 'MACOS_SIGNED=true\n'
+              printf 'MACOS_SIGNING_KEYCHAIN=%s\n' "$keychain"
+            } >> "$GITHUB_ENV"
+          else
+            if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+              echo 'Release builds require APPLE_CERTIFICATE_BASE64, APPLE_CERTIFICATE_PASSWORD, APPLE_NOTARY_KEY_BASE64, APPLE_NOTARY_KEY_ID, and APPLE_NOTARY_ISSUER_ID.' >&2
+              exit 1
+            fi
+            echo "::warning::Apple signing secrets are not set; building macOS package with ad-hoc signing and skipping notarization."
+            printf 'MACOS_SIGNED=false\n' >> "$GITHUB_ENV"
+          fi
       - name: Build and collect packages
         env:
           TARGET_PLATFORM: ${{ matrix.platform }}
@@ -109,7 +241,11 @@ jobs:
             echo 'Release builds require MYGO_UPDATER_PRIVATE_KEY.' >&2
             exit 1
           fi
-          go run ./tools/ci build "$TARGET_PLATFORM"
+          extra_args=()
+          if [[ "$TARGET_PLATFORM" == darwin/* && "${MACOS_SIGNED:-false}" != true ]]; then
+            extra_args=(-sign - -skip-notarize)
+          fi
+          go run ./tools/ci build "$TARGET_PLATFORM" "${extra_args[@]}"
       - name: Build and test AppImage
         if: startsWith(matrix.target, 'linux-')
         env:
@@ -140,6 +276,80 @@ jobs:
           cp "dist/linux-amd64/$arch_pkg" dist/release/
           printf '%s  %s\n' "$(sha256sum "dist/release/$arch_pkg" | cut -d' ' -f1)" "$arch_pkg" >> dist/release/SHA256SUMS-linux-amd64.txt
           sort -k2 -o dist/release/SHA256SUMS-linux-amd64.txt dist/release/SHA256SUMS-linux-amd64.txt
+      - name: Verify Android APK
+        if: matrix.target == 'android-arm64'
+        run: |
+          shopt -s nullglob
+          apks=(dist/release/arcmd-*-android-arm64.apk)
+          if [[ ${#apks[@]} -ne 1 || ! -f "${apks[0]}" || ! -s "${apks[0]}" ]]; then
+            echo "Expected exactly one non-empty Android APK, found ${#apks[@]}" >&2
+            exit 1
+          fi
+          apk=${apks[0]}
+          if ! unzip -l "$apk" | grep -q 'lib/arm64-v8a/libmygoapp\.so'; then
+            echo "Missing lib/arm64-v8a/libmygoapp.so in $apk" >&2
+            exit 1
+          fi
+          signers=("$ANDROID_HOME"/build-tools/*/apksigner)
+          if [[ ${#signers[@]} -eq 0 ]]; then
+            echo "No apksigner found under $ANDROID_HOME/build-tools" >&2
+            exit 1
+          fi
+          apksigner=$(printf '%s\n' "${signers[@]}" | sort -V | tail -n 1)
+          cert_output=$("$apksigner" verify --print-certs "$apk")
+          printf '%s\n' "$cert_output"
+          if [[ -n "${ORG_GRADLE_PROJECT_mygoKeystore:-}" || "$GITHUB_REF_TYPE" == tag ]] && grep -q 'CN=Android Debug' <<< "$cert_output"; then
+            echo 'Expected release keystore signature, but APK is signed with Android Debug.' >&2
+            exit 1
+          fi
+      - name: Verify macOS signature and notarization
+        if: startsWith(matrix.target, 'darwin-')
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          app="dist/${TARGET}/ArcMD.app"
+          if [[ ! -d "$app" ]]; then
+            echo "Missing app bundle: $app" >&2
+            exit 1
+          fi
+          shopt -s nullglob
+          dmgs=(dist/release/arcmd-*-"${TARGET#darwin-}".dmg)
+          if [[ ${#dmgs[@]} -ne 1 || ! -f "${dmgs[0]}" || ! -s "${dmgs[0]}" ]]; then
+            echo "Expected exactly one non-empty DMG for ${TARGET}, found ${#dmgs[@]}" >&2
+            exit 1
+          fi
+          dmg=${dmgs[0]}
+          if [[ "${MACOS_SIGNED:-false}" == true || "$GITHUB_REF_TYPE" == tag ]]; then
+            codesign --verify --deep --strict --verbose=2 "$app"
+            sig_info=$(codesign -dv --verbose=4 "$app" 2>&1)
+            printf '%s\n' "$sig_info"
+            if ! grep -q 'Authority=Developer ID Application: Shanghai Lianjue Ludong Technology Co., Ltd. (SG699GQAR9)' <<< "$sig_info"; then
+              echo 'Missing expected Developer ID Application authority on ArcMD.app' >&2
+              exit 1
+            fi
+            if ! grep -q 'runtime' <<< "$sig_info"; then
+              echo 'Hardened runtime flag missing on ArcMD.app' >&2
+              exit 1
+            fi
+            spctl_out=$(spctl -a -vvv -t exec "$app" 2>&1)
+            printf '%s\n' "$spctl_out"
+            if ! grep -q 'source=Notarized Developer ID' <<< "$spctl_out"; then
+              echo 'Expected spctl source=Notarized Developer ID on ArcMD.app' >&2
+              exit 1
+            fi
+            xcrun stapler validate "$app"
+            xcrun stapler validate "$dmg"
+          fi
+      - name: Clean up Android keystore
+        if: always() && matrix.target == 'android-arm64'
+        run: rm -f "$RUNNER_TEMP/arcmd-release.jks"
+      - name: Clean up macOS signing keychain
+        if: always() && startsWith(matrix.target, 'darwin-')
+        run: |
+          rm -f "$RUNNER_TEMP/arcmd-dev-id.p12" "$RUNNER_TEMP/arcmd-notary.p8"
+          if [[ -n "${MACOS_SIGNING_KEYCHAIN:-}" && -f "$MACOS_SIGNING_KEYCHAIN" ]]; then
+            security delete-keychain "$MACOS_SIGNING_KEYCHAIN" || true
+          fi
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: packages-${{ matrix.target }}
@@ -170,8 +380,8 @@ jobs:
         run: |
           shopt -s nullglob
           manifests=(SHA256SUMS-*.txt)
-          if [[ ${#manifests[@]} -ne 5 ]]; then
-            echo 'Expected checksums from all five package jobs.' >&2
+          if [[ ${#manifests[@]} -ne 6 ]]; then
+            echo 'Expected checksums from all six package jobs.' >&2
             exit 1
           fi
           for manifest in "${manifests[@]}"; do

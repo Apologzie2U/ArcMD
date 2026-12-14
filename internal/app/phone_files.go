@@ -14,7 +14,7 @@ import (
 // The Android picker hands us a temporary copy. Import it under an unused
 // name inside the space before opening it or updating LastOpen.
 func (p *phoneUI) pickMarkdown() {
-	p.shown.Set(false)
+	p.dismissSheets()
 	if p.win == nil {
 		return
 	}
@@ -50,7 +50,7 @@ func (p *phoneUI) exportFile(d *document) {
 	if p.win == nil || p.doc != d || !p.savePhoneSession() {
 		return
 	}
-	p.shown.Set(false)
+	p.dismissSheets()
 	src, err := resolveFile(d.space, d.rel)
 	if err != nil {
 		p.notify("导出失败。%v", err)
@@ -104,7 +104,8 @@ func (p *phoneUI) trashDocument() {
 	p.saveState()
 	p.refreshTree()
 	p.refreshSearch()
+	p.hapticWarning()
 	p.writing.Set(false)
-	p.shown.Set(false)
+	p.dismissSheets()
 	p.offerUndo(i18n.T("移到最近删除"), vault.Title(at.rel), func() { p.restoreDeleted(it) })
 }

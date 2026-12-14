@@ -171,7 +171,7 @@ Download prebuilt packages from [GitHub Releases](https://github.com/Ciao1019/Ar
 
 | Platform | Architectures | Packages |
 | --- | --- | --- |
-| macOS | Apple Silicon, Intel | `.dmg` (currently ad-hoc signed, not notarized) |
+| macOS | Apple Silicon, Intel | `.dmg` (Developer ID signed and notarized) |
 | Windows | x64 | Installer `.exe`, portable `.zip` (currently unsigned) |
 | Linux | x64 | `.AppImage`, `.deb`, `.tar.gz`, Arch Linux `.pkg.tar.zst` |
 | Linux | ARM64 | `.AppImage`, `.deb`, `.tar.gz` |

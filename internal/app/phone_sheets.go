@@ -16,12 +16,23 @@ import (
 	"github.com/egoist/mygo/ui/mobile"
 )
 
+func phoneTallPanel(panel string) bool {
+	return panel == "search" || panel == "icon" || panel == "card"
+}
+
 func (p *phoneUI) present(panel string) {
 	if panel == "search" {
 		p.refreshSearch()
 	}
-	p.panel.Set(panel)
-	p.shown.Set(true)
+	if phoneTallPanel(panel) {
+		p.panelTall.Set(panel)
+		p.shownCompact.Set(false)
+		p.shownTall.Set(true)
+	} else {
+		p.panelCompact.Set(panel)
+		p.shownTall.Set(false)
+		p.shownCompact.Set(true)
+	}
 }
 
 func (p *phoneUI) actions(at place) {
@@ -30,11 +41,11 @@ func (p *phoneUI) actions(at place) {
 }
 
 func (p *phoneUI) sheets() {
-	ui.Watch(p.shown.Get, func(shown, was bool) {
+	ui.Watch(p.shownTall.Get, func(shown, was bool) {
 		if !was || shown {
 			return
 		}
-		switch p.panel.Peek() {
+		switch p.panelTall.Peek() {
 		case "icon":
 			if p.spaceForm.open && p.spaceForm.edit == "icon" {
 				p.cancelSpaceForm()
@@ -43,70 +54,91 @@ func (p *phoneUI) sheets() {
 			p.cardModal = cardModalState{}
 		}
 	})
-	ui.Themed(func() *ui.Theme { p.watchModel(); return p.documentTheme(p.paperDark) }).Style(s.Position(s.Absolute), s.Width(0), s.Height(0)).Children(func() {
-		mobile.Sheet(p.shown, mobile.SheetOptions{Detents: []float32{.80, .95}, Label: "ArcMD"}, func() {
-			ui.Column().Style(s.Padding(8, 18, 16, 18), s.Grow(1), s.MinHeight(0), s.MaxWidth(740), s.Width(s.Fill), s.AlignSelf(s.Center), s.Gap(10)).Children(func() {
-				ui.DynamicOn(p.panel.Get, func(panel string) {
-					title := map[string]string{"search": "搜索文档", "spaces": "空间", "space": "新建空间", "folder": "新建文件夹", "icon": "选择空间图标", "rename-space": "重命名空间", "rename": "重命名", "card": "知识卡片", "create": "新建", "trash": "确认移除文档", "menu": "空间菜单", "actions": "文档操作"}[panel]
-					ui.Row().Style(s.Align(s.Center), s.NoShrink(true)).Children(func() {
-						if panel == "actions" {
-							phoneTitle(vault.Title(p.target.rel), 20)
-						} else {
-							phoneTitle(i18n.T(title), 20)
-						}
-						ui.Spacer()
-						phoneIcon("close", "关闭", iconX, func() { p.shown.Set(false) })
-					})
-					switch panel {
-					case "search":
-						p.searchSheet()
-						return
-					case "icon":
-						p.iconsSheet()
-						return
-					case "card":
-						p.editCardSheet()
-						return
+	renderSheetContent := func(panelSig *ui.Signal[string]) {
+		ui.Column().Style(s.Padding(8, 18, 16, 18), s.Grow(1), s.MinHeight(0), s.MaxWidth(740), s.Width(s.Fill), s.AlignSelf(s.Center), s.Gap(10)).Children(func() {
+			ui.DynamicOn(panelSig.Get, func(panel string) {
+				if panel == "" {
+					return
+				}
+				title := map[string]string{"search": "搜索文档", "spaces": "空间", "space": "新建空间", "folder": "新建文件夹", "icon": "选择空间图标", "rename-space": "重命名空间", "rename": "重命名", "card": "知识卡片", "create": "新建", "trash": "确认移除文档", "menu": "空间菜单", "actions": "文档操作"}[panel]
+				ui.Row().Style(s.Align(s.Center), s.NoShrink(true)).Children(func() {
+					if panel == "actions" {
+						phoneTitle(vault.Title(p.target.rel), 20)
+					} else {
+						phoneTitle(i18n.T(title), 20)
 					}
-					ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Gap(6)).Children(func() {
-						switch panel {
-						case "spaces":
-							p.spaceChoices()
-						case "space", "folder", "rename", "rename-space":
-							p.nameForm(panel)
-						case "create":
-							p.option("new", "新建文档", iconFilePlus, func() { p.createDocument("") })
-							p.extraDocuments()
-							p.option("folder", "新建文件夹", iconFolderPlus, func() { p.present("folder") })
-							p.option("space", "新建空间", iconSpaces, func() { p.present("space") })
-						case "trash":
-							phoneTitle(vault.Title(p.target.rel), 17)
-							ui.Text(i18n.T("文档将在最近删除中保留 30 天。")).Style(s.TextColor(s.Palette.TextMuted))
-							p.button("confirm-trash", i18n.T("移到最近删除"), sbtnDanger, false).Style(s.Height(48)).OnClick(p.trashDocument)
-						case "menu":
-							p.option("theme", "编辑主题", iconPalette, p.editTheme)
-							p.option("icon", "更改空间图标", iconSmile, p.editIcon)
-							p.option("rename-space", "重命名空间", iconPencil, func() { p.present("rename-space") })
-							p.option("folder", "新建文件夹", iconFolderPlus, func() { p.present("folder") })
-							p.option("space", "新建空间", iconLayers, func() { p.present("space") })
-							p.extraDocuments()
-							p.option("import", "导入 Markdown", iconUpload, p.pickMarkdown)
-							p.option("library", "资料库", iconLayers, func() { p.shown.Set(false); p.openLibrary(p.library.page) })
-						case "actions":
-							p.documentActions(p.target)
-						}
-					})
+					ui.Spacer()
+					phoneIcon("close", "关闭", iconX, p.dismissSheets)
+				})
+				switch panel {
+				case "search":
+					p.searchSheet()
+					return
+				case "icon":
+					p.iconsSheet()
+					return
+				case "card":
+					p.editCardSheet()
+					return
+				}
+				ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Gap(6)).Children(func() {
+					switch panel {
+					case "spaces":
+						p.spaceChoices()
+					case "space", "folder", "rename", "rename-space":
+						p.nameForm(panel)
+					case "create":
+						p.option("new", "新建文档", iconFilePlus, func() { p.createDocument("") })
+						p.extraDocuments()
+						p.option("folder", "新建文件夹", iconFolderPlus, func() { p.present("folder") })
+						p.option("space", "新建空间", iconSpaces, func() { p.present("space") })
+					case "trash":
+						phoneTitle(vault.Title(p.target.rel), 17)
+						ui.Text(i18n.T("文档将在最近删除中保留 30 天。")).Style(s.TextColor(s.Palette.TextMuted))
+						p.button("confirm-trash", i18n.T("移到最近删除"), sbtnDanger, false).Style(s.Height(48)).OnClick(p.trashDocument)
+					case "menu":
+						p.option("theme", "编辑主题", iconPalette, p.editTheme)
+						p.option("icon", "更改空间图标", iconSmile, p.editIcon)
+						p.option("rename-space", "重命名空间", iconPencil, func() { p.present("rename-space") })
+						p.option("folder", "新建文件夹", iconFolderPlus, func() { p.present("folder") })
+						p.option("space", "新建空间", iconLayers, func() { p.present("space") })
+						p.extraDocuments()
+						p.option("import", "导入 Markdown", iconUpload, p.pickMarkdown)
+						p.option("library", "资料库", iconLayers, func() { p.dismissSheets(); p.openLibrary(p.library.page) })
+					case "actions":
+						p.documentActions(p.target)
+					}
 				})
 			})
+		})
+	}
+	ui.Themed(func() *ui.Theme { p.watchModel(); return p.documentTheme(p.paperDark) }).Style(s.Position(s.Absolute), s.Width(0), s.Height(0)).Children(func() {
+		mobile.Sheet(p.shownCompact, mobile.SheetOptions{Detents: []float32{.56, .90}, Label: "ArcMD"}, func() {
+			renderSheetContent(p.panelCompact)
+		})
+		mobile.Sheet(p.shownTall, mobile.SheetOptions{Detents: []float32{.82, .95}, Label: "ArcMD"}, func() {
+			renderSheetContent(p.panelTall)
 		})
 	})
 }
 
 func (p *phoneUI) option(key, label string, icon *ui.SVG, run func()) {
-	phoneButton(ui.Row(), "phone-option:"+key, i18n.T(label), run).
-		Style(s.Height(54), s.NoShrink(true), s.Gap(14), s.Padding(0, 14), s.Background(s.Palette.Text.Alpha(.045))).Children(func() {
+	el := phoneButton(ui.Row(), "phone-option:"+key, i18n.T(label), run).
+		Style(s.Height(54), s.NoShrink(true), s.Gap(14), s.Padding(0, 14), s.Background(s.Palette.Text.Alpha(.045)))
+	phoneRipple(el, true, p.reduceMotion)
+	el.Children(func() {
 		ui.Icon(icon).Style(s.FontSize(19), s.TextColor(s.Palette.Text))
 		phoneTitle(i18n.T(label), 15)
+	})
+}
+
+func (p *phoneUI) dangerOption(key, label string, icon *ui.SVG, run func()) {
+	el := phoneButton(ui.Row(), "phone-option:"+key, i18n.T(label), run).
+		Style(s.Height(54), s.NoShrink(true), s.Gap(14), s.Padding(0, 14), s.Background(s.Palette.Danger.Alpha(.10)))
+	phoneRipple(el, true, p.reduceMotion)
+	el.Children(func() {
+		ui.Icon(icon).Style(s.FontSize(19), s.TextColor(s.Palette.Danger))
+		ui.Text(i18n.T(label)).Style(s.FontSize(15), s.FontWeight(600), s.TextColor(s.Palette.Danger), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
 	})
 }
 
@@ -126,14 +158,14 @@ func (p *phoneUI) documentActions(at place) {
 		p.option("open", "打开", iconBookOpen, func() { p.showDocument(at) })
 	} else if phoneTextDocument(d.rel) && d.ed != nil {
 		if d.ed.CanRedo() && !d.source && !d.ed.ReadOnly {
-			p.option("redo", "重做", iconForward, func() { d.ed.Redo(); p.shown.Set(false); p.modelChanged() })
+			p.option("redo", "重做", iconForward, func() { d.ed.Redo(); p.dismissSheets(); p.modelChanged() })
 		}
 		if vault.IsMarkdown(d.rel) && (!d.ed.ReadOnly || d.source) {
 			mode := "源码"
 			if d.source {
 				mode = "富文本"
 			}
-			p.option("source", mode, iconCode, func() { p.toggleSource(); p.shown.Set(false) })
+			p.option("source", mode, iconCode, func() { p.toggleSource(); p.dismissSheets() })
 		}
 		if !d.source {
 			label, icon := "锁定文档（只读）", iconLock
@@ -143,8 +175,9 @@ func (p *phoneUI) documentActions(at place) {
 			p.option("read", label, icon, func() {
 				if p.savePhoneSession() {
 					d.ed.SetReadOnly(!d.ed.ReadOnly)
+					p.hapticLight()
 					p.modelChanged()
-					p.shown.Set(false)
+					p.dismissSheets()
 				}
 			})
 		}
@@ -156,7 +189,8 @@ func (p *phoneUI) documentActions(at place) {
 		}
 		p.option("favorite", label, icon, func() {
 			p.toggleFavorite(sp, at.rel)
-			p.shown.Set(false)
+			p.hapticLight()
+			p.dismissSheets()
 		})
 	}
 	if sp == p.state.ActiveSpace() {
@@ -164,7 +198,7 @@ func (p *phoneUI) documentActions(at place) {
 		if sp.IsPinned(at.rel) {
 			label, icon = "取消置顶", iconPinOff
 		}
-		p.option("pin", label, icon, func() { p.togglePin(sp, at.rel); p.shown.Set(false) })
+		p.option("pin", label, icon, func() { p.togglePin(sp, at.rel); p.hapticLight(); p.dismissSheets() })
 	}
 	p.option("rename", "重命名", iconPencil, func() { p.present("rename") })
 	p.option("copy", "创建副本", iconCopyPlus, func() {
@@ -172,10 +206,10 @@ func (p *phoneUI) documentActions(at place) {
 		if p.renaming != "" {
 			p.finishRename(false)
 		}
-		p.shown.Set(false)
+		p.dismissSheets()
 	})
 	if !dir && sp == p.state.ActiveSpace() && !sp.IsExternal() {
-		p.option("trash", "移到最近删除", iconTrash, func() { p.present("trash") })
+		p.dangerOption("trash", "移到最近删除", iconTrash, func() { p.present("trash") })
 	}
 	if active && vault.IsMarkdown(d.rel) {
 		p.option("export", "导出 Markdown", iconDownload, func() { p.exportFile(d) })
@@ -188,7 +222,7 @@ func (p *phoneUI) spaceChoices() {
 		phoneButton(ui.Row(), "phone-switch:"+sp.ID, sp.Name, func() {
 			p.switchSpaceAt(i)
 			if p.state.ActiveSpace() == sp {
-				p.shown.Set(false)
+				p.dismissSheets()
 			}
 		}).Style(s.Height(60), s.Padding(0, 12), s.Gap(12), s.NoShrink(true)).Children(func() {
 			ui.Box().Style(s.Width(40), s.Height(40), s.Radius(14), s.Align(s.Center), s.Justify(s.Center)).Draw(func(pt *ui.Painter, r ui.Rect) {
@@ -256,7 +290,7 @@ func (p *phoneUI) nameForm(kind string) {
 			p.refreshTree()
 			p.saveState()
 		}
-		p.shown.Set(false)
+		p.dismissSheets()
 	}
 	ui.TextInput(name).Placeholder(i18n.T(label)).SetTextSelection(0, len([]rune(initial))).OnSubmit(submit).ReturnKey(ui.ReturnDone).
 		Key("phone-name").Label(i18n.T(label)).AutoFocus().Style(s.Height(52), s.FontSize(17), s.Padding(0, 14), s.Radius(14))
@@ -270,7 +304,7 @@ func (p *phoneUI) nameForm(kind string) {
 			p.newSpaceForm()
 			p.spaceForm.name = strings.TrimSpace(name.Peek())
 			p.spaceForm.theme = phoneTheme(len(p.state.Spaces))
-			p.shown.Set(false)
+			p.dismissSheets()
 			p.editing.Set(true)
 		})
 	}
@@ -281,7 +315,7 @@ func (p *phoneUI) extraDocuments() {
 		old := p.doc
 		run("")
 		if p.doc != nil && p.doc != old {
-			p.shown.Set(false)
+			p.dismissSheets()
 			p.writing.Set(true)
 		}
 	}

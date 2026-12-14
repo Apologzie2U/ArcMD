@@ -357,14 +357,21 @@ func (b *Board) readOnlyChip(wb WhiteboardStyle, o BoardOptions) {
 
 func (b *Board) floatingToolIsland(wb WhiteboardStyle, o BoardOptions) {
 	t := o.Theme
+	barH, barPad, barGap, barRad := float32(38), float32(6), float32(2), float32(12)
+	if o.Phone {
+		barH, barPad, barGap, barRad = 46, 8, 4, 14
+	}
+	toolBtn := func(id string, icon *ui.SVG, tip string, active bool) ui.Element {
+		return b.islandBtn(id, icon, tip, active, o.Phone, wb, t)
+	}
 	ui.Row().Key("board-tool-bar-wrap").Style(s.Position(s.Absolute), s.Top(10), s.Left(8), s.Right(8), s.Justify(s.Center)).PassThrough(true).Children(func() {
-		bar := ui.Row().Key("board-tool-bar").Style(s.MaxWidth(s.Percent(100)), s.Overflow(s.ScrollX), s.Height(38), s.Padding(0, 6, 0, 6), s.Gap(2), s.Radius(12), s.Align(s.Center), s.Background(wb.IslandFill), s.BorderWidth(1), s.BorderColor(wb.IslandBorder), s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 14, Spread: 0, Color: wb.IslandShadow}))
+		bar := ui.ScrollView().Key("board-tool-bar").Style(s.Direction(s.Horizontal), s.MaxWidth(s.Percent(100)), s.Overflow(s.ScrollX), s.Height(barH), s.Padding(0, barPad, 0, barPad), s.Gap(barGap), s.Radius(barRad), s.Align(s.Center), s.Background(wb.IslandFill), s.BorderWidth(1), s.BorderColor(wb.IslandBorder), s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 14, Spread: 0, Color: wb.IslandShadow}))
 		bar.Children(func() {
 			lockIcon := iconUnlocked
 			if b.ToolLocked {
 				lockIcon = iconLocked
 			}
-			lockBtn := b.islandIconBtn("tool-lock", lockIcon, i18n.T("锁定工具")+" (Q)", b.ToolLocked, wb, t)
+			lockBtn := toolBtn("tool-lock", lockIcon, i18n.T("锁定工具")+" (Q)", b.ToolLocked)
 			lockBtn.OnClick(func() {
 				b.ToolLocked = !b.ToolLocked
 				b.changed()
@@ -373,7 +380,7 @@ func (b *Board) floatingToolIsland(wb WhiteboardStyle, o BoardOptions) {
 
 			for _, def := range boardTools {
 				active := b.Tool == def.tool
-				btn := b.islandIconBtn("tool-"+def.key, def.icon, i18n.T(def.label)+" ("+def.key+")", active, wb, t)
+				btn := toolBtn("tool-"+def.key, def.icon, i18n.T(def.label)+" ("+def.key+")", active)
 				btn.OnClick(func() {
 					b.Tool = def.tool
 					if def.tool == ToolFreedraw {
@@ -387,7 +394,7 @@ func (b *Board) floatingToolIsland(wb WhiteboardStyle, o BoardOptions) {
 
 			extActive := b.shapesPopoverOpen || isExtendedShapeTool(b.Tool)
 			extIcon := extendedShapeIcon(b.Tool)
-			extBtn := b.islandIconBtn("tool-more-shapes", extIcon, i18n.T("更多手绘图形")+" (S)", extActive, wb, t)
+			extBtn := toolBtn("tool-more-shapes", extIcon, i18n.T("更多手绘图形")+" (S)", extActive)
 			extBtn.OnClick(func() {
 				b.shapesPopoverOpen = !b.shapesPopoverOpen
 				b.mermaidOpen = false
@@ -399,7 +406,7 @@ func (b *Board) floatingToolIsland(wb WhiteboardStyle, o BoardOptions) {
 					continue
 				}
 				active := b.Tool == def.tool
-				btn := b.islandIconBtn("tool-"+def.key, def.icon, i18n.T(def.label)+" ("+def.key+")", active, wb, t)
+				btn := toolBtn("tool-"+def.key, def.icon, i18n.T(def.label)+" ("+def.key+")", active)
 				btn.OnClick(func() {
 					b.Tool = def.tool
 					b.shapesPopoverOpen = false
@@ -410,18 +417,18 @@ func (b *Board) floatingToolIsland(wb WhiteboardStyle, o BoardOptions) {
 
 			b.islandDivider(wb)
 			if !o.Compact {
-				b.islandIconBtn("tool-mermaid", iconWorkflow, i18n.T("Mermaid 生成手绘图形"), b.mermaidOpen, wb, t).OnClick(func() {
+				toolBtn("tool-mermaid", iconWorkflow, i18n.T("Mermaid 生成手绘图形"), b.mermaidOpen).OnClick(func() {
 					b.mermaidOpen = !b.mermaidOpen
 					b.shapesPopoverOpen = false
 					b.changed()
 				})
 			}
-			b.islandIconBtn("tool-library", iconLibrary, i18n.T("组件素材库")+" (B)", b.libraryOpen, wb, t).OnClick(func() {
+			toolBtn("tool-library", iconLibrary, i18n.T("组件素材库")+" (B)", b.libraryOpen).OnClick(func() {
 				b.libraryOpen = !b.libraryOpen
 				b.shapesPopoverOpen = false
 				b.changed()
 			})
-			gridBtn := b.islandIconBtn("tool-grid", iconBoardGrid, i18n.T("切换点阵网格"), b.ShowGrid, wb, t).Label(i18n.T("切换点阵网格"))
+			gridBtn := toolBtn("tool-grid", iconBoardGrid, i18n.T("切换点阵网格"), b.ShowGrid).Label(i18n.T("切换点阵网格"))
 			gridBtn.OnClick(func() {
 				b.ShowGrid = !b.ShowGrid
 				b.Scene.AppState.GridModeEnabled = new(b.ShowGrid)
@@ -429,12 +436,12 @@ func (b *Board) floatingToolIsland(wb WhiteboardStyle, o BoardOptions) {
 			})
 			if o.Compact {
 				if o.ExpandModal != nil {
-					b.islandIconBtn("tool-expand", iconMaximize, i18n.T("放大画布"), false, wb, t).OnClick(func() {
+					toolBtn("tool-expand", iconMaximize, i18n.T("放大画布"), false).OnClick(func() {
 						o.ExpandModal()
 					})
 				}
 				if o.Done != nil {
-					doneBtn := ui.ButtonBase().Key("board-done").Style(s.Height(26), s.Padding(0, 10, 0, 10), s.Radius(7), s.Background(t.Accent), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer))
+					doneBtn := ui.ButtonBase().Key("board-done").Style(s.Height(26), s.Padding(0, 10, 0, 10), s.Radius(7), s.NoShrink(true), s.Background(t.Accent), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer))
 					doneBtn.Children(func() {
 						ui.Text(i18n.T("完成")).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(t.AccentText), s.NoWrap(true))
 					})
@@ -449,7 +456,15 @@ func (b *Board) floatingToolIsland(wb WhiteboardStyle, o BoardOptions) {
 }
 
 func (b *Board) islandIconBtn(id string, icon *ui.SVG, tip string, active bool, wb WhiteboardStyle, t *ui.Theme) ui.Element {
-	btn := ui.ButtonBase().Key(id).Style(s.Width(28), s.Height(28)).Style(s.Radius(8), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Tooltip(tip)
+	return b.islandBtn(id, icon, tip, active, false, wb, t)
+}
+
+func (b *Board) islandBtn(id string, icon *ui.SVG, tip string, active, phone bool, wb WhiteboardStyle, t *ui.Theme) ui.Element {
+	size, rad, iconFS := float32(28), float32(8), float32(15)
+	if phone {
+		size, rad, iconFS = 36, 10, 17
+	}
+	btn := ui.ButtonBase().Key(id).Style(s.Width(size), s.Height(size), s.NoShrink(true), s.Radius(rad), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Tooltip(tip)
 	fg := t.Text
 	if active {
 		btn.Style(s.Background(wb.ActiveFill))
@@ -458,13 +473,13 @@ func (b *Board) islandIconBtn(id string, icon *ui.SVG, tip string, active bool, 
 		btn.Style(s.Hover(s.Background(t.SurfaceHover)))
 	}
 	btn.Children(func() {
-		ui.Icon(icon).Style(s.FontSize(15), s.TextColor(fg))
+		ui.Icon(icon).Style(s.FontSize(iconFS), s.TextColor(fg))
 	})
 	return btn
 }
 
 func (b *Board) islandDivider(wb WhiteboardStyle) {
-	ui.Box().Style(s.Width(1), s.Height(18)).Style(s.Margin(0, 3), s.Background(wb.IslandBorder))
+	ui.Box().Style(s.Width(1), s.Height(18), s.NoShrink(true), s.Margin(0, 3), s.Background(wb.IslandBorder))
 }
 
 func (b *Board) compactStyleBar(wb WhiteboardStyle, o BoardOptions) {

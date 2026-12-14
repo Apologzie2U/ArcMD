@@ -31,7 +31,7 @@ func (e *Editor) imageHandles(id string, hovered *ui.Signal[string]) {
 		handleHover := hoverSignal(h)
 		ui.Effect(func() {
 			r := current()
-			if r == nil || r.picture == nil {
+			if r == nil || r.picture == nil || r.picture.inImageRow || e.imgDrag.active {
 				h.Hidden(true)
 				return
 			}
@@ -162,8 +162,16 @@ func (e *Editor) imageCanvas(w, h float32, updates *ui.Signal[uint64]) {
 			case ui.KeyMinus:
 				v.zoomAt(v.scaleFor(w, h)/1.15, w/2, h/2, w, h)
 			case ui.KeyLeft:
+				if len(v.gallery) > 1 && v.zoom == 0 && !v.actual {
+					e.switchLightboxImage(-1, updates)
+					return true
+				}
 				v.pan.X += 32
 			case ui.KeyRight:
+				if len(v.gallery) > 1 && v.zoom == 0 && !v.actual {
+					e.switchLightboxImage(1, updates)
+					return true
+				}
 				v.pan.X -= 32
 			case ui.KeyUp:
 				v.pan.Y += 32

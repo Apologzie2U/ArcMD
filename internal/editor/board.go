@@ -51,6 +51,7 @@ type BoardOptions struct {
 	Theme             *ui.Theme
 	Page              Page
 	Compact           bool // true when embedded inline inside a Markdown document
+	Phone             bool // true on narrow touch devices
 	ReadOnly          bool
 	WikiSuggest       func(query string) []string
 	OpenWiki          func(name string, split bool)

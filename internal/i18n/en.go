@@ -3271,4 +3271,19 @@ var en = map[string]string{
 	"复制「%s」的评论失败：%v": "Could not copy comments for “%s”. %v",
 	"迁移评论失败：%v":      "Could not move comments. %v",
 	"迁移目录评论失败：%v":    "Could not move comments for this folder. %v",
+
+	// Side-by-side image gallery.
+	"并排显示":   "Side by side",
+	"并排展示图片": "Arrange Side by Side",
+	"与上一张并排": "Place Beside Previous",
+	"与下一张并排": "Place Beside Next",
+	"排列方式":   "Arrangement",
+	"向左移动":   "Move Left",
+	"向右移动":   "Move Right",
+	"等高对齐":   "Match Row Height",
+	"等高":     "Equal H",
+	"拆分为独立行": "Move to Own Line",
+	"拆分全部图片": "Split All Images",
+	"上一张":    "Previous Image",
+	"下一张":    "Next Image",
 }

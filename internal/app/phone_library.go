@@ -31,8 +31,11 @@ func (p *phoneUI) libraryView() {
 	// visible space when visiting another tab, even after rotating.
 	page := ui.NewSignal(p.activeIndex())
 	tab := ui.NewSignal(int(p.library.page))
-	ui.Watch(tab.Get, func(next, _ int) {
+	ui.Watch(tab.Get, func(next, prev int) {
 		if to := libraryPages[next].page; p.library.open && p.library.page != to {
+			if prev != next {
+				p.hapticSelection()
+			}
 			p.openLibrary(to)
 		}
 	})
@@ -65,7 +68,7 @@ func (p *phoneUI) libraryView() {
 // keyboard navigation and focus. A horizontal drag previews its destination
 // without loading the plugin catalog or other pages on the way past.
 func (p *phoneUI) libraryTabs(selected *ui.Signal[int]) {
-	const h = 60
+	c := ui.Current()
 	n := len(libraryPages)
 	preview := ui.NewSignal[float32](-1)
 	position := func() float32 {
@@ -74,11 +77,24 @@ func (p *phoneUI) libraryTabs(selected *ui.Signal[int]) {
 		}
 		return float32(selected.Get())
 	}
+	curH := func() float32 {
+		if c.SafeArea().Get().Bottom > 120 {
+			return 48
+		}
+		return 60
+	}
 	slide := &ui.Transition{Animation: ui.Animation{Duration: 155 * time.Millisecond, Ease: ui.EaseOut}, Pose: true}
-	ui.Themed(p.dockTheme).Key("phone-library-bar").Style(s.Margin(8, 14, 10, 14), s.Padding(4), s.Radius(26),
+	ui.Themed(p.dockTheme).Key("phone-library-bar").Style(
+		s.Dynamic(func() s.Attr {
+			if c.SafeArea().Get().Bottom > 120 {
+				return s.Margin(4, 14, 4, 14)
+			}
+			return s.Margin(8, 14, 10, 14)
+		}),
+		s.Padding(4), s.Radius(26),
 		s.NoShrink(true), s.Background(func() s.Color { return librarySearch(p.dockTheme()) })).Children(func() {
 		tabs := ui.TabsBase(selected)
-		bar := tabs.List.Key("phone-library-tabs").Label(i18n.T("资料库")).Style(s.Direction(s.Horizontal), s.Height(h), s.NoShrink(true))
+		bar := tabs.List.Key("phone-library-tabs").Label(i18n.T("资料库")).Style(s.Direction(s.Horizontal), s.Height(curH), s.NoShrink(true))
 		var pressed bool
 		var start float32
 		bar.DragAxis(s.Horizontal).OnPointer(func(ev ui.PointerEvent) {
@@ -93,14 +109,14 @@ func (p *phoneUI) libraryTabs(selected *ui.Signal[int]) {
 				preview.Set(min(float32(n-1), max(0, ev.X*float32(n)/w-.5)))
 			case ui.PointerRelease, ui.PointerCancel:
 				pressed = false
-				if ev.Kind == ui.PointerRelease && preview.Peek() >= 0 && ev.Y >= 0 && ev.Y <= h && ev.X >= 0 && ev.X < bar.Bounds().W {
+				if ev.Kind == ui.PointerRelease && preview.Peek() >= 0 && ev.Y >= 0 && ev.Y <= curH() && ev.X >= 0 && ev.X < bar.Bounds().W {
 					selected.Set(min(n-1, int(ev.X*float32(n)/bar.Bounds().W)))
 				}
 				preview.Set(-1)
 			}
 		})
 		bar.Children(func() {
-			ui.Box().PassThrough(true).AccessHidden(true).Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Height(h),
+			ui.Box().PassThrough(true).AccessHidden(true).Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Height(curH),
 				s.Width(s.Percent(100/float32(n))), s.Radius(22), s.Background(func() s.Color { return glass(p.dockTheme()) }),
 				s.Dynamic(func() s.Attr {
 					var motion *ui.Transition
@@ -117,13 +133,13 @@ func (p *phoneUI) libraryTabs(selected *ui.Signal[int]) {
 				}
 				active := func() bool { return selected.Get() == i }
 				tabs.Tab().Key(fmt.Sprint("phone-library-tab:", i)).Label(label).AccessSelected(active).
-					Style(s.Direction(s.Vertical), s.Height(h), s.Grow(1), s.Width(0), s.MinWidth(0),
-						s.Align(s.Center), s.Justify(s.Center), s.Gap(4), s.Radius(22), s.Cursor(s.CursorPointer),
+					Style(s.Direction(s.Vertical), s.Height(curH), s.Grow(1), s.Width(0), s.MinWidth(0),
+						s.Align(s.Center), s.Justify(s.Center), s.Gap(3), s.Radius(22), s.Cursor(s.CursorPointer),
 						s.Hover(s.Background(s.Palette.Text.Alpha(.045))), s.Pressed(s.Background(s.Palette.Text.Alpha(.09))),
 						s.FocusVisible(s.BorderWidth(2), s.BorderColor(s.Palette.Accent))).Children(func() {
 					ink := func() s.Color { return s.Palette.Text.Alpha(1 - .38*min(1, abs32(position()-float32(i)))) }
-					ui.Icon(pg.icon).Style(s.FontSize(21), s.TextColor(ink))
-					ui.Text(caption).Style(s.FontSize(12), s.FontWeight(550), s.TextColor(ink), s.SingleLine(true), s.MaxWidth(s.Percent(100)))
+					ui.Icon(pg.icon).Style(s.FontSize(20), s.TextColor(ink))
+					ui.Text(caption).Style(s.FontSize(11.5), s.FontWeight(550), s.TextColor(ink), s.SingleLine(true), s.MaxWidth(s.Percent(100)))
 				})
 			}
 		})
@@ -157,7 +173,7 @@ func (p *phoneUI) librarySpaces(page *ui.Signal[int]) {
 			ui.Row().Style(s.Gap(7), s.Align(s.Center)).Children(func() {
 				for i := range count {
 					on := func() bool { return page.Get() == i }
-					ui.Box().Style(s.Width(func() float32 {
+					dot := ui.Box().Style(s.Width(func() float32 {
 						if on() {
 							return 18
 						}
@@ -169,6 +185,9 @@ func (p *phoneUI) librarySpaces(page *ui.Signal[int]) {
 							}
 							return s.Palette.Text.Alpha(.24)
 						}))
+					if !p.reduceMotion {
+						dot.Style(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseOut}, Width: true, Colors: true}))
+					}
 				}
 			})
 		} else {
@@ -267,9 +286,15 @@ func (p *phoneUI) librarySpaceCard(sp *space.Space) {
 
 func (p *phoneUI) libraryCards() {
 	query := ui.NewSignal(p.cardUI.query)
-	ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Margin(4, 4, 10, 4), s.NoShrink(true)).Children(func() {
-		ui.TextInput(query).Search().Placeholder(i18n.T("搜索卡片")).Label(i18n.T("搜索卡片")).Style(s.Height(48), s.Grow(1), s.MinWidth(0), s.Radius(14), s.Padding(0, 12))
-		phoneIcon("add-card", "新建卡片", iconPlus, func() { p.openNewCardModal(); p.present("card") }).Style(s.Background(s.Palette.Text.Alpha(.075)))
+	ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Margin(4, 4, 10, 4), s.NoShrink(true)).Children(func() {
+		ui.Row().Style(s.Height(48), s.Grow(1), s.MinWidth(0), s.Radius(16), s.Padding(0, 14), s.Gap(10), s.Align(s.Center),
+			s.Background(func() s.Color { return librarySearch(ui.Current().Theme()) })).Children(func() {
+			ui.Icon(iconSearch).Style(s.FontSize(18), s.TextColor(s.Palette.TextMuted))
+			ui.TextInput(query).Placeholder(i18n.T("搜索卡片")).Label(i18n.T("搜索卡片")).
+				Style(s.Grow(1), s.MinWidth(0), s.Height(32), s.Padding(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.FontSize(15))
+		})
+		phoneIcon("add-card", "新建卡片", iconPlus, func() { p.openNewCardModal(); p.present("card") }).
+			Style(s.Radius(16), s.Background(func() s.Color { return librarySearch(ui.Current().Theme()) }))
 	})
 	initial := 0
 	if p.cardUI.allSpaces {
@@ -280,11 +305,19 @@ func (p *phoneUI) libraryCards() {
 	options.Key("phone-card-scope").Label(i18n.T("范围")).Style(s.Width(s.Auto), s.Margin(0, 4), s.Radius(16), s.Padding(3),
 		s.BorderWidth(0), s.Background(s.Palette.Text.Alpha(.06))).OnChange(func() {
 		p.cardUI.allSpaces = scope.Peek() == 1
+		p.hapticSelection()
 		p.modelChanged()
 	})
 	for i := range 2 {
-		options.Choice(i).Style(s.Height(44), s.Radius(13), s.FontSize(14),
-			s.Checked(s.Background(glass(ui.Untrack(ui.Current().Theme))), s.TextColor(s.Palette.Text)))
+		idx := i
+		options.Choice(idx).Style(s.Height(44), s.Radius(13), s.FontSize(14),
+			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut}, Colors: true}),
+			s.Dynamic(func() s.Attr {
+				if scope.Get() == idx {
+					return s.Of(s.Background(glass(ui.Current().Theme())), s.TextColor(s.Palette.Text))
+				}
+				return s.Of(s.Background(s.Transparent))
+			}))
 	}
 	type listing struct {
 		query string
@@ -311,7 +344,7 @@ func (p *phoneUI) libraryCards() {
 				phoneButton(ui.Column(), "card:"+it.SpaceID+"/"+it.ID, it.Title, func() {
 					p.openCardModal(it, false)
 					p.present("card")
-				}).Style(s.Align(s.Stretch), s.NoShrink(true), s.Gap(8), s.Padding(16), s.Background(glass(ui.Untrack(ui.Current().Theme)))).Children(func() {
+				}).Style(s.Align(s.Stretch), s.NoShrink(true), s.Gap(8), s.Padding(16), s.Background(func() s.Color { return glass(ui.Current().Theme()) })).Children(func() {
 					phoneTitle(it.Title, 17)
 					if it.Excerpt != "" {
 						ui.Text(it.Excerpt).Style(s.FontSize(14), s.TextColor(s.Palette.Text))
@@ -339,7 +372,146 @@ func (p *phoneUI) editCardSheet() {
 			p.addCardModalTag(strings.TrimSpace(tag))
 		}
 		if p.saveCardModal() {
-			p.shown.Set(false)
+			p.dismissSheets()
 		}
 	})
+}
+
+type phoneSwipeAction struct {
+	key         string
+	label       string
+	color       s.Color
+	destructive bool
+	onTap       func()
+}
+
+func phoneSwipeRow(key string, reduceMotion bool, actions []phoneSwipeAction, content func(consumeTap func() bool)) ui.Element {
+	c := ui.Current()
+	const actionW = 74
+	totalW := float32(len(actions)) * actionW
+	rest := ui.NewSignal[float32](0)
+	drag := ui.NewSignal[float32](0)
+	dragging := ui.NewSignal(false)
+	box := ui.Box().Key(key).Style(s.Width(s.Fill), s.Overflow(s.Clip))
+	box.Children(func() {
+		shown := ui.NewMemo(func() bool { return dragging.Get() || rest.Get() < 0 })
+		ui.Show(shown, func() {
+			clip := ui.Box().Style(
+				s.Position(s.Absolute), s.Top(2), s.Bottom(2), s.Right(4),
+				s.Overflow(s.Clip), s.Align(s.End),
+				s.Width(func() float32 {
+					return max(0, -(rest.Get()+drag.Get())-4)
+				}),
+			)
+			if !reduceMotion {
+				clip.Style(
+					ui.Animate(&ui.Transition{Animation: ui.Snappy, Opacity: true}),
+					s.Enter(s.Opacity(0)),
+					s.Exit(s.Opacity(0)),
+				)
+			}
+			clip.Children(func() {
+				strip := ui.Row().Style(s.Height(s.Fill), s.Gap(4), s.Align(s.Stretch), s.NoShrink(true))
+				strip.Children(func() {
+					for _, act := range actions {
+						a := act
+						bg := a.color
+						if !bg.IsSet() {
+							bg = s.Palette.Accent
+							if a.destructive {
+								bg = s.Palette.Danger
+							}
+						}
+						btn := phoneButton(ui.Row(), "swipe-"+a.key, a.label, func() {
+							rest.Set(0)
+							if a.onTap != nil {
+								a.onTap()
+							}
+						}).Style(s.Width(actionW-4), s.MinHeight(0), s.NoShrink(true), s.Radius(12), s.Justify(s.Center), s.Background(bg))
+						btn.Children(func() {
+							ui.Text(a.label).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(s.RGB(255, 255, 255)), s.SingleLine(true))
+						})
+					}
+				})
+			})
+		})
+		face := ui.Box().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr {
+			x := rest.Get() + drag.Get()
+			if dragging.Get() || reduceMotion {
+				return s.Of(s.X(x), ui.Animate(nil))
+			}
+			return s.Of(s.X(x), ui.Animate(&ui.Transition{Animation: ui.Snappy, Pose: true}))
+		}))
+		var startX, lastX float32
+		var lastAt time.Time
+		var vx float32
+		var moved, down bool
+		consumeTap := func() bool {
+			if moved || rest.Peek() != 0 {
+				rest.Set(0)
+				return true
+			}
+			return false
+		}
+		face.DragAxis(s.Horizontal).OnPointer(func(ev ui.PointerEvent) {
+			now := c.Now()
+			switch ev.Kind {
+			case ui.PointerPress:
+				if ev.Button != 0 {
+					return
+				}
+				down, moved = true, false
+				startX, lastX, lastAt, vx = ev.Window.X, ev.Window.X, now, 0
+			case ui.PointerMove:
+				if !down {
+					return
+				}
+				dx := ev.Window.X - startX
+				if !moved && abs32(dx) < swipeDecide {
+					return
+				}
+				if !moved {
+					moved = true
+					dragging.Set(true)
+				}
+				if dt := now.Sub(lastAt).Seconds(); dt > 0.001 {
+					vx = (ev.Window.X - lastX) / float32(dt)
+				}
+				lastX, lastAt = ev.Window.X, now
+				next := rest.Peek() + dx
+				if next > 0 {
+					next *= 0.25
+				} else if next < -totalW {
+					next = -totalW + (next+totalW)*0.25
+				}
+				drag.Set(next - rest.Peek())
+			case ui.PointerRelease, ui.PointerCancel:
+				if !down {
+					return
+				}
+				down = false
+				if !moved {
+					return
+				}
+				cur := rest.Peek() + drag.Peek()
+				dragging.Set(false)
+				drag.Set(0)
+				if ev.Kind == ui.PointerCancel {
+					return
+				}
+				projected := cur + vx*0.12
+				if projected < -totalW*0.42 {
+					rest.Set(-totalW)
+				} else {
+					rest.Set(0)
+				}
+			}
+		}).OnClick(func() {
+			if !moved && rest.Peek() != 0 {
+				rest.Set(0)
+			}
+		})
+		face.Children(func() { content(consumeTap) })
+	})
+	return box
 }

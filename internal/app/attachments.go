@@ -239,6 +239,21 @@ func (a *App) placeImages(blocks []*model.Block, at int) {
 		ed.Focus()
 		return
 	}
+	if len(blocks) > 1 {
+		ids := make([]string, 0, len(blocks))
+		allPics := true
+		for _, b := range blocks {
+			if vault.IsPDF(b.URL) || vault.IsBook(b.URL) {
+				allPics = false
+				break
+			}
+			ids = append(ids, b.ID)
+		}
+		if allPics {
+			ed.FocusInsertedImages(ids)
+			return
+		}
+	}
 	ed.FocusInsertedImage(last.ID)
 }
 

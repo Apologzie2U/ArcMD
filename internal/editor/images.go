@@ -309,9 +309,9 @@ func (e *Editor) ClearImages() {
 	clear(e.noteSections)
 }
 
-type imageEnterState struct {
-	id      string
+type imageEnterEntry struct {
 	start   time.Time
+	delay   time.Duration
 	pending bool
 }
 
@@ -327,7 +327,41 @@ func (e *Editor) FocusInsertedImage(id string) {
 	}
 	e.SetSelection(leaf.Start, leaf.End)
 	e.imageCaptionID = id
-	e.imageEnter = imageEnterState{id: id, pending: true}
+	if e.imageEnters == nil {
+		e.imageEnters = make(map[string]imageEnterEntry, 4)
+	}
+	clear(e.imageEnters)
+	e.imageEnters[id] = imageEnterEntry{pending: true}
+	e.ready = false
+	e.Focus()
+	e.reveal = true
+}
+
+// FocusInsertedImages triggers a staggered Polaroid-to-page entrance across
+// multiple newly inserted images and focuses the last one.
+func (e *Editor) FocusInsertedImages(ids []string) {
+	if len(ids) == 0 {
+		e.Focus()
+		return
+	}
+	if len(ids) == 1 {
+		e.FocusInsertedImage(ids[0])
+		return
+	}
+	e.sync()
+	if e.imageEnters == nil {
+		e.imageEnters = make(map[string]imageEnterEntry, len(ids))
+	}
+	clear(e.imageEnters)
+	for i, id := range ids {
+		e.imageEnters[id] = imageEnterEntry{
+			delay:   time.Duration(i) * 45 * time.Millisecond,
+			pending: true,
+		}
+	}
+	lastID := ids[len(ids)-1]
+	e.FocusBlock(lastID)
+	e.imageCaptionID = ""
 	e.ready = false
 	e.Focus()
 	e.reveal = true
@@ -398,6 +432,10 @@ type imageFigure struct {
 	contentH           float32
 	compact            bool
 	expandable         bool
+	inImageRow         bool
+	rowID              string
+	colIndex           int
+	colCount           int
 	name               string
 	title, alt, reason *textlayout.TextLayout
 	altY, reasonY      float32
@@ -407,6 +445,11 @@ type imageFigure struct {
 type imageAction struct {
 	key, label string
 	bounds     ui.Rect
+}
+
+type galleryImageItem struct {
+	id, name, src string
+	res           ImageResource
 }
 
 type imageViewer struct {
@@ -429,6 +472,9 @@ type imageViewer struct {
 	svg          *ui.SVG
 	svgDark      *ui.SVG
 	scroll       scrollPosition
+	gallery      []galleryImageItem
+	galleryIndex int
+	lightboxOpts Options
 }
 
 func (v *imageViewer) hasVisual() bool {
@@ -764,10 +810,21 @@ func (e *Editor) syncViewportImages(o Options) bool {
 
 func (e *Editor) layoutImage(r *row, o Options) float32 {
 	b := r.leaf.Block
-	f := &imageFigure{resource: e.layoutImageResource(b.URL, r.rect.Y, o), name: imageName(b.URL)}
+	f := &imageFigure{
+		resource:   e.layoutImageResource(b.URL, r.rect.Y, o),
+		inImageRow: e.inImageRow,
+		rowID:      e.imageRowID,
+		colIndex:   e.imageRowCol,
+		colCount:   e.imageRowCount,
+		name:       imageName(b.URL),
+	}
 	r.picture = f
 	e.hasLayoutImages = true
-	x, y, w := r.rect.X, r.rect.Y+16, r.rect.W
+	topPad, bottomPad := float32(16), float32(18)
+	if f.inImageRow {
+		topPad, bottomPad = 8, 8
+	}
+	x, y, w := r.rect.X, r.rect.Y+topPad, r.rect.W
 	iw, ih := f.resource.IntrinsicSize()
 	if iw > 0 && ih > 0 && (f.resource.HasVisual() || f.resource.Loading || f.resource.Deferred) {
 		z := e.zoomFactor()
@@ -796,8 +853,13 @@ func (e *Editor) layoutImage(r *row, o Options) float32 {
 			}
 			pw, ph = min(w, iw*scale), ih*scale
 		default:
-			scale := min(z, w/max(1, iw))
-			pw, ph = min(w, iw*scale), ih*scale
+			if f.inImageRow && iw >= 32 {
+				pw = w
+				ph = w * ih / iw
+			} else {
+				scale := min(z, w/max(1, iw))
+				pw, ph = min(w, iw*scale), ih*scale
+			}
 		}
 		if e.printing && ph > 850 {
 			// A whole picture fits an A4 page; the interactive view has no
@@ -828,14 +890,14 @@ func (e *Editor) layoutImage(r *row, o Options) float32 {
 			_, h := r.layout.Size()
 			bottom = r.y + max(20, h)
 		}
-		r.rect.H = bottom - r.rect.Y + 18
+		r.rect.H = bottom - r.rect.Y + bottomPad
 		return r.rect.H
 	}
 	if f.resource.Loading || f.resource.Deferred {
 		ph := min(float32(220), max(96, w*0.42))
 		f.bounds = ui.Rect{X: x, Y: y, W: w, H: ph}
 		r.x, r.y = x, y+ph+8
-		r.rect.H = y + ph - r.rect.Y + 18
+		r.rect.H = y + ph - r.rect.Y + bottomPad
 		return r.rect.H
 	}
 	title := i18n.T("无法显示图片：") + f.name
@@ -921,8 +983,13 @@ func (e *Editor) layoutImage(r *row, o Options) float32 {
 func (e *Editor) paintImage(p *ui.Painter, bounds ui.Rect, row row, t *ui.Theme) {
 	f := row.picture
 	dx, dy := e.visualOffset(row)
-	r := f.bounds
-	r.X, r.Y = r.X+bounds.X+dx, r.Y+bounds.Y+dy
+	vis := e.imageVisualRect(row)
+	r := ui.Rect{X: bounds.X + vis.X, Y: bounds.Y + vis.Y, W: vis.W, H: vis.H}
+	if e.isImageDragged(row.leaf.Block.ID) {
+		p.Fill(r, t.Accent.Alpha(0.05), 8)
+		p.StrokeDashed(r, e.page.TableLine, 8, 1.2)
+		return
+	}
 
 	drawBody := func() {
 		if f.resource.HasVisual() {
@@ -968,8 +1035,8 @@ func (e *Editor) paintImage(p *ui.Painter, bounds ui.Rect, row row, t *ui.Theme)
 				}
 			})
 			if compact && (e.hovered(f.bounds, 0) || e.imageVBarDrag == row.leaf.Block.ID || scrollY > 0) {
-				barBox.X += bounds.X + dx
-				barBox.Y += bounds.Y + dy
+				barBox.X += bounds.X + (vis.X - f.bounds.X)
+				barBox.Y += bounds.Y + (vis.Y - f.bounds.Y)
 				p.Scrollbar(ui.Scrollbar{Box: barBox, Horizontal: false, View: viewH, Content: contentH, Offset: scrollY}, ui.ScrollbarState{Dragging: e.imageVBarDrag == row.leaf.Block.ID})
 			}
 			if !e.printing && e.imageResize.id == row.leaf.Block.ID && row.rect.W > 0 {
@@ -1002,30 +1069,36 @@ func (e *Editor) paintImage(p *ui.Painter, bounds ui.Rect, row row, t *ui.Theme)
 		}
 	}
 
-	if !e.printing && !e.reduceMotion && e.imageEnter.id == row.leaf.Block.ID {
-		if e.imageEnter.pending {
-			e.imageEnter.start = p.Now()
-			e.imageEnter.pending = false
-		}
-		const dur = 220 * time.Millisecond
-		elapsed := p.Now().Sub(e.imageEnter.start)
-		if elapsed >= 0 && elapsed < dur {
-			u := float32(elapsed) / float32(dur)
-			inv := 1 - u
-			ease := 1 - inv*inv*inv
-			scale := 0.82 + 0.18*ease
-			deg := -4.0 * (1 - ease)
-			cx, cy := r.X+r.W/2, r.Y+r.H/2
-			p.Transform(ui.Rotation(deg).Then(ui.Scaling(scale, scale)).Around(cx, cy), drawBody)
-			p.AnimationFrame()
-		} else {
-			e.imageEnter = imageEnterState{}
+	if enter, ok := e.imageEnters[row.leaf.Block.ID]; ok {
+		if e.printing || e.reduceMotion {
+			delete(e.imageEnters, row.leaf.Block.ID)
 			drawBody()
+		} else {
+			if enter.pending {
+				enter.start = p.Now()
+				enter.pending = false
+				e.imageEnters[row.leaf.Block.ID] = enter
+			}
+			const dur = 220 * time.Millisecond
+			elapsed := p.Now().Sub(enter.start) - enter.delay
+			if elapsed < 0 {
+				p.Transform(ui.Scaling(0.86, 0.86).Around(r.X+r.W/2, r.Y+r.H/2), drawBody)
+				p.AnimationFrame()
+			} else if elapsed < dur {
+				u := float32(elapsed) / float32(dur)
+				inv := 1 - u
+				ease := 1 - inv*inv*inv
+				scale := 0.86 + 0.14*ease
+				deg := -3.5 * (1 - ease)
+				cx, cy := r.X+r.W/2, r.Y+r.H/2
+				p.Transform(ui.Rotation(deg).Then(ui.Scaling(scale, scale)).Around(cx, cy), drawBody)
+				p.AnimationFrame()
+			} else {
+				delete(e.imageEnters, row.leaf.Block.ID)
+				drawBody()
+			}
 		}
 	} else {
-		if e.imageEnter.id == row.leaf.Block.ID && e.reduceMotion {
-			e.imageEnter = imageEnterState{}
-		}
 		drawBody()
 	}
 
@@ -1078,7 +1151,7 @@ func (e *Editor) paintFileDropPreview(p *ui.Painter, bounds ui.Rect, t *ui.Theme
 	})
 }
 
-func (e *Editor) imageControls(options *Options) {
+func (e *Editor) imageControls(surface ui.Element, options *Options) {
 	pictureHoverID := ui.NewSignal("")
 	type pictureRow struct {
 		id                string
@@ -1091,9 +1164,11 @@ func (e *Editor) imageControls(options *Options) {
 		step := max(float32(250), e.viewport*0.5)
 		return int(e.Scroll.Y() / step)
 	})
+	lastRows := make(map[string]pictureRow)
 	rows := func() []pictureRow {
 		e.mount.revision.Get()
-		if e.printing || e.dragActive || !e.hasLayoutImages {
+		if e.printing || (e.dragActive && !e.imgDrag.holding) || !e.hasLayoutImages {
+			clear(lastRows)
 			return nil
 		}
 		_ = scrollBucket.Get()
@@ -1101,14 +1176,45 @@ func (e *Editor) imageControls(options *Options) {
 			var visible []pictureRow
 			overscan := max(float32(250), e.viewport*0.5)
 			scrollY := e.Scroll.Y()
+			draggingID := ""
+			if e.imgDrag.holding || e.imgDrag.active {
+				draggingID = e.imgDrag.id
+			}
+			addedDrag := false
 			for i := range e.visibleRows(overscan) {
 				row := e.indexedRow(i)
 				f := row.picture
-				if f == nil || f.resource.Loading || f.resource.Deferred ||
-					row.rect.Y+row.rect.H < scrollY-overscan || row.rect.Y > scrollY+e.viewport+overscan {
+				if f == nil || f.resource.Loading || f.resource.Deferred {
 					continue
 				}
-				visible = append(visible, pictureRow{row.leaf.Block.ID, i, row.leaf.Start, row.leaf.End, f, f.bounds, e.ReadOnly})
+				id := row.leaf.Block.ID
+				keepForDrag := draggingID != "" && id == draggingID
+				if !keepForDrag && (row.rect.Y+row.rect.H < scrollY-overscan || row.rect.Y > scrollY+e.viewport+overscan) {
+					continue
+				}
+				if keepForDrag {
+					if frozen, ok := lastRows[id]; ok {
+						visible = append(visible, frozen)
+						addedDrag = true
+						continue
+					}
+					addedDrag = true
+				}
+				visible = append(visible, pictureRow{id, i, row.leaf.Start, row.leaf.End, f, f.bounds, e.ReadOnly})
+			}
+			if draggingID != "" && !addedDrag {
+				if frozen, ok := lastRows[draggingID]; ok {
+					visible = append(visible, frozen)
+				} else if idx, ok := e.rowIDs[draggingID]; ok {
+					row := e.indexedRow(idx)
+					if f := row.picture; f != nil && !f.resource.Loading && !f.resource.Deferred {
+						visible = append(visible, pictureRow{draggingID, idx, row.leaf.Start, row.leaf.End, f, f.bounds, e.ReadOnly})
+					}
+				}
+			}
+			clear(lastRows)
+			for _, pr := range visible {
+				lastRows[pr.id] = pr
 			}
 			return visible
 		})
@@ -1199,6 +1305,11 @@ func (e *Editor) imageControls(options *Options) {
 		r := f.bounds
 		picture := ui.Box().Key(key).Style(style.Position(style.Absolute), style.Left(r.X), style.Top(r.Y), style.Cursor(style.CursorPointer)).Style(style.Width(r.W), style.Height(r.H)).
 			Focusable().Role(ui.RoleButton).Label(i18n.T("查看图片：") + f.name).Tooltip(row.leaf.Block.Text())
+		ui.OnCleanup(func() {
+			if (e.imgDrag.holding || e.imgDrag.active) && e.imgDrag.id == id {
+				e.cancelImageDrag()
+			}
+		})
 		pictureHover := hoverSignal(picture)
 		ui.Effect(func() {
 			if pictureHover.Get() {
@@ -1209,13 +1320,17 @@ func (e *Editor) imageControls(options *Options) {
 			}
 		})
 		picture.OnClick(func() {
+			if e.imgDrag.wasActive {
+				e.imgDrag.wasActive = false
+				return
+			}
 			e.FocusBlock(id)
 			if e.imageCaptionID != "" {
 				e.imageCaptionID, e.ready = "", false
 			}
 		})
 
-		open := func() { e.openImageLightbox(f.name, f.resource, picture.Bounds(), src, o); e.invalidate() }
+		open := func() { e.openImageLightbox(id, f.name, f.resource, picture.Bounds(), src, o); e.invalidate() }
 		picture.OnShortcut(0, ui.KeyEnter, open).OnShortcut(0, ui.KeySpace, open)
 		handleCanvasInput := canvasinput.Handler(func(ev canvasinput.Event) bool {
 			if ev.Kind == canvasinput.PointerDown && ev.Button == 0 && ev.Clicks == 2 {
@@ -1230,6 +1345,12 @@ func (e *Editor) imageControls(options *Options) {
 				return false
 			}
 			switch ev.Key {
+			case ui.KeyEscape:
+				if e.imgDrag.holding || e.imgDrag.active {
+					e.cancelImageDrag()
+					return true
+				}
+				return false
 			case ui.KeyBackspace, ui.KeyDelete:
 				if e.ReadOnly {
 					e.refused = true
@@ -1250,7 +1371,64 @@ func (e *Editor) imageControls(options *Options) {
 		handleCanvasInput.Keys(picture)
 		handleCanvasInput.Gestures(picture)
 		handleCanvasInput.PointerEvents(picture)
+		picture.OnPointer(func(ev ui.PointerEvent) {
+			if e.ReadOnly {
+				return
+			}
+			sb := e.surfaceBounds(surface)
+			pt := ui.Point{X: ev.Window.X - sb.X, Y: ev.Window.Y - sb.Y}
+			switch ev.Kind {
+			case ui.PointerPress:
+				if ev.Button != 0 || ev.Clicks >= 2 {
+					return
+				}
+				e.imgDrag.wasActive = false
+				curRow, curFig := row, f
+				if idx, ok := e.rowIDs[id]; ok {
+					curRow = *e.indexedRow(idx)
+					if curRow.picture != nil {
+						curFig = curRow.picture
+					}
+				}
+				barBox, _, _, _, compact := e.imageVScrollFor(curRow)
+				if compact && pt.X >= barBox.X && pt.X <= barBox.X+barBox.W && pt.Y >= barBox.Y && pt.Y <= barBox.Y+barBox.H {
+					return
+				}
+				e.startImageDrag(id, curRow.leaf.Owner, curFig, pt)
+			case ui.PointerMove:
+				if !e.imgDrag.holding || e.imgDrag.id != id {
+					return
+				}
+				changed := e.moveImageDrag(pt)
+				if changed {
+					e.invalidate()
+				} else if e.imgDrag.active {
+					surface.Repaint()
+				}
+			case ui.PointerRelease:
+				if !e.imgDrag.holding || e.imgDrag.id != id {
+					return
+				}
+				e.moveImageDrag(pt)
+				if e.commitImageDrag() {
+					e.sync()
+				}
+				e.invalidate()
+			case ui.PointerCancel:
+				if e.imgDrag.holding && e.imgDrag.id == id {
+					e.cancelImageDrag()
+				}
+			}
+		})
 		picture.Style(style.Focused(style.BorderWidth(2), style.BorderColor(style.Palette.Accent), style.Radius(8)))
+		ui.Effect(func() {
+			e.mount.revision.Get()
+			if e.isImageDragged(id) {
+				picture.Style(style.Focused(style.BorderWidth(0)))
+			} else {
+				picture.Style(style.Focused(style.BorderWidth(2), style.BorderColor(style.Palette.Accent), style.Radius(8)))
+			}
+		})
 		glassContextMenu(picture, c.Theme(), e.page, func(m *PopupMenu) {
 			blk := row.leaf.Block
 			isRemote := !f.resource.Local && isRemoteHTTPImageURL(src)
@@ -1268,40 +1446,118 @@ func (e *Editor) imageControls(options *Options) {
 				})
 			}
 			if !e.ReadOnly {
-				GlassSubmenuItem(m, iconAlignCenter, i18n.T("大小与对齐"), func(sub *PopupMenu) {
-					GlassChoiceItem(sub, i18n.T("左对齐"), blk.Align == "left").OnClick(func() {
-						e.SetBlockAlign(id, "left")
-					})
-					GlassChoiceItem(sub, i18n.T("居中"), blk.Align == "" || blk.Align == "center").OnClick(func() {
-						e.SetBlockAlign(id, "")
-					})
-					GlassChoiceItem(sub, i18n.T("右对齐"), blk.Align == "right").OnClick(func() {
-						e.SetBlockAlign(id, "right")
-					})
-					sub.Separator()
-					colW := max(float32(120), row.rect.W/e.zoomFactor())
-					widthChoices := []struct {
-						label string
-						width float32
-					}{
-						{"25%", float32(math.Round(float64(colW * 0.25)))},
-						{"50%", float32(math.Round(float64(colW * 0.50)))},
-						{"75%", float32(math.Round(float64(colW * 0.75)))},
-						{i18n.T("适应栏宽"), float32(math.Round(float64(colW)))},
-						{i18n.T("原始尺寸"), 0},
-					}
-					for _, wc := range widthChoices {
-						checked := false
-						if wc.width == 0 {
-							checked = blk.ImageWidth == 0 && blk.ImageHeight == 0
-						} else if blk.ImageWidth > 0 && math.Abs(float64(blk.ImageWidth-wc.width)) <= 2 {
-							checked = true
-						}
-						GlassChoiceItem(sub, wc.label, checked).OnClick(func() {
-							e.SetImageWidth(id, wc.width)
+				if f.inImageRow && isPictureBlock(blk) {
+					rowBlock := e.blockByID(f.rowID)
+					hasCustomWidths := rowBlock != nil && len(rowBlock.Widths) > 0
+					GlassSubmenuItem(m, iconColumns, i18n.T("排列方式"), func(sub *PopupMenu) {
+						GlassMenuItem(sub, iconArrowLeft, i18n.T("向左移动")).Disabled(f.colIndex <= 0).OnClick(func() {
+							e.seedImageMotion(nil)
+							if e.Engine.MoveColumnInRow(f.rowID, f.colIndex, f.colIndex-1) {
+								e.ready = false
+								e.sync()
+							}
 						})
+						GlassMenuItem(sub, iconArrowRight, i18n.T("向右移动")).Disabled(f.colIndex >= f.colCount-1).OnClick(func() {
+							e.seedImageMotion(nil)
+							if e.Engine.MoveColumnInRow(f.rowID, f.colIndex, f.colIndex+1) {
+								e.ready = false
+								e.sync()
+							}
+						})
+						GlassMenuItem(sub, iconFit, i18n.T("等高对齐")).Disabled(!hasCustomWidths).OnClick(func() {
+							e.seedImageMotion(nil)
+							e.Engine.SetWidths(f.rowID, nil)
+							e.ready = false
+							e.sync()
+						})
+						sub.Separator()
+						GlassMenuItem(sub, iconSplit, i18n.T("拆分为独立行")).OnClick(func() {
+							e.seedImageMotion(nil)
+							if e.Engine.ExtractFromColumns(id, -1) {
+								e.ready = false
+								e.sync()
+							}
+						})
+						GlassMenuItem(sub, iconSplit, i18n.T("拆分全部图片")).OnClick(func() {
+							e.seedImageMotion(nil)
+							if e.Engine.SplitColumns(f.rowID) {
+								e.ready = false
+								e.sync()
+							}
+						})
+					})
+				} else {
+					GlassSubmenuItem(m, iconAlignCenter, i18n.T("大小与对齐"), func(sub *PopupMenu) {
+						GlassChoiceItem(sub, i18n.T("左对齐"), blk.Align == "left").OnClick(func() {
+							e.seedImageMotion(nil)
+							e.SetBlockAlign(id, "left")
+						})
+						GlassChoiceItem(sub, i18n.T("居中"), blk.Align == "" || blk.Align == "center").OnClick(func() {
+							e.seedImageMotion(nil)
+							e.SetBlockAlign(id, "")
+						})
+						GlassChoiceItem(sub, i18n.T("右对齐"), blk.Align == "right").OnClick(func() {
+							e.seedImageMotion(nil)
+							e.SetBlockAlign(id, "right")
+						})
+						sub.Separator()
+						colW := max(float32(120), row.rect.W/e.zoomFactor())
+						widthChoices := []struct {
+							label string
+							width float32
+						}{
+							{"25%", float32(math.Round(float64(colW * 0.25)))},
+							{"50%", float32(math.Round(float64(colW * 0.50)))},
+							{"75%", float32(math.Round(float64(colW * 0.75)))},
+							{i18n.T("适应栏宽"), float32(math.Round(float64(colW)))},
+							{i18n.T("原始尺寸"), 0},
+						}
+						for _, wc := range widthChoices {
+							checked := false
+							if wc.width == 0 {
+								checked = blk.ImageWidth == 0 && blk.ImageHeight == 0
+							} else if blk.ImageWidth > 0 && math.Abs(float64(blk.ImageWidth-wc.width)) <= 2 {
+								checked = true
+							}
+							GlassChoiceItem(sub, wc.label, checked).OnClick(func() {
+								e.seedImageMotion(nil)
+								e.SetImageWidth(id, wc.width)
+							})
+						}
+					})
+					if isPictureBlock(blk) {
+						topIdx := -1
+						for i, b := range e.Doc.Blocks {
+							if b.ID == id {
+								topIdx = i
+								break
+							}
+						}
+						canPair := func(adj *document.Block) bool {
+							return isPictureBlock(adj) || (isImageRow(adj) && len(adj.Children) < document.MaxColumns)
+						}
+						if topIdx > 0 && canPair(e.Doc.Blocks[topIdx-1]) {
+							prevID := e.Doc.Blocks[topIdx-1].ID
+							GlassMenuItem(m, iconColumns, i18n.T("与上一张并排")).OnClick(func() {
+								e.seedImageMotion(nil)
+								if e.Engine.PlaceSideBySide(id, prevID, true) {
+									e.ready = false
+									e.sync()
+								}
+							})
+						}
+						if topIdx >= 0 && topIdx+1 < len(e.Doc.Blocks) && canPair(e.Doc.Blocks[topIdx+1]) {
+							nextID := e.Doc.Blocks[topIdx+1].ID
+							GlassMenuItem(m, iconColumns, i18n.T("与下一张并排")).OnClick(func() {
+								e.seedImageMotion(nil)
+								if e.Engine.PlaceSideBySide(id, nextID, false) {
+									e.ready = false
+									e.sync()
+								}
+							})
+						}
 					}
-				})
+				}
 			}
 
 			// 2. Copy & export.
@@ -1446,10 +1702,62 @@ func (e *Editor) imageControls(options *Options) {
 				}
 			}
 		})
+		if !e.ReadOnly && !f.inImageRow && isPictureBlock(row.leaf.Block) && r.W >= 180 && r.H >= 72 {
+			t := c.Theme()
+			pill := ui.Row().Key(key+":align-pill").
+				Style(style.Position(style.Absolute), style.Left(r.X+8), style.Top(r.Y+8), style.Height(28), style.Padding(2), style.Gap(2), style.Align(style.Center),
+					style.Radius(14), style.Background(e.page.Popover), style.BorderWidth(1), style.BorderColor(e.page.TableLine))
+			pillHover := hoverSignal(pill)
+			pill.Hidden(func() bool {
+				e.mount.revision.Get()
+				if e.imgDrag.active {
+					return true
+				}
+				return !pictureHover.Get() && !pillHover.Get() && !picture.Focused() && !e.hovered(r, 0) && !pill.FocusWithin()
+			})
+			curAlign := row.leaf.Block.Align
+			pill.Children(func() {
+				for _, opt := range []struct {
+					key, val, tip string
+					icon          *ui.SVG
+				}{
+					{"left", "left", i18n.T("左对齐"), iconAlignLeft},
+					{"center", "", i18n.T("居中"), iconAlignCenter},
+					{"right", "right", i18n.T("右对齐"), iconAlignRight},
+				} {
+					active := (opt.val == "" && (curAlign == "" || curAlign == "center")) || curAlign == opt.val
+					btn := ui.ButtonBase().Key(key+":align:"+opt.key).
+						Style(style.Width(24), style.Height(22), style.Radius(11), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).
+						Label(opt.tip).Tooltip(opt.tip)
+					if active {
+						btn.Style(style.Background(e.page.Hover))
+					}
+					btn.Style(style.Hover(style.Background(e.page.Hover)))
+					btn.Style(style.FocusVisible(style.BorderWidth(2), style.BorderColor(style.Palette.Accent)))
+					ink := e.page.Caption
+					if active {
+						ink = t.Accent
+					}
+					btn.Children(func() {
+						ui.Icon(opt.icon).Style(style.FontSize(13), style.TextColor(ink))
+					})
+					val := opt.val
+					btn.OnClick(func() {
+						e.seedImageMotion(nil)
+						e.SetBlockAlign(id, val)
+						e.invalidate()
+					})
+				}
+			})
+		}
 		if r.W >= 100 && r.H >= 56 {
 			button := e.imageButton(key+":"+"zoom", i18n.T("放大查看"), ui.Rect{X: r.X + r.W - 82, Y: r.Y + 8, W: 74, H: 28})
 			buttonHover := hoverSignal(button)
 			button.Style(style.Background(e.page.Popover)).Hidden(func() bool {
+				e.mount.revision.Get()
+				if e.imgDrag.active {
+					return true
+				}
 				return !pictureHover.Get() && !buttonHover.Get() && !picture.Focused() && !e.hovered(r, 0) && !button.FocusWithin()
 			})
 			button.OnClick(func() {
@@ -1464,7 +1772,10 @@ func (e *Editor) imageControls(options *Options) {
 			tw, _ := textlayout.ShapeText(toggleLabel, style.Of(style.Font("system-ui"), style.FontSize(13)), 0).Size()
 			bw := min(r.W-16, max(float32(96), tw+28))
 			btn := e.imageButton(key+":"+"expand", toggleLabel, ui.Rect{X: r.X + (r.W-bw)/2, Y: r.Y + r.H - 36, W: bw, H: 28})
-			btn.Style(style.Background(e.page.Popover.Alpha(0.92)))
+			btn.Style(style.Background(e.page.Popover.Alpha(0.92))).Hidden(func() bool {
+				e.mount.revision.Get()
+				return e.imgDrag.active
+			})
 			btn.OnClick(func() {
 				e.ToggleImageExpand(id)
 			})
@@ -1540,7 +1851,19 @@ func (e *Editor) imagePreview() {
 		panel.Style(style.Width(w), style.Height(h)).Style(style.Padding(12)).Style(style.Gap(10)).Style(style.Radius(12)).Style(style.Background(style.Palette.Background)).Label(i18n.T("图片预览")).
 			Style(style.Of(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 165 * time.Millisecond, Ease: ui.EaseOut}, Position: true, Size: true, Colors: true, Shadow: true, Opacity: true, Pose: true}), style.Enter(style.Opacity(0), style.Scale(0.97))))
 		ui.Row().Style(style.Height(32), style.Gap(8), style.Align(style.Center)).Children(func() {
-			ui.Text(v.name).Style(style.Grow(1), style.MinWidth(0), style.MaxLines(1), style.FontSize(14), style.FontWeight(600))
+			ui.Text(func() string { updates.Get(); return v.name }).Style(style.Grow(1), style.MinWidth(0), style.MaxLines(1), style.FontSize(14), style.FontWeight(600))
+			if len(v.gallery) > 1 {
+				ui.Button("‹").Label(i18n.T("上一张")).Tooltip(i18n.T("上一张") + " (←)").OnClick(func() {
+					e.switchLightboxImage(-1, updates)
+				})
+				ui.Text(func() string {
+					updates.Get()
+					return fmt.Sprintf("%d / %d", v.galleryIndex+1, len(v.gallery))
+				}).Style(style.FontSize(12))
+				ui.Button("›").Label(i18n.T("下一张")).Tooltip(i18n.T("下一张") + " (→)").OnClick(func() {
+					e.switchLightboxImage(1, updates)
+				})
+			}
 			ui.Button(func() string {
 				updates.Get()
 				if v.actual {
@@ -1573,7 +1896,41 @@ func (e *Editor) imagePreview() {
 
 }
 
-func (e *Editor) openImageLightbox(name string, res ImageResource, origin ui.Rect, src string, o Options) {
+func (e *Editor) switchLightboxImage(delta int, updates *ui.Signal[uint64]) {
+	v := &e.imageViewer
+	if len(v.gallery) <= 1 {
+		return
+	}
+	next := (v.galleryIndex + delta + len(v.gallery)) % len(v.gallery)
+	item := v.gallery[next]
+	bmp := item.res.Bitmap
+	if v.lightboxOpts.LoadRawImage != nil && item.res.Local && bmp != nil && len(item.res.Frames) == 0 {
+		bw, bh := bmp.Size()
+		if (item.res.Width > bw || item.res.Height > bh) && item.res.Width > 0 && item.res.Height > 0 {
+			if raw := v.lightboxOpts.LoadRawImage(item.src); raw != nil {
+				bmp = ui.NewBitmap(raw)
+			}
+		}
+	}
+	v.galleryIndex = next
+	v.name = item.name
+	v.bitmap = bmp
+	v.bitmapDark = item.res.BitmapDark
+	v.frames = item.res.Frames
+	v.delays = item.res.Delays
+	v.loopCount = item.res.LoopCount
+	v.width = item.res.Width
+	v.height = item.res.Height
+	v.svg = item.res.SVGFor(false)
+	v.svgDark = item.res.SVGFor(true)
+	v.zoom, v.actual, v.pan = 0, false, ui.Point{}
+	v.shownScale, v.shownPan, v.origin = 0, ui.Point{}, ui.Rect{}
+	if updates != nil {
+		updates.Set(updates.Peek() + 1)
+	}
+}
+
+func (e *Editor) openImageLightbox(blockID, name string, res ImageResource, origin ui.Rect, src string, o Options) {
 	c := ui.Current()
 	bmp := res.Bitmap
 	if o.LoadRawImage != nil && res.Local && bmp != nil && len(res.Frames) == 0 {
@@ -1584,20 +1941,49 @@ func (e *Editor) openImageLightbox(name string, res ImageResource, origin ui.Rec
 			}
 		}
 	}
+	var gallery []galleryImageItem
+	galleryIdx := 0
+	matched := false
+	for i := range e.rows {
+		r := e.indexedRow(i)
+		if r.picture != nil && r.leaf.Block != nil && r.picture.resource.HasVisual() && isPictureBlock(r.leaf.Block) {
+			if blockID != "" && r.leaf.Block.ID == blockID {
+				galleryIdx = len(gallery)
+				matched = true
+			}
+			gallery = append(gallery, galleryImageItem{
+				id:   r.leaf.Block.ID,
+				name: r.picture.name,
+				src:  r.leaf.Block.URL,
+				res:  r.picture.resource,
+			})
+		}
+	}
+	if !matched {
+		for i, item := range gallery {
+			if item.src == src && item.name == name {
+				galleryIdx = i
+				break
+			}
+		}
+	}
 	e.imageViewer = imageViewer{
-		open:       true,
-		name:       name,
-		bitmap:     bmp,
-		bitmapDark: res.BitmapDark,
-		frames:     res.Frames,
-		delays:     res.Delays,
-		loopCount:  res.LoopCount,
-		width:      res.Width,
-		height:     res.Height,
-		svg:        res.SVGFor(false),
-		svgDark:    res.SVGFor(true),
-		origin:     origin,
-		openedAt:   c.Now(),
+		open:         true,
+		name:         name,
+		bitmap:       bmp,
+		bitmapDark:   res.BitmapDark,
+		frames:       res.Frames,
+		delays:       res.Delays,
+		loopCount:    res.LoopCount,
+		width:        res.Width,
+		height:       res.Height,
+		svg:          res.SVGFor(false),
+		svgDark:      res.SVGFor(true),
+		origin:       origin,
+		openedAt:     c.Now(),
+		gallery:      gallery,
+		galleryIndex: galleryIdx,
+		lightboxOpts: o,
 	}
 }
 

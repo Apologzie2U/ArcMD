@@ -61,6 +61,17 @@ func (e *Engine) removeLeaf(leaf Leaf, backward bool) {
 		e.removeTop(i, backward)
 		return
 	}
+	if cols, _, colIdx, _ := e.findBlockInColumns(leaf.Block.ID); cols != nil && IsImageRow(cols) {
+		if _, unwrappedAt, _, ok := e.detachBlockForMove(leaf.Block.ID); ok {
+			if unwrappedAt >= 0 {
+				e.FocusBlock(e.Doc.Blocks[unwrappedAt].ID)
+				return
+			}
+			nextCol := min(colIdx, len(cols.Children)-1)
+			e.FocusBlock(cols.Children[nextCol].Children[0].ID)
+			return
+		}
+	}
 	parent, index := e.find(leaf.Block.ID)
 	if parent == nil {
 		return

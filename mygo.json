@@ -55,7 +55,11 @@
     }
   ],
   "macos": {
-    "icon": "resources/icon.icns"
+    "icon": "resources/icon.icns",
+    "signingIdentity": "Developer ID Application: Shanghai Lianjue Ludong Technology Co., Ltd. (SG699GQAR9)",
+    "notarize": {
+      "keychainProfile": "arcmd-notary"
+    }
   },
   "linux": {
     "webview": false,

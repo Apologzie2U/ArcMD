@@ -72,7 +72,6 @@ func (p *phoneUI) recentView() {
 		ui.Shortcut(0, ui.KeyRight, func() { move(1) })
 		strip := ui.ScrollView().Key("phone-recents").TrackScroll(track).ScrollSnap(s.SnapMandatory).
 			Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Padding(0, margin), s.Gap(gap))
-		p.enter(strip)
 		strip.Children(func() {
 			for i, at := range docs {
 				amount := func() float32 { return min(1, abs32(track.X()/(width+gap)-float32(i))) }

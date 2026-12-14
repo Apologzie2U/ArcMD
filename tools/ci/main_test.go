@@ -168,3 +168,87 @@ func TestUpdateFiles(t *testing.T) {
 		}
 	}
 }
+
+func TestAndroidCollect(t *testing.T) {
+	root := t.TempDir()
+	c := config{Name: "ArcMD", Slug: "arcmd", Version: "0.8.4"}
+	write(t, root, "dist/android/arcmd-0.8.4.apk", "apk")
+	write(t, root, "dist/android/arcmd-0.8.4.aab", "aab")
+	names, err := collect(root, c, "android/arm64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"arcmd-0.8.4-android-arm64.apk"}
+	if !slices.Equal(names, want) {
+		t.Fatalf("names %v, want %v", names, want)
+	}
+	if _, err := os.Stat(filepath.Join(root, "dist/release/arcmd-0.8.4-android-arm64.apk")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "dist/release/arcmd-0.8.4.aab")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected aab in release: %v", err)
+	}
+	verifyChecksums(t, root, "android-arm64", names)
+}
+
+func TestAndroidMissingOrEmptyAPK(t *testing.T) {
+	c := config{Name: "ArcMD", Slug: "arcmd", Version: "0.8.4"}
+	t.Run("missing", func(t *testing.T) {
+		root := t.TempDir()
+		if _, err := collect(root, c, "android/arm64"); err == nil {
+			t.Fatal("missing APK accepted")
+		}
+		entries, err := os.ReadDir(filepath.Join(root, "dist/release"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(entries) != 0 {
+			t.Fatal("partial release created")
+		}
+	})
+	t.Run("empty", func(t *testing.T) {
+		root := t.TempDir()
+		write(t, root, "dist/android/arcmd-0.8.4.apk", "")
+		if _, err := collect(root, c, "android/arm64"); err == nil {
+			t.Fatal("empty APK accepted")
+		}
+		entries, err := os.ReadDir(filepath.Join(root, "dist/release"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(entries) != 0 {
+			t.Fatal("partial release created")
+		}
+	})
+}
+
+func TestMygoBuildArgs(t *testing.T) {
+	tests := []struct {
+		name  string
+		extra []string
+		want  []string
+	}{
+		{
+			name: "no extra args",
+			want: []string{"run", mygo + "/cmd/mygo@v1.0.0", "build", "-platform", "darwin/arm64", "-o", "dist"},
+		},
+		{
+			name:  "direct flags",
+			extra: []string{"-sign", "-", "-skip-notarize"},
+			want:  []string{"run", mygo + "/cmd/mygo@v1.0.0", "build", "-platform", "darwin/arm64", "-o", "dist", "-sign", "-", "-skip-notarize"},
+		},
+		{
+			name:  "double dash stripped",
+			extra: []string{"--", "-sign", "-", "-skip-notarize"},
+			want:  []string{"run", mygo + "/cmd/mygo@v1.0.0", "build", "-platform", "darwin/arm64", "-o", "dist", "-sign", "-", "-skip-notarize"},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := mygoBuildArgs("v1.0.0", "darwin/arm64", tc.extra)
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("mygoBuildArgs() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
