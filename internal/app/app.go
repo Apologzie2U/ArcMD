@@ -35,6 +35,7 @@ import (
 	"github.com/Ciao1019/ArcMD/internal/prefs"
 	"github.com/Ciao1019/ArcMD/internal/search"
 	"github.com/Ciao1019/ArcMD/internal/space"
+	"github.com/Ciao1019/ArcMD/internal/telemetry"
 	"github.com/Ciao1019/ArcMD/internal/templates"
 	"github.com/Ciao1019/ArcMD/internal/trashbin"
 	"github.com/Ciao1019/ArcMD/internal/uistate"
@@ -431,6 +432,7 @@ type App struct {
 	readingPos         map[place]readingPosition
 	readingPosDirty    bool
 	pet                beaverPet
+	telemetry          telemetryState
 }
 
 // trashItem moves the file or folder at p to the system's trash.
@@ -469,6 +471,8 @@ func New(cfg Config) (*App, error) {
 		a.systemLanguage = i18n.Pick(a.systemLanguages)
 	}
 	a.applyLanguage()
+	_, spacesStatErr := os.Stat(filepath.Join(cfg.ConfigDir, "spaces.json"))
+	hadSpacesFile := spacesStatErr == nil
 	st, err := a.store.Load()
 	if err != nil {
 		return nil, err
@@ -501,6 +505,7 @@ func New(cfg Config) (*App, error) {
 	a.initPlugins()
 	a.reloadPlugins()
 	a.syncTree()
+	a.initTelemetry(hadSpacesFile)
 	a.loadReadingPositions()
 	skipRestore := false
 	if guard := a.startupGuardPath(); guard != "" {
@@ -616,6 +621,7 @@ func (a *App) Run() error {
 	}
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
 		a.quitting = true
+		a.saveTelemetryOnQuit()
 	})
 	mygo.App.OnQuitCanceled(func() {
 		a.quitting = false
@@ -709,6 +715,7 @@ func (a *App) Run() error {
 		}))
 		a.watchFiles = a.watchFolder
 		a.updates.svc, a.updates.async = mygoUpdates{}, true
+		a.telemetry.async = true
 		a.win = newAppWindow(mygo.WindowOptions{
 			Title:                "ArcMD",
 			Width:                1240,
@@ -1278,6 +1285,7 @@ func (a *App) open(rel string) { a.openIn(a.state.ActiveSpace(), rel) }
 // space, as Arc opens a favorite in any space.
 func (a *App) openFavorite(f space.Favorite) {
 	if sp := a.state.Get(f.Space); sp != nil && a.canEnter(sp.Root) {
+		a.telemetryInc(telemetry.FeatWorkspaceFavoriteOpen)
 		a.clearPicks("")
 		a.openIn(sp, f.Path)
 	}
@@ -1442,6 +1450,9 @@ func (a *App) showIn(sp *space.Space, rel string, shown ...func(*document)) bool
 		a.restoreReadingPosition(a.doc)
 	}
 	a.closeWhatsNew()
+	if !restoring {
+		a.telemetryRecordDocOpen(a.doc)
+	}
 	if a.doc.isDatabase() {
 		if (prev == nil || prev.space != sp || prev.rel != rel) && !sp.IsExternal() {
 			sp.SetExpanded(rel, true)
@@ -1637,6 +1648,9 @@ func (a *App) toggleSource() {
 		return
 	}
 	a.doc.toggleMode()
+	if a.doc.source {
+		a.telemetryInc(telemetry.FeatSourceMode)
+	}
 	a.modelChanged()
 }
 
@@ -1686,6 +1700,7 @@ func (a *App) newDocAt(dir string, index int) {
 		a.notify("新建文档失败。%v", err)
 		return
 	}
+	a.telemetryInc(telemetry.FeatMarkdownCreate)
 	if dir != "" {
 		sp.SetExpanded(dir, true)
 	}

@@ -17,6 +17,7 @@ import (
 	"github.com/Ciao1019/ArcMD/internal/i18n"
 	"github.com/Ciao1019/ArcMD/internal/pdf"
 	"github.com/Ciao1019/ArcMD/internal/pdfdoc"
+	"github.com/Ciao1019/ArcMD/internal/telemetry"
 	"github.com/Ciao1019/ArcMD/internal/vault"
 	"github.com/Ciao1019/ArcMD/internal/whiteboard"
 	"github.com/egoist/mygo"
@@ -44,6 +45,9 @@ func (a *App) startPDF(printing bool) {
 	d := a.doc
 	if d == nil || d.loadErr != nil || d.isPDF() || d.isBook() || d.isMDZ() || d.isDatabase() || a.pdfExport != nil {
 		return
+	}
+	if !printing {
+		a.telemetryInc(telemetry.FeatExportPDF)
 	}
 	if d.isWhiteboard() {
 		a.exportWhiteboardPDF(d, printing)

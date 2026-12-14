@@ -9,6 +9,7 @@ import (
 
 	"github.com/Ciao1019/ArcMD/internal/i18n"
 	"github.com/Ciao1019/ArcMD/internal/space"
+	"github.com/Ciao1019/ArcMD/internal/telemetry"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -154,6 +155,7 @@ func (a *App) endTour() {
 		t.themeHeld = false
 	}
 	a.tourSeen()
+	a.onTourFinishedTelemetry()
 }
 
 // tourSeen remembers that the tour was shown, which keeps it from
@@ -538,6 +540,47 @@ func (a *App) tourCard(step tourStep, tl tourLook, th *ui.Theme) {
 						ui.Text(k).Style(style.FontSize(11.5), style.TextColor(th.Text.Alpha(0.72)), style.NoWrap(true))
 					})
 				}
+			})
+		}
+		if (step.id == "welcome" || step.id == "done") && a.telemetry.rec != nil && !a.telemetry.rec.FirstLaunchSent() && !telemetry.EnvDisabled() {
+			on := a.telemetryEnabled()
+			row := ui.Row().Key("tour-telemetry-toggle").Style(
+				style.Padding(8, 10, 8, 10),
+				style.Radius(10),
+				style.Gap(8),
+				style.Align(style.Center),
+				style.Background(th.Surface.Alpha(0.75)),
+				style.BorderWidth(1),
+				style.BorderColor(th.Border.Alpha(0.7)),
+				style.Cursor(style.CursorPointer),
+			).Focusable().Role(ui.RoleCheckBox).Label(i18n.T("发送匿名使用统计"))
+			row.OnClick(func() {
+				a.setTelemetryEnabled(!a.telemetryEnabled())
+			})
+			row.Children(func() {
+				boxBg := style.Transparent
+				boxBorder := th.Text.Alpha(0.32)
+				if on {
+					boxBg = th.Accent
+					boxBorder = th.Accent
+				}
+				ui.Box().Style(
+					style.Width(16),
+					style.Height(16),
+					style.Radius(4.5),
+					style.Background(boxBg),
+					style.BorderWidth(1.5),
+					style.BorderColor(boxBorder),
+					style.Align(style.Center),
+					style.Justify(style.Center),
+					style.NoShrink(true),
+				).Children(func() {
+					if on {
+						ui.Icon(iconCheck).Style(style.FontSize(10.5), style.TextColor(th.AccentText))
+					}
+				})
+				ui.Text(i18n.T("发送匿名使用统计以帮助改进 ArcMD（不含文档内容与个人信息，随时可在设置关闭）")).
+					Style(style.FontSize(11.5), style.LineHeight(1.45), style.TextColor(th.TextMuted), style.Grow(1), style.MinWidth(0))
 			})
 		}
 	})

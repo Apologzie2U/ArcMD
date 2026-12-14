@@ -782,6 +782,7 @@ func (a *App) settingsGeneral(pal settingsLook) {
 
 	a.settingsWindow(pal)
 	a.settingsUpdates(pal)
+	a.settingsTelemetry(pal)
 }
 
 func (a *App) settingsWindow(pal settingsLook) {

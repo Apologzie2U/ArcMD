@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 
 	"github.com/Ciao1019/ArcMD/internal/agentmcp"
@@ -16,6 +17,7 @@ import (
 	"github.com/Ciao1019/ArcMD/internal/clipper"
 	"github.com/Ciao1019/ArcMD/internal/i18n"
 	"github.com/Ciao1019/ArcMD/internal/prefs"
+	"github.com/Ciao1019/ArcMD/internal/telemetry"
 )
 
 func dispatchCLI(args []string, cfg app.Config, stdin io.Reader, stdout, stderr io.Writer) (int, bool) {
@@ -37,6 +39,7 @@ func dispatchCLI(args []string, cfg app.Config, stdin io.Reader, stdout, stderr 
 		if leadSpace != "" && !hasFlagArg(subArgs, "space") {
 			subArgs = append([]string{"-space", leadSpace}, subArgs...)
 		}
+		recordCLITelemetry(cfg, "cli", telemetry.FeatAIAsk)
 		return ask(subArgs, cfg, stdout, stderr), true
 	case "mcp":
 		return runMCP(cfg, stdin, stdout, stderr), true
@@ -62,8 +65,10 @@ func dispatchCLI(args []string, cfg app.Config, stdin io.Reader, stdout, stderr 
 	case "skill":
 		return runSkill(subArgs, stdout, stderr), true
 	case "space":
+		recordCLITelemetry(cfg, "cli", "")
 		return runSpace(subArgs, cfg, stdout, stderr), true
 	case "spaces":
+		recordCLITelemetry(cfg, "cli", "")
 		if len(subArgs) > 0 && isLegacySpaceSubcommand(subArgs[0]) {
 			return runSpace(subArgs, cfg, stdout, stderr), true
 		}
@@ -72,10 +77,13 @@ func dispatchCLI(args []string, cfg app.Config, stdin io.Reader, stdout, stderr 
 		}
 		return runSpace(subArgs, cfg, stdout, stderr), true
 	case "doc", "docs":
+		recordCLITelemetry(cfg, "cli", "")
 		return runDoc(injectLeadingSpaceAfterSub(subArgs, leadSpace), cfg, stdin, stdout, stderr), true
 	case "board", "whiteboard":
+		recordCLITelemetry(cfg, "cli", "")
 		return runBoard(injectLeadingSpaceAfterSub(subArgs, leadSpace), cfg, stdin, stdout, stderr), true
 	case "db", "database":
+		recordCLITelemetry(cfg, "cli", "")
 		return runDB(injectLeadingSpaceAfterSub(subArgs, leadSpace), cfg, stdin, stdout, stderr), true
 	case "shell", "tui", "repl", "-i", "--interactive":
 		for _, a := range subArgs {
@@ -130,10 +138,23 @@ func injectLeadingSpaceAfterSub(subArgs []string, leadSpace string) []string {
 	return out
 }
 
+func recordCLITelemetry(cfg app.Config, mode, feature string) {
+	if cfg.ConfigDir == "" || telemetry.EnvDisabled() {
+		return
+	}
+	p, err := prefs.Store{Path: filepath.Join(cfg.ConfigDir, "prefs.json")}.Load()
+	if err != nil || p.TelemetryDisabled {
+		return
+	}
+	telemetry.QuickRecordCLI(cfg.ConfigDir, app.Version, i18n.Language(), true, mode, feature)
+}
+
 func runMCP(cfg app.Config, stdin io.Reader, stdout, stderr io.Writer) int {
+	recordCLITelemetry(cfg, "mcp", "")
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	err := agentmcp.Serve(ctx, stdin, stdout, app.Version, func(callCtx context.Context, action string, params json.RawMessage) (any, bool, error) {
+		recordCLITelemetry(cfg, "", telemetry.FeatMCPCall)
 		return app.ExecuteControl(callCtx, cfg, app.ControlRequest{
 			Action: action,
 			Params: params,
