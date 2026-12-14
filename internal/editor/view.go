@@ -3011,22 +3011,24 @@ func (e *Editor) paint(p *ui.Painter, bounds ui.Rect, t *ui.Theme, caret bool) {
 		}
 	}
 	paintDecorationPass(false)
-	if !e.printing && e.page.InlineTexFill.A != 0 {
-		rowSlack := float32(40)
-		if e.motion.moving || plan.active || e.tableDrag.active || e.tableColDrag.active {
-			rowSlack = 200
+	rowSlack := float32(40)
+	if e.motion.moving || plan.active || e.tableDrag.active || e.tableColDrag.active {
+		rowSlack = 200
+	}
+	e.seedOpenRevealOrder(rowSlack)
+	for i := range e.visibleRows(rowSlack) {
+		r := *e.indexedRow(i)
+		if r.rect.Y+r.rect.H < e.Scroll.Y()-rowSlack || r.rect.Y > e.Scroll.Y()+e.viewport+rowSlack {
+			continue
 		}
-		for i := range e.visibleRows(rowSlack) {
-			r := *e.indexedRow(i)
-			if r.layout == nil || r.rect.Y+r.rect.H < e.Scroll.Y()-rowSlack || r.rect.Y > e.Scroll.Y()+e.viewport+rowSlack {
-				continue
-			}
-			if plan.active && e.isDraggedOwner(r.leaf.Owner, plan) {
-				continue
-			}
-			dx, dy := e.visualOffset(r)
-			e.paintInlineTexBackgrounds(p, ui.Rect{X: bounds.X + dx, Y: bounds.Y + dy, W: bounds.W, H: bounds.H}, r)
+		if plan.active && e.isDraggedOwner(r.leaf.Owner, plan) {
+			continue
 		}
+		if e.isTableLiftedRow(r) || !e.rowShowsInlineText(r) {
+			continue
+		}
+		dx, dy := e.visualOffset(r)
+		e.paintRowInlineBackgrounds(p, ui.Rect{X: bounds.X + dx, Y: bounds.Y + dy, W: bounds.W, H: bounds.H}, r)
 	}
 	e.paintBlockSelection(p, bounds, t)
 	if !e.printing {
@@ -3037,12 +3039,7 @@ func (e *Editor) paint(p *ui.Painter, bounds ui.Rect, t *ui.Theme, caret bool) {
 		e.paintMatches(p, bounds)
 		e.paintFlash(p, bounds)
 	}
-	e.openReveal.order = nil
 	selection := e.Selection().Range
-	rowSlack := float32(40)
-	if e.motion.moving || plan.active || e.tableDrag.active || e.tableColDrag.active {
-		rowSlack = 200
-	}
 	paintRowPass := func(draggedOnly bool) {
 		for i := range e.visibleRows(rowSlack) {
 			r := *e.indexedRow(i)
@@ -3068,10 +3065,9 @@ func (e *Editor) paint(p *ui.Painter, bounds ui.Rect, t *ui.Theme, caret bool) {
 			e.paintMarker(p, bounds, r, t)
 			paintRowBody := func(scrollX, scrollY float32) {
 				shiftedBounds := ui.Rect{X: bounds.X + dx - scrollX, Y: bounds.Y + dy - scrollY, W: bounds.W, H: bounds.H}
-				if draggedOnly {
-					e.paintInlineTexBackgrounds(p, shiftedBounds, r)
+				if (draggedOnly || e.isTableLiftedRow(r)) && e.rowShowsInlineText(r) {
+					e.paintRowInlineBackgrounds(p, shiftedBounds, r)
 				}
-				e.paintKeycaps(p, shiftedBounds, r)
 				if r.leaf.Block.Kind == "math" && !r.mathHidden {
 					// The source well is a background, below the selection and TeX.
 					e.paintMath(p, bounds, r, t)
@@ -3087,7 +3083,7 @@ func (e *Editor) paint(p *ui.Painter, bounds ui.Rect, t *ui.Theme, caret bool) {
 						p.Fill(ui.Rect{X: bounds.X + r.rect.X + dx + (r.rect.W-mw)/2 - 3, Y: bounds.Y + r.rect.Y + dy + r.mermaidTop - 2, W: mw + 6, H: mh + 4}, t.Selection, 4)
 					} else if !isWhiteboardBlock(r.leaf.Block) && !r.boardEmbed && !r.pdfEmbed && !r.bookEmbed && !r.dbEmbed && r.noteSection == nil {
 						local := ui.TextInputRange{Start: max(0, selection.Start-r.leaf.Start), End: min(r.leaf.End, selection.End) - r.leaf.Start}
-						for _, rect := range r.layout.SelectionRects(local) {
+						for _, rect := range r.layout.HighlightRects(local) {
 							rect.X += bounds.X + r.x + dx - scrollX - 1.5
 							rect.Y += bounds.Y + r.y + dy - scrollY
 							rect.W += 3
@@ -3117,7 +3113,6 @@ func (e *Editor) paint(p *ui.Painter, bounds ui.Rect, t *ui.Theme, caret bool) {
 				if e.paintDatabaseRow(p, bounds, r, t) {
 					return
 				}
-				e.paintAnnotations(p, shiftedBounds, r, true)
 				e.paintRowComments(p, bounds, r, dx, dy, scrollX, scrollY)
 				textColor := t.Text
 				if r.quoteItem != nil || r.leaf.Block.Kind == "image" && e.imageCaptionID != r.leaf.Block.ID {
@@ -3130,7 +3125,7 @@ func (e *Editor) paint(p *ui.Painter, bounds ui.Rect, t *ui.Theme, caret bool) {
 						textColor = textColor.Alpha(float32(textColor.A) / 255 * op)
 					}
 				}
-				r.layout.TextLayout.Draw(p, bounds.X+r.x+dx-scrollX, bounds.Y+r.y+dy-scrollY, textColor)
+				r.layout.TextLayout.DrawForeground(p, bounds.X+r.x+dx-scrollX, bounds.Y+r.y+dy-scrollY, textColor)
 				e.paintInline(p, bounds, r, t)
 				e.paintAnnotations(p, shiftedBounds, r, false)
 				if !e.printing {
@@ -4188,6 +4183,76 @@ func (e *Editor) BodyWidth() float32 { return e.bodyWidth() }
 // bodyWidth returns the prose column width between the left and right page margins.
 func (e *Editor) bodyWidth() float32 {
 	return max(80, e.width-e.padding-e.rightPadding)
+}
+
+// rowShowsInlineText reports whether row r paints ordinary inline text (and
+// therefore may carry inline backgrounds such as inline code, highlights, tag
+// badges, keycaps, inline TeX fills, or under-text annotations).
+func (e *Editor) rowShowsInlineText(r row) bool {
+	if r.layout == nil || r.leaf.Block == nil {
+		return false
+	}
+	if r.leaf.Block.Kind == "code" || r.leaf.Block.Kind == "math" {
+		return false
+	}
+	if r.picture != nil && !e.captionVisible(r.leaf.Block) {
+		return false
+	}
+	return !r.mathHidden && !r.mermaidHidden && !isWhiteboardBlock(r.leaf.Block) && !r.boardEmbed && !r.pdfEmbed && !r.bookEmbed && !r.dbEmbed && r.noteSection == nil
+}
+
+// isTableLiftedRow reports whether row r belongs to a table row or column
+// currently lifted onto its floating drag card by paintTables.
+func (e *Editor) isTableLiftedRow(r row) bool {
+	if e.printing || r.leaf.Block == nil || r.leaf.Block.Kind != "cell" {
+		return false
+	}
+	ownerID := r.leaf.Owner
+	if !(e.tableDrag.active && e.tableDrag.id == ownerID) && !(e.tableColDrag.active && e.tableColDrag.id == ownerID) {
+		return false
+	}
+	_, rowIdx, colIdx, ok := e.Engine.CellAt(r.leaf.Block.ID)
+	if !ok {
+		return false
+	}
+	return (e.tableDrag.active && e.tableDrag.id == ownerID && e.tableDrag.from == rowIdx) ||
+		(e.tableColDrag.active && e.tableColDrag.id == ownerID && e.tableColDrag.from == colIdx)
+}
+
+// seedOpenRevealOrder numbers visible annotations in page order before the
+// split under/over annotation passes draw them.
+func (e *Editor) seedOpenRevealOrder(rowSlack float32) {
+	e.openReveal.order = nil
+	if e.printing || e.reduceMotion || (!e.openReveal.pending && e.openReveal.at.IsZero()) {
+		return
+	}
+	for i := range e.visibleRows(rowSlack) {
+		r := *e.indexedRow(i)
+		if !e.rowShowsInlineText(r) || r.rect.Y+r.rect.H < e.Scroll.Y()-rowSlack || r.rect.Y > e.Scroll.Y()+e.viewport+rowSlack {
+			continue
+		}
+		for _, run := range annotationRuns(r.leaf.Block.Runs) {
+			if _, ok := lookOf(run.variant); !ok {
+				continue
+			}
+			if e.openReveal.order == nil {
+				e.openReveal.order = map[int]int{}
+			}
+			a := r.leaf.Start + run.start
+			if _, dup := e.openReveal.order[a]; !dup {
+				e.openReveal.order[a] = len(e.openReveal.order)
+			}
+		}
+	}
+}
+
+// paintRowInlineBackgrounds draws all inline fills that belong below
+// block/cell/text selection and find highlights, and below text glyphs.
+func (e *Editor) paintRowInlineBackgrounds(p *ui.Painter, shiftedBounds ui.Rect, r row) {
+	e.paintInlineTexBackgrounds(p, shiftedBounds, r)
+	e.paintKeycaps(p, shiftedBounds, r)
+	r.layout.TextLayout.DrawBackgrounds(p, shiftedBounds.X+r.x, shiftedBounds.Y+r.y)
+	e.paintAnnotations(p, shiftedBounds, r, true)
 }
 
 // paintKeycaps draws 3-layer rounded 3D keycap surfaces behind Style.Kbd stretches.

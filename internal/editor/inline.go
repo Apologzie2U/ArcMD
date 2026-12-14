@@ -751,6 +751,10 @@ func (l *textLayout) SelectionRects(r ui.TextInputRange) []ui.Rect {
 	return l.TextLayout.SelectionRects(ui.TextInputRange{Start: l.visual(r.Start, false), End: l.visual(r.End, true)})
 }
 
+func (l *textLayout) HighlightRects(r ui.TextInputRange) []ui.Rect {
+	return l.TextLayout.HighlightRects(ui.TextInputRange{Start: l.visual(r.Start, false), End: l.visual(r.End, true)})
+}
+
 func (l *textLayout) NextBoundary(at int) int {
 	for _, o := range l.objects {
 		if o.note == "" && !o.script {
