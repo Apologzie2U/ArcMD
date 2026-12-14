@@ -25,7 +25,7 @@ type SkillTarget struct {
 // when running from an ephemeral `go run` build cache, test binary, or macOS
 // AppTranslocation path.
 func ResolveBinaryCommand() string {
-	exe, err := os.Executable()
+	exe, err := fsutil.Executable()
 	if err != nil {
 		return "arcmd"
 	}

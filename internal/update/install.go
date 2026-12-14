@@ -23,6 +23,7 @@ const (
 	DisableReadOnly
 	DisablePackageManager
 	DisableLayoutMismatch
+	DisableAppImage
 )
 
 func (r DisableReason) String() string {
@@ -37,6 +38,8 @@ func (r DisableReason) String() string {
 		return "package-manager"
 	case DisableLayoutMismatch:
 		return "layout-mismatch"
+	case DisableAppImage:
+		return "appimage"
 	default:
 		return "unknown"
 	}
@@ -45,6 +48,8 @@ func (r DisableReason) String() string {
 // WindowMessage returns the message shown in the update window when automatic updates are disabled.
 func (r DisableReason) WindowMessage() string {
 	switch r {
+	case DisableAppImage:
+		return i18n.T("请下载新版 AppImage，退出 ArcMD 后替换原文件，并授予新文件执行权限。")
 	case DisablePackageManager:
 		return i18n.T("此安装由系统包管理器（如 apt/dpkg、pacman）管理，请通过包管理器更新，或从 GitHub 下载新版本。")
 	case DisableLayoutMismatch:
@@ -57,6 +62,8 @@ func (r DisableReason) WindowMessage() string {
 // SettingsSummary returns the summary shown in the general settings section when automatic updates are disabled.
 func (r DisableReason) SettingsSummary() string {
 	switch r {
+	case DisableAppImage:
+		return i18n.T("AppImage 需手动下载并替换文件进行更新。")
 	case DisablePackageManager:
 		return i18n.T("由系统包管理器管理，请通过包管理器或 GitHub Releases 更新。")
 	case DisableLayoutMismatch:

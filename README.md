@@ -25,7 +25,7 @@
 
 <a href="https://github.com/Ciao1019/ArcMD/releases"><img src="docs/images/download-macos-zh-CN.svg" height="56" alt="下载 ArcMD macOS 版：Apple 芯片与 Intel，.dmg"></a>
 <a href="https://github.com/Ciao1019/ArcMD/releases"><img src="docs/images/download-windows-zh-CN.svg" height="56" alt="下载 ArcMD Windows 版：x64 安装程序与 ZIP"></a>
-<a href="https://github.com/Ciao1019/ArcMD/releases"><img src="docs/images/download-linux-zh-CN.svg" height="56" alt="下载 ArcMD Linux 版：x64 与 ARM64，DEB 与 TAR.GZ"></a>
+<a href="https://github.com/Ciao1019/ArcMD/releases"><img src="docs/images/download-linux-zh-CN.svg" height="56" alt="下载 ArcMD Linux 版，支持 x64 和 ARM64 的 AppImage、DEB 和 TAR.GZ"></a>
 
 <sub>当前版本为 0.8.4，按钮会打开发布页；也可以直接<a href="#从源码运行">从源码运行</a>。</sub>
 
@@ -173,8 +173,17 @@ ArcMD 直接以标准 **`.md` Markdown** 作为主格式，编辑时在后台原
 | --- | --- | --- |
 | macOS | Apple Silicon、Intel | `.dmg`（当前为临时 ad-hoc 签名，尚未公证） |
 | Windows | x64 | `.exe` 安装程序、`.zip` 便携包（尚未代码签名） |
-| Linux | x64 | `.deb`、`.tar.gz`、Arch Linux `.pkg.tar.zst` |
-| Linux | ARM64 | `.deb`、`.tar.gz` |
+| Linux | x64 | `.AppImage`、`.deb`、`.tar.gz`、Arch Linux `.pkg.tar.zst` |
+| Linux | ARM64 | `.AppImage`、`.deb`、`.tar.gz` |
+
+**Linux AppImage** 需要系统安装 GTK 4.14 或更高版本。下载与处理器匹配的文件（x64 选 `amd64`，ARM64 选 `arm64`），将它保存为 `ArcMD.AppImage`，在该目录下运行以下命令。
+
+```sh
+chmod +x ArcMD.AppImage
+./ArcMD.AppImage
+```
+
+如果系统不支持 FUSE，可运行 `./ArcMD.AppImage --appimage-extract-and-run`。更新时请退出 ArcMD，用新版替换原文件，再次授予执行权限。
 
 > macOS `.dmg`、Windows `.exe`/`.zip` 与 Linux `.tar.gz` 便携安装支持应用内签名自动更新；Linux `.deb` 与 Arch Linux `.pkg.tar.zst` 由系统包管理器管理，请通过包管理器（如 `dpkg`/`apt`、`pacman`）安装新包升级。
 

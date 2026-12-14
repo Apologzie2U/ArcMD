@@ -257,6 +257,7 @@ func TestUpdateDisabledReasons(t *testing.T) {
 	}{
 		{"package-manager", update.DisablePackageManager},
 		{"layout-mismatch", update.DisableLayoutMismatch},
+		{"appimage", update.DisableAppImage},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -562,7 +563,7 @@ func TestArrowCutsOutOfHeart(t *testing.T) {
 
 func TestSnapshotUpdates(t *testing.T) {
 	dir := snapshotDir(t, "set ARCMD_SNAPSHOT to render the update banners")
-	for _, name := range []string{"ready", "available", "updated", "community", "sponsor", "sponsor@narrow", "whats-new", "whats-new@narrow", "toast", "window-found", "window-ready", "window-disabled-pkg", "ready@dark", "updated@dark", "community@dark", "sponsor@dark", "whats-new@dark", "settings"} {
+	for _, name := range []string{"ready", "available", "updated", "community", "sponsor", "sponsor@narrow", "whats-new", "whats-new@narrow", "toast", "window-found", "window-ready", "window-disabled-pkg", "window-appimage", "ready@dark", "updated@dark", "community@dark", "sponsor@dark", "whats-new@dark", "settings"} {
 		t.Run(name, func(t *testing.T) {
 			a, tt := newTestApp(t)
 			withUpdates(a, &fakeUpdates{})
@@ -600,6 +601,9 @@ func TestSnapshotUpdates(t *testing.T) {
 				a.updates.release, a.updates.ready, a.updates.window, a.updates.phase = rel, "0.2.0", true, phaseReady
 			case "window-disabled-pkg":
 				withUpdates(a, &fakeUpdates{reason: update.DisablePackageManager})
+				a.checkForUpdates()
+			case "window-appimage":
+				withUpdates(a, &fakeUpdates{reason: update.DisableAppImage})
 				a.checkForUpdates()
 			case "settings":
 				a.openSettings(tabGeneral)

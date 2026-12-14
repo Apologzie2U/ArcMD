@@ -345,8 +345,18 @@ func TestRepositoryReadmeImportsWithoutRawHTMLBadges(t *testing.T) {
 		last := edited.Blocks[len(edited.Blocks)-1]
 		last.Runs = append(last.Runs, document.Run{Text: " X"})
 		partial := ExportMarkdown(edited)
-		if name == "README.md" && !strings.Contains(partial, "| Linux | ARM64 | `.deb`、`.tar.gz` |") {
-			t.Fatalf("%s partial edit truncated trailing pipe on unchanged table row", name)
+		var linuxRow string
+		for line := range strings.Lines(src) {
+			if strings.HasPrefix(line, "| Linux | ARM64 |") {
+				linuxRow = line
+				break
+			}
+		}
+		if !strings.HasSuffix(strings.TrimRight(linuxRow, "\r\n"), "|") {
+			t.Fatalf("%s expected a Linux ARM64 row with a trailing pipe", name)
+		}
+		if !strings.Contains(partial, "\n"+linuxRow) {
+			t.Fatalf("%s partial edit changed the Linux ARM64 row %q", name, linuxRow)
 		}
 		// Appending a new paragraph at the end must preserve exact inter-chunk blank lines
 		// everywhere else (e.g. the two blank lines between Star History </a> and ## 致谢).

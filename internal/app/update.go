@@ -12,6 +12,7 @@ import (
 
 	arcmd "github.com/Ciao1019/ArcMD"
 	"github.com/Ciao1019/ArcMD/internal/editor"
+	"github.com/Ciao1019/ArcMD/internal/fsutil"
 	"github.com/Ciao1019/ArcMD/internal/i18n"
 	"github.com/Ciao1019/ArcMD/internal/update"
 	"github.com/egoist/mygo"
@@ -59,6 +60,9 @@ func linuxUpdateDisableReason() update.DisableReason {
 	exe := updateStartExe
 	if exe == "" {
 		exe, _ = os.Executable()
+	}
+	if fsutil.AppImagePath(exe) != "" {
+		return update.DisableAppImage
 	}
 	return update.DetectLinuxDisableReason(exe, os.Getenv("XDG_DATA_DIRS"))
 }

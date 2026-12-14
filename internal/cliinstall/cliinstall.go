@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/Ciao1019/ArcMD/internal/fsutil"
 )
 
 // StatusInfo describes the current installation state of the `arcmd` CLI.
@@ -69,7 +71,7 @@ func Uninstall(opts Options) (StatusInfo, error) {
 func resolveBinPath(binPath string) (string, error) {
 	p := strings.TrimSpace(binPath)
 	if p == "" {
-		exe, err := os.Executable()
+		exe, err := fsutil.Executable()
 		if err != nil {
 			return "", fmt.Errorf("cliinstall: resolve current executable: %w", err)
 		}

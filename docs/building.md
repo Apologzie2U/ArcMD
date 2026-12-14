@@ -48,6 +48,33 @@ sudo pacman -U 'dist/linux-amd64/arcmd-<version>-1-x86_64.pkg.tar.zst'
 Launch ArcMD from the desktop menu or with `arcmd`. Upgrade the system
 installation with `pacman -U` and the new package.
 
+## Linux AppImage (x86-64 and ARM64)
+
+Build on a Linux host of the target architecture with Go, Bash, curl, GNU
+coreutils, tar and `file`. For x86-64, run the following commands. On ARM64,
+replace both occurrences of `amd64` with `arm64`.
+
+```sh
+go run ./tools/ci build linux/amd64
+./tools/ci/appimage.sh linux-amd64 "$(go run ./tools/ci version)"
+```
+
+The script takes the portable archive from `dist/release/`, reuses MyGo's
+desktop entry, icon, MIME types and resources, and writes
+`arcmd-<version>-linux-<arch>.AppImage` alongside it. It checks the version,
+architecture and CLI link using `--appimage-extract-and-run` before adding
+the AppImage to the target's SHA-256 manifest.
+
+The script verifies pinned releases of [appimagetool](https://github.com/AppImage/appimagetool/releases/tag/1.9.1)
+and the [Type 2 runtime](https://github.com/AppImage/type2-runtime/releases/tag/20251108).
+To package offline after building the tarball, set `APPIMAGE_TOOLS_DIR` to a
+directory containing `appimagetool-<cpu>.AppImage` and `runtime-<cpu>` from
+those releases, where `<cpu>` is `x86_64` or `aarch64`.
+
+The desktop app uses the host's GTK 4.14 or newer. PDF rendering uses
+`libpoppler-glib` or `pdftoppm`. Run the AppImage directly with FUSE, or
+pass `--appimage-extract-and-run` on systems without FUSE.
+
 ## GitHub Actions
 
 [CI and packages](../.github/workflows/build.yml) runs on pull requests, pushes to
@@ -60,8 +87,8 @@ macOS, then builds these packages with `CGO_ENABLED=0`:
 | macOS | Intel (`amd64`) | `.dmg` containing `ArcMD.app` |
 | macOS | Apple Silicon / M series (`arm64`) | `.dmg` containing `ArcMD.app` |
 | Windows | 64-bit (`amd64`) | NSIS installer `.exe` and portable `.zip` |
-| Linux | x86-64 (`amd64`) | `.deb`, `.tar.gz`, and Arch Linux `.pkg.tar.zst` |
-| Linux | ARM64 (`arm64`) | `.deb` and `.tar.gz` |
+| Linux | x86-64 (`amd64`) | `.AppImage`, `.deb`, `.tar.gz`, and Arch Linux `.pkg.tar.zst` |
+| Linux | ARM64 (`arm64`) | `.AppImage`, `.deb`, and `.tar.gz` |
 
 **Windows 32-bit is currently blocked by the MyGo version pinned in `go.mod`.** Its Windows backend
 only implements `amd64` and `arm64`. A `windows/386` build selects an
@@ -82,6 +109,8 @@ Windows `.exe`/`.zip` installs, and Linux `.tar.gz` portable installs. Linux
 `.deb` and Arch `.pkg.tar.zst` packages split files across `/opt/arcmd` and
 `/usr/share` under the system package manager layout, so in-app updates are
 automatically disabled for them and upgrades are handled by the package manager.
+AppImages mount a read-only filesystem. Quit ArcMD, replace the AppImage
+at the same path and run `chmod +x` on the new file to keep CLI links working.
 
 `mygo.json` contains the public key used to verify application updates.
 Keep the matching private key outside the repository and configure it as
@@ -131,7 +160,8 @@ go run ./tools/ci build linux/amd64
 ```
 
 The Linux helper generates the `PKGBUILD` and collects the Debian package and
-tarball. To produce the Arch `.pkg.tar.zst` locally, run the `makepkg` step in
+tarball. For an AppImage, run the [AppImage packaging step](#linux-appimage-x86-64-and-arm64).
+To produce the Arch `.pkg.tar.zst` locally, run the `makepkg` step in
 [Arch Linux (x86-64)](#arch-linux-x86-64). GitHub Actions runs that step in an
 Arch Linux container.
 

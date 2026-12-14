@@ -530,6 +530,10 @@ var en = map[string]string{
 	"已重命名":                   "Renamed to",
 	"常用":                     "Common",
 	"应用链接":                   "Apply link",
+
+	"AppImage 需手动下载并替换文件进行更新。":                   "To update, download and replace the AppImage manually.",
+	"请下载新版 AppImage，退出 ArcMD 后替换原文件，并授予新文件执行权限。": "Download the new AppImage, quit ArcMD, then replace the old file and make the new one executable.",
+
 	"开发版本或无法写入的安装位置不会自动更新。":                                      "Development builds and read-only installs don't update automatically.",
 	"安装目录布局不兼容，已禁用应用内自动更新。":                                      "In-app automatic updates are disabled because the install layout doesn't match.",
 	"安装目录结构与应用内更新不兼容，已禁用自动更新以免污染目录。请通过包管理器或从 GitHub 下载新版本。":      "The install directory layout doesn't match in-app updates, so automatic updates are disabled. Update via your package manager or download from GitHub.",

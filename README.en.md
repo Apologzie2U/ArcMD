@@ -25,7 +25,7 @@
 
 <a href="https://github.com/Ciao1019/ArcMD/releases"><img src="docs/images/download-macos-en.svg" height="56" alt="Download ArcMD for macOS — Apple Silicon and Intel, .dmg"></a>
 <a href="https://github.com/Ciao1019/ArcMD/releases"><img src="docs/images/download-windows-en.svg" height="56" alt="Download ArcMD for Windows — x64 installer and ZIP"></a>
-<a href="https://github.com/Ciao1019/ArcMD/releases"><img src="docs/images/download-linux-en.svg" height="56" alt="Download ArcMD for Linux — x64 and ARM64, DEB and TAR.GZ"></a>
+<a href="https://github.com/Ciao1019/ArcMD/releases"><img src="docs/images/download-linux-en.svg" height="56" alt="Download ArcMD for Linux — AppImage, DEB and TAR.GZ for x64 and ARM64"></a>
 
 <sub>The current version is 0.8.4. The buttons open the releases page, or you can <a href="#build-from-source">build from source</a>.</sub>
 
@@ -173,8 +173,17 @@ Download prebuilt packages from [GitHub Releases](https://github.com/Ciao1019/Ar
 | --- | --- | --- |
 | macOS | Apple Silicon, Intel | `.dmg` (currently ad-hoc signed, not notarized) |
 | Windows | x64 | Installer `.exe`, portable `.zip` (currently unsigned) |
-| Linux | x64 | `.deb`, `.tar.gz`, Arch Linux `.pkg.tar.zst` |
-| Linux | ARM64 | `.deb`, `.tar.gz` |
+| Linux | x64 | `.AppImage`, `.deb`, `.tar.gz`, Arch Linux `.pkg.tar.zst` |
+| Linux | ARM64 | `.AppImage`, `.deb`, `.tar.gz` |
+
+**Linux AppImage** requires GTK 4.14 or later on the host. Download the file for your processor (`amd64` for x64 or `arm64` for ARM64), save it as `ArcMD.AppImage`, and run these commands in that directory.
+
+```sh
+chmod +x ArcMD.AppImage
+./ArcMD.AppImage
+```
+
+If FUSE is unavailable, run `./ArcMD.AppImage --appimage-extract-and-run`. To update, quit ArcMD, replace the file with the new AppImage and make it executable again.
 
 > macOS `.dmg`, Windows `.exe`/`.zip`, and Linux `.tar.gz` portable installs support signed in-app automatic updates. Linux `.deb` and Arch Linux `.pkg.tar.zst` installs are managed by the system package manager and should be upgraded by installing the new package via `dpkg`/`apt` or `pacman`.
 

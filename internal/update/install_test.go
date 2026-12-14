@@ -226,7 +226,7 @@ func TestDetectLinuxDisableReason(t *testing.T) {
 }
 
 func TestDisableReasonMessages(t *testing.T) {
-	reasons := []DisableReason{DisableDev, DisableReadOnly, DisablePackageManager, DisableLayoutMismatch}
+	reasons := []DisableReason{DisableDev, DisableReadOnly, DisablePackageManager, DisableLayoutMismatch, DisableAppImage}
 	for _, r := range reasons {
 		if r.String() == "" || r.String() == "unknown" {
 			t.Fatalf("unexpected String() for %v: %q", r, r.String())
@@ -245,6 +245,17 @@ func TestDisableReasonMessages(t *testing.T) {
 	sumZH := DisablePackageManager.SettingsSummary()
 	layZH := DisableLayoutMismatch.WindowMessage()
 	laySumZH := DisableLayoutMismatch.SettingsSummary()
+	imageZH := DisableAppImage.WindowMessage()
+	imageSumZH := DisableAppImage.SettingsSummary()
+	for _, lang := range []string{"en", "zh-Hant"} {
+		i18n.SetLanguage(lang)
+		if got := DisableAppImage.WindowMessage(); got == "" || got == imageZH {
+			t.Fatalf("missing %s AppImage window message: %q", lang, got)
+		}
+		if got := DisableAppImage.SettingsSummary(); got == "" || got == imageSumZH {
+			t.Fatalf("missing %s AppImage settings summary: %q", lang, got)
+		}
+	}
 
 	i18n.SetLanguage("en")
 	if got := DisablePackageManager.WindowMessage(); got == "" || got == pkgZH {
