@@ -406,7 +406,7 @@ func (a *App) focusView() {
 			ui.DynamicOn(func() documentPresentation { return a.pagePresentation(a.doc) }, func(documentPresentation) {
 				if a.updates.whatsNewOpen {
 
-					w := c.Size().Get().Width
+					w := c.Size().Peek().Width
 					a.whatsNewDocumentView(w - 18)
 					return
 				}
@@ -421,12 +421,12 @@ func (a *App) focusView() {
 				}
 				if a.doc.source {
 
-					w := c.Size().Get().Width
+					w := c.Size().Peek().Width
 					a.sourceView(a.doc, w-18)
 					return
 				}
 
-				w := c.Size().Get().Width
+				w := c.Size().Peek().Width
 				ui.Column().Key("page").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 					a.documentConflictBars(a.doc)
 					if a.doc.isWhiteboard() {

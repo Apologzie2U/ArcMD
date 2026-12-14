@@ -417,6 +417,11 @@ func (a *App) qaThreadTOC(spaceID string, s *qaSession, rows []qaRow) {
 							row.Style(style.Of(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 250 * time.Millisecond, Ease: ease}, Colors: true})))
 						}
 						markColor := style.Palette.Text.Alpha(0.78)
+						ui.Effect(func() {
+							expanded.Get()
+							active()
+							row.Repaint()
+						})
 						row.DrawOver(func(p *ui.Painter, r ui.Rect) {
 							if !ui.Untrack(func() bool { return expanded.Get() && active() }) {
 								return

@@ -414,8 +414,17 @@ func (a *App) tourView() {
 			holeOpen.Set(b2f(has))
 		})
 		tl := tourColors(a.look)
+		ui.Effect(func() {
+			x.Get()
+			y.Get()
+			width.Get()
+			height.Get()
+			holeOpen.Get()
+			fade.Get()
+			scrim.Repaint()
+		})
 		scrim.Draw(func(p *ui.Painter, r ui.Rect) {
-			paintTourScrim(p, r, ui.Rect{X: x.Get(), Y: y.Get(), W: width.Get(), H: height.Get()}, holeOpen.Get(), fade.Get(), tl, t.since, a.reduceMotion)
+			paintTourScrim(p, r, ui.Rect{X: x.Peek(), Y: y.Peek(), W: width.Peek(), H: height.Peek()}, holeOpen.Peek(), fade.Peek(), tl, t.since, a.reduceMotion)
 		})
 		scrim.Children(func() {
 			th := documentTheme(a.paperDark)

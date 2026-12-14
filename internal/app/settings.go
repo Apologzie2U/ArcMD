@@ -111,7 +111,7 @@ func (a *App) settingsView() {
 	}
 	t := c.Theme()
 
-	w, h := c.Size().Get().Width, c.Size().Get().Height
+	w, h := c.Size().Peek().Width, c.Size().Peek().Height
 	modalW := min(float32(800), max(float32(540), w-36))
 	modalH := min(float32(588), max(float32(400), h-40))
 	narrow := modalW < 640

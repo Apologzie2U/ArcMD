@@ -175,8 +175,10 @@ func columnMenuPopup(parts *ui.MenuParts, pal Palette, build func(*columnMenu), 
 func openColumnMenuPopup(parts *ui.MenuParts, pal Palette, parent *columnMenu, trigger ui.Element, build func(*columnMenu), place ...ui.Placement) {
 	parts.Popup(func(panel ui.Element) {
 		if parent != nil {
-			parent.openSub.Set(trigger)
-			parent.panel.Repaint()
+			ui.Current().Post(func() {
+				parent.openSub.Set(trigger)
+				parent.panel.Repaint()
+			})
 			ui.OnCleanup(func() {
 				if parent.openSub.Peek() == trigger {
 					parent.openSub.Set(ui.Element{})
@@ -184,7 +186,7 @@ func openColumnMenuPopup(parts *ui.MenuParts, pal Palette, parent *columnMenu, t
 				}
 			})
 		}
-		t := ui.Current().Theme()
+		t := ui.Untrack(func() *ui.Theme { return ui.Current().Theme() })
 		m := &columnMenu{
 			parts:   parts,
 			panel:   panel,

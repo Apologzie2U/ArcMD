@@ -558,7 +558,7 @@ func (e *Editor) activeOutlineHeading() int {
 // outlineRows builds the visible heading rows followed by the bookmarks.
 func (e *Editor) outlineRows() {
 	c := ui.Current()
-	t := c.Theme()
+	t := ui.Untrack(func() *ui.Theme { return c.Theme() })
 	m := e.outlineMetrics()
 	title := ""
 	if e.Doc.HasPageTitle() {

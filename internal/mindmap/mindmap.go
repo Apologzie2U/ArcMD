@@ -313,7 +313,7 @@ func (s *State) invalidate() {
 
 func (s *State) layout(rootItem Item, items []Item, o Options) {
 	c := ui.Current()
-	t := c.Theme()
+	t := ui.Untrack(func() *ui.Theme { return c.Theme() })
 	if s.closed == nil {
 		s.closed = map[string]bool{}
 	}
@@ -595,11 +595,16 @@ func navVerticalTarget(nodes []node, items []Item, i, dir int) string {
 
 // View reuses unscaled geometry while panning and zooming.
 func View(s *State, rootItem Item, items []Item, o Options) ui.Element {
+	c := ui.Current()
 	if s.revision == nil {
 		s.revision = ui.NewSignal(uint64(0))
 	}
+	type mapKey struct {
+		rev  uint64
+		dark bool
+	}
 	return ui.Box().Style(style.NoShrink(true)).Children(func() {
-		ui.DynamicOn(s.revision.Get, func(uint64) {
+		ui.DynamicOn(func() mapKey { return mapKey{s.revision.Get(), c.Theme().Dark} }, func(mapKey) {
 			buildMap(s, rootItem, items, o)
 		})
 	})
@@ -610,7 +615,7 @@ func buildMap(s *State, rootItem Item, items []Item, o Options) {
 	if o.LayoutRevision == 0 || o.LayoutRevision != s.layoutRevision || s.layoutBothSides != o.BothSides || len(s.nodes) != len(items)+1 || (o.Reveal && s.hasClosedAncestor(items, o.Selected)) {
 		s.layout(rootItem, items, o)
 	}
-	t := c.Theme()
+	t := ui.Untrack(func() *ui.Theme { return c.Theme() })
 	nodes, ox, oy := s.nodes, s.ox, s.oy
 	n, title := len(items), rootItem.Text
 	z := o.Zoom
@@ -937,7 +942,7 @@ func stackKids(nodes []node, kids []int, x, y, gapY float32, left bool, branch i
 // items under it, with the count while they are folded.
 func fold(s *State, id string, nd node, ox, oy float32, branch bool, count int, o Options) {
 	c := ui.Current()
-	t := c.Theme()
+	t := ui.Untrack(func() *ui.Theme { return c.Theme() })
 	closed := s.closed[id]
 	dotD := t.Space(2.25)
 	pillW, pillH := dotD, dotD

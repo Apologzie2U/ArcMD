@@ -1824,9 +1824,11 @@ func (a *App) databaseViewTree(sp *space.Space, n *vault.Node, depth int, live b
 	}
 
 	col := ui.Column().Key("db-views:" + sp.ID + "/" + n.Path).Style(style.Gap(1))
+	tr := &ui.Transition{Animation: listAnim, Position: true, Opacity: true, Pose: true, ExitDuration: 140 * time.Millisecond, ExitEase: ui.EaseOut}
 	if a.sidebarRowMatchEnabled(live, false) {
-		col.Style(ui.Animate(&ui.Transition{Match: sidebarRowMatch{sp.ID, "db-views", n.Path}, Animation: listAnim, Position: true}))
+		tr.Match = sidebarRowMatch{sp.ID, "db-views", n.Path}
 	}
+	col.Style(style.Of(ui.Animate(tr), style.Enter(style.Y(-6), style.Opacity(0)), style.Exit(style.Y(-6), style.Opacity(0))))
 	col.Children(func() {
 		for _, v := range views {
 			vw := v

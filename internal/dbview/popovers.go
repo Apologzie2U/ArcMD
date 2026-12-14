@@ -128,7 +128,7 @@ func optionCellPopover(
 			ui.Column().Style(style.Gap(2)).Children(func() {
 				renderOptionRow := func(opt database.SelectOption, idx int) {
 					picked := selectedMap[strings.ToLower(opt.Name)]
-					row := ui.Row().Key(fmt.Sprintf("opt:%s:%d", opt.ID, idx)).
+					row := ui.Row().Key("opt:"+opt.ID).
 						Style(style.Height(30), style.Padding(0, 6), style.Radius(6), style.Gap(6), style.Align(style.Center), style.Cursor(style.CursorPointer))
 					row.Style(style.Hover(style.Background(pal.RowHover)))
 					row.Children(func() {

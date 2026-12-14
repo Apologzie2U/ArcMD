@@ -24,13 +24,17 @@ func PagePropertiesView(
 	if store.SchemaSnapshot() == nil || store.Record(recordID) == nil {
 		return
 	}
-	pal := paletteOf(c.Theme())
+	pal := paletteOf(ui.Untrack(func() *ui.Theme { return c.Theme() }))
 
-	revision := ui.NewSignal(uint64(0))
+	var revision *ui.Signal[uint64]
 	initial, cancel := store.ObserveRevision(func(next uint64) {
-		c.Post(func() { revision.Set(next) })
+		c.Post(func() {
+			if revision != nil {
+				revision.Set(next)
+			}
+		})
 	})
-	revision.Set(initial)
+	revision = ui.NewSignal(initial)
 	ui.OnCleanup(cancel)
 
 	folded := ui.NewSignal(collapsed != nil && *collapsed)

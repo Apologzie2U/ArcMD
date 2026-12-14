@@ -159,7 +159,7 @@ func (a *App) showPageZoomButton(d *document) bool {
 func (a *App) pageZoomButton(d *document) ui.Element {
 	c := ui.Current()
 	pct := pageZoomPercent(a.pageZoomFor(d))
-	t := c.Theme()
+	t := ui.Untrack(func() *ui.Theme { return c.Theme() })
 	tip := a.withKey(fmt.Sprintf(i18n.T("页面缩放：%d%%"), pct), "zoom-reset")
 	b := a.menuButton(func(m *editor.PopupMenu) { a.pageZoomMenuFor(d, m) })
 	b.Key("page-zoom").Style(s.Height(28), s.Padding(0, 8, 0, 8), s.Radius(7), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).

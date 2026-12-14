@@ -131,6 +131,8 @@ func (e *Editor) imageCanvas(w, h float32, updates *ui.Signal[uint64]) {
 		updates.Get()
 		_ = winActive.Get()
 		_ = winHidden.Get()
+		_ = c.Theme()
+		_ = c.Preferences().ReduceMotion
 		canvas.Repaint()
 	})
 	canvas.Style(s.Pressed(s.Cursor(s.CursorGrabbing)))

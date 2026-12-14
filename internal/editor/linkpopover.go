@@ -269,7 +269,7 @@ func (e *Editor) linkPopover(surface ui.Element) {
 	}
 	b := surface.Bounds()
 
-	w, h := c.Size().Get().Width, c.Size().Get().Height
+	w, h := c.Size().Peek().Width, c.Size().Peek().Height
 	pw := min(float32(340), w-24)
 	x := max(float32(12), min(w-pw-12, b.X+r.X))
 	y := b.Y + r.Y + r.H + 8

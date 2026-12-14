@@ -126,7 +126,7 @@ func GlassContextMenuPage(target ui.Element, panelStyle s.Attr, page func() Page
 }
 
 func (m *PopupMenu) drawPanel(parts *ui.MenuParts, panel ui.Element, opts ui.PopoverMenuButtonOptions, page func() Page, accent s.Color, onAction func(), nested bool) {
-	t := ui.Current().Theme()
+	t := ui.Untrack(func() *ui.Theme { return ui.Current().Theme() })
 	var pg Page
 	if page != nil {
 		pg = page()
@@ -138,7 +138,7 @@ func (m *PopupMenu) drawPanel(parts *ui.MenuParts, panel ui.Element, opts ui.Pop
 	panel.Style(s.MinWidth(196), s.Overflow(s.Scroll))
 	pill := NewGlassMenuPanel(panel, GlassMenuRadius)
 	StyleGlassMenuPanel(panel, t, pg, func(p *ui.Painter, r ui.Rect) { pill.Paint(p, r, pal.highlight) })
-	direction := ui.Current().Direction()
+	direction := ui.Untrack(func() ui.Direction { return ui.Current().Direction() })
 	for _, it := range m.items {
 		if it.separator {
 			parts.Separator().Style(s.Height(1), s.Margin(3, 6), s.Background(pal.sep), s.NoShrink(true))

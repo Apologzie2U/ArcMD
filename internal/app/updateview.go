@@ -776,7 +776,7 @@ func (a *App) sponsorView() {
 		return
 	}
 
-	winW := c.Size().Get().Width
+	winW := c.Size().Peek().Width
 	narrow := winW < 680
 	look := a.look
 	sl := sponsorColors(c.Theme(), look)

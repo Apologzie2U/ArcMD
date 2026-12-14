@@ -1296,7 +1296,8 @@ func View(e *Editor, o Options) ui.Element {
 	pane.ObserveInput(func(ui.InputEvent) { e.invalidate() })
 	// The outline, open, takes room beside the page: the page slides over
 	// as it opens, keeping offscreen shaping while it moves.
-	e.reduceMotion = c.Preferences().ReduceMotion
+	e.reduceMotion = ui.Untrack(func() bool { return c.Preferences().ReduceMotion })
+	ui.Watch(func() bool { return c.Preferences().ReduceMotion }, func(v, _ bool) { e.reduceMotion = v })
 	if e.viewport <= 0 {
 
 		e.viewport = c.Size().Peek().Height

@@ -617,9 +617,11 @@ func (a *App) spaceCard(s *space.Space) ui.Element {
 			a.cardGrip(s)
 			ui.Spacer()
 			ui.Show(dropOver.Get, func() {
-				hint := i18n.T("移到根目录")
-				if dropCross.Get() {
-					hint = i18n.T("移到此空间")
+				hint := func() string {
+					if dropCross.Get() {
+						return i18n.T("移到此空间")
+					}
+					return i18n.T("移到根目录")
 				}
 				ui.Text(hint).Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(t.Accent), style.NoWrap(true))
 				ui.Spacer()
@@ -1049,7 +1051,13 @@ func (a *App) libraryFootButton(themeOf func() *ui.Theme) ui.Element {
 		}
 		return style.Transparent
 	}))
-	b.Draw(func(p *ui.Painter, r ui.Rect) { libraryGlyph(p, r, themeOf().Dark) })
+	ui.Effect(func() {
+		themeOf()
+		b.Repaint()
+	})
+	b.Draw(func(p *ui.Painter, r ui.Rect) {
+		libraryGlyph(p, r, ui.Untrack(func() bool { return themeOf().Dark }))
+	})
 	return b
 }
 

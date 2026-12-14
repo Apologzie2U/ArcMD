@@ -171,7 +171,7 @@ func (p *qaPreviewState) closeNow(now time.Time) {
 func (p *qaPreviewState) placeTarget(anchor ui.Rect) (x, y, cardW float32, place qaPreviewPlace) {
 	c := ui.Current()
 
-	winW, winH := c.Size().Get().Width, c.Size().Get().Height
+	winW, winH := c.Size().Peek().Width, c.Size().Peek().Height
 	panelW := p.panelRect.W
 	if panelW <= 0 {
 		panelW = min(qaWidth-8, winW)
@@ -604,7 +604,7 @@ func (a *App) qaCitationPreview(s *qaSession) {
 	t := c.Theme()
 	cols := qaCitationColors(t)
 
-	winH := c.Size().Get().Height
+	winH := c.Size().Peek().Height
 	cardW := p.cardW
 	if cardW <= 0 {
 		cardW = qaPreviewCardWidth

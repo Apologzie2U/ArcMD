@@ -1001,7 +1001,12 @@ func (e *Editor) mermaidPreviewCanvas(w, h float32, watch func() uint64, notify 
 	canvas := ui.Box().Key("mermaid-preview-canvas").Style(style.Width(w), style.Height(h)).Style(style.Overflow(style.Clip), style.Cursor(style.CursorGrab)).Focusable().
 		Role(ui.RoleImage).Label(i18n.T("图表预览画布：滚轮缩放，拖动平移"))
 	canvas.Style(style.Pressed(style.Cursor(style.CursorGrabbing)))
-	ui.Watch(watch, func(_, _ uint64) { canvas.Repaint() })
+	ui.Effect(func() {
+		watch()
+		_ = c.Theme()
+		_ = c.Preferences().ReduceMotion
+		canvas.Repaint()
+	})
 	dragBy(canvas, func(dx, dy float32) {
 		v.pan.X += dx
 		v.pan.Y += dy

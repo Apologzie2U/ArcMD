@@ -77,7 +77,7 @@ func View(st *State, opts Options) {
 	}
 	root.Children(func() {
 		ui.DynamicOn(current, func(viewKey) {
-			pal := paletteOf(c.Theme())
+			pal := paletteOf(ui.Untrack(func() *ui.Theme { return c.Theme() }))
 			db := st.Store.SchemaSnapshot()
 			if db == nil {
 				return
@@ -99,17 +99,21 @@ func View(st *State, opts Options) {
 				renderDatabaseHeader(st, db, *view, query(""), opts, pal)
 			}
 			renderViewToolbar(st, db, *view, opts, pal)
-			ui.DynamicOn(st.selectionRevision.Get, func(uint64) {
+			type bulkKey struct {
+				sel uint64
+				q   string
+			}
+			ui.DynamicOn(func() bulkKey { return bulkKey{st.selectionRevision.Get(), st.SearchQuery.Get()} }, func(k bulkKey) {
 				if len(st.SelectedIDs) > 0 && !opts.ReadOnly {
-					renderBulkActionBar(st, db, query(st.SearchQuery.Get()), opts, pal)
+					renderBulkActionBar(st, db, query(k.q), opts, pal)
 				}
 			})
 			ui.Box().Style(s.Height(1), s.Background(pal.Border.Alpha(.75)))
-			ui.DynamicOn(st.SearchQuery.Get, func(search string) {
-				res := query(search)
-				stage := ui.Column().Key("view-stage:"+view.ID).Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).
-					Style(s.Of(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 150 * time.Millisecond, Ease: dbEaseOut}, Position: true, Size: true, Colors: true, Shadow: true, Opacity: true, Pose: true}), s.Enter(s.Y(5), s.Opacity(0.78))))
-				stage.Children(func() {
+			stage := ui.Column().Key("view-stage:"+view.ID).Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).
+				Style(s.Of(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 150 * time.Millisecond, Ease: dbEaseOut}, Position: true, Size: true, Colors: true, Shadow: true, Opacity: true, Pose: true}), s.Enter(s.Y(5), s.Opacity(0.78))))
+			stage.Children(func() {
+				ui.DynamicOn(st.SearchQuery.Get, func(search string) {
+					res := query(search)
 					if spec, ok := ViewSpecFor(view.Type); ok && spec.Render != nil {
 						spec.Render(st, *view, db, res, opts, pal)
 					} else {

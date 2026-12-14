@@ -269,7 +269,7 @@ func (a *App) replaceView() {
 		return
 	}
 
-	w, h := c.Size().Get().Width, c.Size().Get().Height
+	w, h := c.Size().Peek().Width, c.Size().Peek().Height
 	a.spaceModal("replace-all", &r.open, func(t *ui.Theme) {
 		ui.Column().Key("replace-body").Style(style.Width(min(620, w-t.Space(20))), style.Height(min(520, h-t.Space(20)))).Style(style.Gap(12)).Children(func() {
 			ui.Text(i18n.T("在所有文档中查找和替换")).Style(style.FontSize(16), style.FontWeight(600))

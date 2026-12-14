@@ -414,13 +414,14 @@ func (a *App) splitDivider(s *splitGroup, index int, rect func() ui.Rect, sizes 
 	focus := ui.NewSignal(false)
 	handle.OnFocus(focus.Set)
 	alpha := ui.AnimateTo(func() float32 { return b2f(held.Get() || over.Get() || focus.Get()) }, ui.Animation{Duration: 120 * time.Millisecond})
-	snappedNow := func() bool { return held.Get() && s.dragSnapped }
+	snappedNow := func() bool { return held.Peek() && s.dragSnapped }
+	ui.Effect(func() { alpha.Get(); held.Get(); handle.Repaint() })
 	handle.Draw(func(p *ui.Painter, r ui.Rect) {
 		w, h := float32(4), float32(36)
 		if s.vertical {
 			w, h = h, w
 		}
-		gripCol := splitGrip(t).Alpha(alpha.Get())
+		gripCol := splitGrip(t).Alpha(alpha.Peek())
 		if snappedNow() {
 			gripCol = style.Palette.Accent
 		}

@@ -365,7 +365,7 @@ func (a *App) newModalView() {
 		return
 	}
 
-	winW, winH := c.Size().Get().Width, c.Size().Get().Height
+	winW, winH := c.Size().Peek().Width, c.Size().Peek().Height
 	width := min(float32(520), max(float32(340), min(winW-48, winW*0.48)))
 	topPad := min(winH*0.29, max(float32(48), (winH-324)*0.46))
 	topPad = min(topPad, max(float32(36), winH-348))
@@ -439,11 +439,7 @@ func (a *App) newModalView() {
 					// Inset 18px divider matching .quick-ask-divider.
 					ui.Box().Style(s.Height(1), s.Margin(0, 18), s.Background(pal.line))
 
-					type selection struct {
-						query string
-						index int
-					}
-					ui.DynamicOn(func() selection { a.watchModel(); return selection{m.query, m.index} }, func(selection) {
+					ui.DynamicOn(func() string { a.watchModel(); return m.query }, func(string) {
 						items := results()
 						if m.query != m.lastQuery {
 							m.lastQuery, m.index, m.reveal = m.query, 0, true
@@ -454,35 +450,47 @@ func (a *App) newModalView() {
 							ui.Column().Style(s.Gap(3)).Children(func() {
 								for i, it := range items {
 									item := it
-									selected := i == m.index
+									idx := i
+									selected := func() bool {
+										a.watchModel()
+										return idx == max(0, min(m.index, len(items)-1))
+									}
 									// Use RoleButton (never RoleOption+Selected) so MyGo does not paint
 									// a harsh solid blue system listbox highlight over our glass pill.
-									row := ui.Row().Key("nm:"+item.id).Style(s.Height(42), s.Padding(0, 12), s.Radius(11), s.Gap(10), s.Align(s.Center), s.Cursor(s.CursorPointer)).
-										Role(ui.RoleButton).Label(item.title)
+									row := ui.Row().Key("nm:"+item.id).Style(s.Height(42), s.Padding(0, 12), s.Radius(11), s.Gap(10), s.Align(s.Center), s.Cursor(s.CursorPointer), s.Background(func() s.Color {
+										if selected() {
+											return pal.rowActive
+										}
+										return s.Transparent
+									})).Role(ui.RoleButton).Label(item.title)
 									row.OnPointerMove(func(_, _ float32) {
-										if m.index != i {
-											m.index = i
+										if m.index != idx {
+											m.index = idx
+											m.reveal = false
 											a.modelChanged()
 										}
 									})
-									if selected {
-										row.Style(s.Background(pal.rowActive))
-									}
-									if selected && m.reveal {
-										row.ScrollIntoView(ui.ScrollIntoViewOptions{})
-									}
+									ui.Effect(func() {
+										if selected() && m.reveal {
+											row.ScrollIntoView(ui.ScrollIntoViewOptions{})
+										}
+									})
 									row.Children(func() {
 										// Left 24x24 rounded-7 icon tile (luminous glass tile when active).
-										iconBox := ui.Box().Style(s.Width(24), s.Height(24)).Style(s.Radius(7), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true))
-										iconInk := pal.muted
-										if item.iconAccent {
-											iconInk = pal.accent
-										}
-										if selected {
-											iconBox.Style(s.Background(pal.iconActiveBg))
-											if !item.iconAccent {
-												iconInk = pal.text
+										iconBox := ui.Box().Style(s.Width(24), s.Height(24)).Style(s.Radius(7), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), s.Background(func() s.Color {
+											if selected() {
+												return pal.iconActiveBg
 											}
+											return s.Transparent
+										}))
+										iconInk := func() s.Color {
+											if item.iconAccent {
+												return pal.accent
+											}
+											if selected() {
+												return pal.text
+											}
+											return pal.muted
 										}
 										iconBox.Children(func() {
 											ui.Icon(item.icon).Style(s.FontSize(14), s.TextColor(iconInk))
@@ -490,10 +498,12 @@ func (a *App) newModalView() {
 
 										// Middle single-line text flow: Title + subtle detail + colored tag pill.
 										ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(7), s.Align(s.Center)).Children(func() {
-											titleEl := ui.Text(item.title).Style(s.FontSize(13.5), s.TextColor(pal.text), s.SingleLine(true))
-											if selected {
-												titleEl.Style(s.FontWeight(s.Weight(600)))
-											}
+											ui.Text(item.title).Style(s.FontSize(13.5), s.TextColor(pal.text), s.SingleLine(true), s.FontWeight(func() s.Weight {
+												if selected() {
+													return s.Weight(600)
+												}
+												return s.Weight(400)
+											}))
 											if item.detail != "" {
 												ui.Text(item.detail).Style(s.FontSize(11.5), s.TextColor(pal.subtle), s.SingleLine(true), s.Shrink(1), s.MinWidth(0))
 											}
@@ -512,13 +522,15 @@ func (a *App) newModalView() {
 										})
 
 										// Right action pill (active) or muted hint (inactive).
-										if selected {
+										ui.Show(selected, func() {
 											ui.Box().Style(s.Padding(3, 8), s.Radius(7), s.Background(pal.actionBg), s.NoShrink(true)).Children(func() {
 												ui.Text(item.actionText).Style(s.FontSize(11), s.FontWeight(500), s.TextColor(pal.actionText), s.NoWrap(true))
 											})
-										} else if item.visitHint != "" {
-											ui.Text(item.visitHint).Style(s.FontSize(11.5), s.TextColor(pal.muted), s.NoWrap(true))
-										}
+										}, func() {
+											if item.visitHint != "" {
+												ui.Text(item.visitHint).Style(s.FontSize(11.5), s.TextColor(pal.muted), s.NoWrap(true))
+											}
+										})
 									})
 									row.OnClick(func() {
 										execItem(item)

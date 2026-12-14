@@ -1973,7 +1973,7 @@ func (a *App) pluginMarkdownView() {
 		return
 	}
 
-	w, h := c.Size().Get().Width, c.Size().Get().Height
+	w, h := c.Size().Peek().Width, c.Size().Peek().Height
 	a.spaceModal("plugin-sheet", &sh.open, func(t *ui.Theme) {
 		ui.Column().Key("plugin-sheet-body").Style(style.Width(min(600, w-t.Space(20))), style.Height(min(500, h-t.Space(20)))).Style(style.Gap(12)).Children(func() {
 			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {

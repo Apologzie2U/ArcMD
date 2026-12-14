@@ -173,7 +173,7 @@ func (p *phoneUI) librarySpaces(page *ui.Signal[int]) {
 			ui.Row().Style(s.Gap(7), s.Align(s.Center)).Children(func() {
 				for i := range count {
 					on := func() bool { return page.Get() == i }
-					dot := ui.Box().Style(s.Width(func() float32 {
+					dot := ui.Box().Key(fmt.Sprintf("dot-%d", i)).Style(s.Width(func() float32 {
 						if on() {
 							return 18
 						}

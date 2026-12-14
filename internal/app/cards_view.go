@@ -337,7 +337,7 @@ func (a *App) libraryCardResults(t *ui.Theme, activeSpaceID string) {
 		}
 
 		// Compute available width for responsive masonry columns.
-		totalW := a.libraryWidth(c.Size().Get().Width) - libraryRail - 40
+		totalW := a.libraryWidth(c.Size().Peek().Width) - libraryRail - 40
 		if selectedCard != nil && totalW < 680 {
 			a.libraryCardDetail(t, *selectedCard, totalW)
 			return

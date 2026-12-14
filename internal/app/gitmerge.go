@@ -1115,7 +1115,7 @@ func (a *App) gitChangesView() {
 
 	a.spaceModal("git-changes-modal", &gc.open, func(t *ui.Theme) {
 		ui.DynamicOn(func() uint64 { a.watchModel(); return gc.revision }, func(uint64) {
-			winW, winH := c.Size().Get().Width, c.Size().Get().Height
+			winW, winH := c.Size().Peek().Width, c.Size().Peek().Height
 
 			conflictCount, changeCount, totalAdd, totalDel := 0, 0, 0, 0
 			for _, it := range gc.items {
@@ -1514,7 +1514,7 @@ func (a *App) mergeView() {
 			mode, line int
 		}
 		ui.DynamicOn(func() display { a.watchModel(); return display{ms.revision, ms.editMode, ms.editingLine} }, func(display) {
-			winW, winH := c.Size().Get().Width, c.Size().Get().Height
+			winW, winH := c.Size().Peek().Width, c.Size().Peek().Height
 			sess := ms.session
 			unresolved := sess.UnresolvedConflicts()
 			pending := sess.PendingChanges()
@@ -1700,7 +1700,7 @@ func (a *App) mergeThreePanesView(ml mergeLook) {
 	sess := ms.session
 	t := c.Theme()
 
-	winH := c.Size().Get().Height
+	winH := c.Size().Peek().Height
 
 	maxLines := max(len(sess.LeftLines), max(len(sess.ResultLines), len(sess.RightLines)))
 	modalH := min(700, winH-t.Space(12))

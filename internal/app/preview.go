@@ -601,7 +601,7 @@ func (a *App) previewCard() {
 	c := ui.Current()
 	p := &a.preview
 	r := a.previewRect()
-	p.col = previewColors(c.Theme(), a.look)
+	p.col = previewColors(ui.Untrack(func() *ui.Theme { return c.Theme() }), a.look)
 	col := p.col
 	ui.Overlay(func() {
 		card := ui.Column().Key("preview").Style(s.Position(s.Absolute), s.Left(r.X), s.Top(r.Y), s.Radius(previewCorner), s.Background(col.fill), s.Shadow(s.BoxShadow{X: 0, Y: 12, Blur: 32, Spread: 0, Color: col.shadow}), s.Overflow(s.Clip)).Style(s.Width(r.W), s.Height(r.H)).

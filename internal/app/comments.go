@@ -1416,7 +1416,7 @@ func (a *App) commentFloatingPopover(d *document) {
 	}
 	c := ui.Current()
 	pal := commentColors(a.paperDark, a.look)
-	winW, winH := c.Size().Get().Width, c.Size().Get().Height
+	winW, winH := c.Size().Peek().Width, c.Size().Peek().Height
 	pw := min(commentsPopoverWidth, max(0, winW-24))
 
 	anchor := d.commentsPopoverAnchor

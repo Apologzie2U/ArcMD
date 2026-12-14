@@ -388,6 +388,7 @@ type App struct {
 	sidebarRefocusClick  bool
 	sidebarClickFocusEl  ui.Element
 	sidebarRevision      uint64
+	treeEpoch            uint64
 	optionsRevision      uint64
 	pageTreesGen         uint64
 	favDragging          bool
@@ -1235,6 +1236,7 @@ func (a *App) session(id string) *spaceSession {
 // refreshTree reads the active space's folder again.
 func (a *App) refreshTree() {
 	defer a.sidebarChanged()
+	a.treeEpoch++
 	a.treeFor = ""
 	a.imgRefGen++
 	clear(a.imgRefCache)

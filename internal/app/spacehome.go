@@ -1852,11 +1852,12 @@ func (a *App) renderFolderCard(f spaceHomeFolder, rowIdx int, pal spaceDeskPalet
 	card := ui.Column().Key("folder:"+f.rel).Style(style.Padding(14, 0, 0, 0), style.Cursor(style.CursorPointer)).Focusable().Role(ui.RoleButton).Label(f.name)
 	over := hoverState(card)
 	lift := ui.AnimateTo(func() float32 { a.watchModel(); return b2f(over.Get() || h.openFolder == f.rel) }, homeFolderLiftAnim)
+	ui.Effect(func() { lift.Get(); card.Repaint() })
 	card.Draw(func(p *ui.Painter, r ui.Rect) {
 		// Top-left folder tab
 		p.Fill(ui.Rect{X: r.X + 14, Y: r.Y, W: 64, H: 20}, fc.tab, 8)
 		// Top-right peeking paper sheets
-		liftY := -3.5 * lift.Get()
+		liftY := -3.5 * lift.Peek()
 		sheet1 := ui.Rect{X: max(r.X+88, r.X+r.W-72), Y: r.Y + 4 + liftY, W: 34, H: 20}
 		sheet2 := ui.Rect{X: max(r.X+98, r.X+r.W-52), Y: r.Y + 2 + liftY*1.2, W: 34, H: 22}
 		p.Fill(sheet1, fc.paper, 5)
@@ -2245,7 +2246,7 @@ func (a *App) renderFolderSubTile(subRel string, itemCount, hueIdx int, pal spac
 	tile.Children(func() {
 		sheet := ui.Box().Key("sub-art").Style(style.Width(style.Percent(100)), style.Height(138), style.Padding(12, 0, 0, 0)).Draw(func(p *ui.Painter, r ui.Rect) {
 			p.Fill(ui.Rect{X: r.X + 8, Y: r.Y, W: 44, H: 14}, fc.tab, 6)
-			liftY := -3.5 * lift.Get()
+			liftY := -3.5 * lift.Peek()
 			p.Fill(ui.Rect{X: r.X + 14, Y: r.Y + 6 + liftY, W: max(20, r.W-28), H: 38}, fc.paper, 5)
 			body := ui.Rect{X: r.X, Y: r.Y + 12, W: r.W, H: max(40, r.H-12)}
 			p.FillGradient(body, ui.LinearGradient{
@@ -2256,11 +2257,12 @@ func (a *App) renderFolderSubTile(subRel string, itemCount, hueIdx int, pal spac
 				},
 			}, 12)
 			border := fc.edge
-			if over.Get() {
+			if over.Peek() {
 				border = fc.edgeActive
 			}
 			p.Border(body, border, 1, 12)
 		})
+		ui.Effect(func() { lift.Get(); over.Get(); sheet.Repaint() })
 		sheet.Children(func() {
 			ui.Column().Style(style.Grow(1), style.Padding(18, 12, 10, 12), style.Justify(style.End)).Children(func() {
 				ui.Textf(i18n.T("%d 项"), itemCount).Style(style.FontSize(11.5), style.FontWeight(550), style.TextColor(pal.muted))

@@ -46,7 +46,12 @@ func (a *App) View() {
 			a.pointer.Set(windowPointer{})
 		}
 	})
-	a.now, a.reduceMotion = c.Now(), c.Preferences().ReduceMotion
+	a.now = c.Now()
+	a.reduceMotion = ui.Untrack(func() bool { return c.Preferences().ReduceMotion })
+	ui.Watch(func() bool { return c.Preferences().ReduceMotion }, func(v, _ bool) {
+		a.reduceMotion = v
+		a.modelChanged()
+	})
 	a.windowWidth = c.Size().Peek().Width
 	ui.Watch(func() float32 { return c.Size().Get().Width }, func(w, _ float32) {
 		a.windowWidth = w
@@ -54,7 +59,7 @@ func (a *App) View() {
 		a.modelChanged()
 	})
 	a.syncOpen()
-	initialChrome := a.updateWindowTheme(c, c.Theme())
+	initialChrome := a.updateWindowTheme(c, ui.Untrack(func() *ui.Theme { return c.Theme() }))
 	chrome := ui.NewSignalFunc(initialChrome, func(a, b *ui.Theme) bool { return reflect.DeepEqual(a, b) })
 	lookRev := ui.NewSignal(uint64(0))
 	ui.OnCleanup(func() {
@@ -860,7 +865,12 @@ func (a *App) documentContent(d *document, cardWidth float32) {
 		d.modeSwitchPending = false
 		if !a.reduceMotion {
 			d.modeAt = c.Now()
-			c.After(90*time.Millisecond, func() { d.modeAt = time.Time{} })
+			started := d.modeAt
+			c.After(90*time.Millisecond, func() {
+				if d.modeAt == started {
+					d.modeAt = time.Time{}
+				}
+			})
 			el.Style(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 90 * time.Millisecond, Ease: ui.EaseOut}, Opacity: true}), style.Enter(style.Opacity(.84)))
 		}
 	}
@@ -1102,7 +1112,7 @@ func (a *App) address(reserveDrag bool) {
 // toolbar.
 func iconButton(key string, icon *ui.SVG, label, tip string, disabled bool) ui.Element {
 	c := ui.Current()
-	return iconButtonWithTheme(c.Theme(), key, icon, label, tip, disabled)
+	return iconButtonWithTheme(ui.Untrack(func() *ui.Theme { return c.Theme() }), key, icon, label, tip, disabled)
 }
 
 func iconButtonWithTheme(t *ui.Theme, key string, icon *ui.SVG, label, tip string, disabled bool) ui.Element {

@@ -254,7 +254,7 @@ func StyleGlassMenuPanel(panel ui.Element, t *ui.Theme, pg Page, drawExtra ...fu
 // across DynamicOn rebuilds (where MyGo removes the transient scaffolding group
 // after build, dropping layer.from's theme lookup).
 func themedOverlay(fn func()) {
-	t := ui.Current().Theme()
+	t := ui.Untrack(func() *ui.Theme { return ui.Current().Theme() })
 	ui.Overlay(func() {
 		ui.Themed(t).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Transparent)).PassThrough(true).Children(fn)
 	})
@@ -265,7 +265,7 @@ func themedOverlay(fn func()) {
 // editor's context menus.
 func (e *Editor) glassPopover(el ui.Element, drawExtra ...func(*ui.Painter, ui.Rect)) (ui.Element, glassMenuPalette) {
 	c := ui.Current()
-	pal := glassMenuColors(c.Theme(), e.page)
+	pal := glassMenuColors(ui.Untrack(func() *ui.Theme { return c.Theme() }), e.page)
 	return styleGlassSurface(el, pal, drawExtra...).Style(s.Overflow(s.Clip)).KeepFocus(), pal
 }
 
