@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.9.1
+<!-- arcmd-release: icon=🛠️ cover=gradient:sea -->
+
+> [!IMPORTANT]
+> <span data-emoji="☁️"></span>修复了 macOS 版 ArcMD 0.9.0 运行插件时的闪退问题。
+> **请将 ArcMD 主程序升级至 0.9.1**，无需重装插件或重新配置同步。
+
+### 修复
+
+- **云端同步**的手动同步、保存后同步和定时同步均已恢复，**图床上传**也可正常使用。macOS 版改用解释器运行 WASM 插件，保留 Hardened Runtime 安全保护。（[#337](https://github.com/Ciao1019/ArcMD/issues/337) · [#344](https://github.com/Ciao1019/ArcMD/pull/344)）
+- 修复了**双链预览**中点击「打开笔记」偶尔无响应的问题。（[#336](https://github.com/Ciao1019/ArcMD/issues/336) · [#342](https://github.com/Ciao1019/ArcMD/pull/342)）
+
+> [!TIP]
+> <span data-emoji="💛"></span>感谢 `@XGrin`、`@tajiaoyezi` 和 `@yuhoocom` 帮助定位和修复这些问题。
+
 ## 0.9.0
 <!-- arcmd-release: icon=🚀 cover=gradient:dawn -->
 
