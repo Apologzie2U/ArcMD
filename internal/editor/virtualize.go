@@ -241,7 +241,7 @@ func (e *Editor) cachedTableNaturalWidths(b *document.Block, padX float32) cache
 	nrows := len(b.Children)
 	nonEmpty := false
 
-	measureCell := func(cell *document.Block) (cellNat, cellMath float32) {
+	measureCell := func(cell *document.Block, isHeader bool) (cellNat, cellMath float32) {
 		txt := cell.Text()
 		if txt == "" {
 			return baseEmpty, 0
@@ -287,8 +287,15 @@ func (e *Editor) cachedTableNaturalWidths(b *document.Block, padX float32) cache
 			// Cap pure prose so a long sentence wraps instead of starving neighbor
 			// columns, while never capping inline formulas below their natural width.
 			proseW := lineW - lineMathW
+			if isHeader {
+				// Table headers render at semibold weight, which advances wider than regular prose.
+				proseW *= 1.06
+			}
 			cappedLineW := lineMathW + min(proseW, 380)
 			extraPad := float32(8)
+			if isHeader {
+				extraPad = 14
+			}
 			if lineMathW > 0 {
 				extraPad = 20
 			}
@@ -307,15 +314,15 @@ func (e *Editor) cachedTableNaturalWidths(b *document.Block, padX float32) cache
 	}
 	var spans []spanCell
 	for ri, tr := range b.Children {
+		isHeader := ri == 0
 		for ci, cell := range tr.Children {
 			if covered[cell] {
 				continue
 			}
 			spanCols, _ := document.Span(cell)
 			spanCols = min(spanCols, cols-ci)
-			_ = ri
 			_ = nrows
-			cNat, cMath := measureCell(cell)
+			cNat, cMath := measureCell(cell, isHeader)
 			if spanCols <= 1 {
 				nat[ci] = max(nat[ci], cNat)
 				mathNeed[ci] = max(mathNeed[ci], cMath)
@@ -369,8 +376,10 @@ func estimateSegmentAdvance(s string, fontSize float32) float32 {
 			w += fontSize * 2.0
 		case r >= 0x1100:
 			w += fontSize * 1.02
+		case r > 0x7f:
+			w += fontSize * 0.72
 		default:
-			w += fontSize * 0.56
+			w += fontSize * 0.58
 		}
 	}
 	return w
@@ -438,8 +447,8 @@ func distributeTableWidths(cw cachedTableWidths, w float32) []float32 {
 }
 
 // tableSpan gives a top-level table wider horizontal room on wide pages when
-// its columns or formulas naturally exceed the standard prose column, while
-// keeping margins for its left block handle and right bookmark mark.
+// many columns or inline formulas naturally exceed the standard prose column,
+// while keeping margins for its left block handle and right bookmark mark.
 func (e *Editor) tableSpan(b *document.Block, pageW, bodyW float32) (x, w float32) {
 	if b == nil || b.Kind != "table" || b.Indent > 0 || e.printing || e.mapTablePreview || len(b.Children) == 0 || len(b.Children[0].Children) == 0 {
 		return e.padding, bodyW
@@ -463,11 +472,17 @@ func (e *Editor) tableSpan(b *document.Block, pageW, bodyW float32) (x, w float3
 			}
 		}
 	} else if !cw.allEmpty {
-		sumNat := float32(0)
-		for _, v := range cw.nat {
-			sumNat += v
+		baseMin := min(float32(52), bodyW/float32(cw.cols))
+		sumNat, sumMathMin := float32(0), float32(0)
+		for i := range cw.cols {
+			sumNat += cw.nat[i]
+			sumMathMin += max(baseMin, cw.mathNeed[i])
 		}
-		wantW = max(wantW, sumNat)
+		// Keep ordinary 1-4 column prose tables aligned to bodyW; only expand
+		// past the prose column for 5+ column tables or unbreakable wide math.
+		if cw.cols >= 5 || sumMathMin > bodyW {
+			wantW = max(wantW, sumNat)
+		}
 	}
 	tw := min(availW, wantW)
 	if tw <= bodyW+0.5 {

@@ -610,3 +610,60 @@ func TestVirtualizedApifox100kTablesScrollBelowHalfSmooth(t *testing.T) {
 	}
 	runtime.KeepAlive(tt)
 }
+
+func TestProseTablesAlignToBodyWidthAndKeepShortHeadersUnwrapped(t *testing.T) {
+	md := strings.Join([]string{
+		"## Section A",
+		"",
+		"| 来源 | 核对摘要 | 补充说明 |",
+		"|---|---|---|",
+		"| Reference Alpha | 厂商资料展示系统控制环路可运行在稳定高频区间，最高可到高刷新档位 | 该表述未给出对应的单路负载、报文映射、实测周期或同步偏差，不能直接用作承诺 |",
+		"| Spec Beta | 节点在帧经过时完成数据读写，并通过统一时钟协同执行动作 | 仍需核实具体外设支持以及主站侧实测结果 |",
+		"",
+		"## Section B",
+		"",
+		"| 路径 | 均延 µs | 超过 300 µs 的比例 | 初选依据 |",
+		"|---|---:|---:|---|",
+		"| Route A | 161 | 0.000% (0 items) | 闭环逻辑可下沉本地，优先保证确定性 |",
+		"| Route B, Queue On / Off | 164.2 / 188.8 | 0.001% / 1.217% | 核心计算留在主核处理，需重点控制长尾 |",
+		"| Route C, Queue On / Off | 212.5 / 190.8 | 17.758% / 13.306% | 优先兼容标准工具链，按实际截止时间复测 |",
+		"| Route D | 259.6 | 1.957% | 通道归属隔离域且存在跨核转发需求 |",
+	}, "\n")
+	e, tt := newTester(md)
+	tt.Resize(1400, 900)
+	tt.Frame()
+
+	var tables []*document.Block
+	for _, b := range e.Doc.Blocks {
+		if b.Kind == "table" {
+			tables = append(tables, b)
+		}
+	}
+	if len(tables) != 2 {
+		t.Fatalf("expected 2 tables, got %d", len(tables))
+	}
+	d1, ok1 := e.tableDecoration(tables[0].ID)
+	d2, ok2 := e.tableDecoration(tables[1].ID)
+	if !ok1 || !ok2 {
+		t.Fatalf("missing table decorations: ok1=%v ok2=%v", ok1, ok2)
+	}
+	if abs32(d1.rect.X-e.padding) > 0.5 || abs32(d1.rect.W-e.BodyWidth()) > 0.5 {
+		t.Fatalf("3-col prose table broke out of body column: table=%+v body=[%v, +%v]", d1.rect, e.padding, e.BodyWidth())
+	}
+	if abs32(d2.rect.X-e.padding) > 0.5 || abs32(d2.rect.W-e.BodyWidth()) > 0.5 {
+		t.Fatalf("4-col prose table broke out of body column: table=%+v body=[%v, +%v]", d2.rect, e.padding, e.BodyWidth())
+	}
+
+	headerCell := tables[1].Children[0].Children[2]
+	ri, ok := e.rowIDs[headerCell.ID]
+	if !ok {
+		t.Fatalf("missing layout row for header cell %q", headerCell.Text())
+	}
+	r := e.indexedRow(ri)
+	if r.layout == nil {
+		t.Fatalf("expected shaped layout for header cell %q", headerCell.Text())
+	}
+	if lines := len(r.layout.Lines()); lines != 1 {
+		t.Fatalf("header cell %q wrapped into %d lines (colW=%.2f)", headerCell.Text(), lines, d2.cols[3]-d2.cols[2])
+	}
+}
