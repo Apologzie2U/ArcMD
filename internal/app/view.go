@@ -131,7 +131,7 @@ func (a *App) windowContents(c *ui.Context, lookRev *ui.Signal[uint64]) {
 		}
 	}).OnFileDrop(func(files []string) {
 		if sp := a.state.ActiveSpace(); sp != nil && !a.modalBlocksSidebarKeys() {
-			a.handleWindowOrEditorFileDrop(sp, "", files)
+			a.handleWindowOrEditorFileDrop(nil, sp, "", files)
 			a.modelChanged()
 		}
 	})
@@ -212,6 +212,17 @@ func (a *App) windowContents(c *ui.Context, lookRev *ui.Signal[uint64]) {
 	a.pdfExportView()
 	a.imageExportView()
 	a.docxExportView()
+	a.pluginDialogs()
+	a.modalView(func() bool { return a.gitChanges.open }, a.gitChangesView)
+	a.modalView(func() bool { return a.mergeUI.open }, a.mergeView)
+	a.modalView(func() bool { return a.unsaved.open }, a.unsavedPromptView)
+	a.modalView(func() bool { return a.qa.historyDeleteID != "" }, a.qaHistoryDeleteModal)
+	a.modalView(func() bool { return a.dbPeek.open && a.dbPeek.mode == dbview.OpenCenterPeek }, a.databasePeekModal)
+	a.modalView(func() bool { return a.tour.open }, a.tourView)
+
+}
+
+func (a *App) pluginDialogs() {
 	a.modalView(func() bool { return a.pluginsUI.settings.open }, a.pluginSettingsView)
 	modelView(a, func() *plugin.Manifest {
 		if a.pluginsUI.install.open {
@@ -220,13 +231,6 @@ func (a *App) windowContents(c *ui.Context, lookRev *ui.Signal[uint64]) {
 		return nil
 	}, a.pluginInstallConfirmView)
 	a.modalView(func() bool { return a.pluginsUI.sheet.open }, a.pluginMarkdownView)
-	a.modalView(func() bool { return a.gitChanges.open }, a.gitChangesView)
-	a.modalView(func() bool { return a.mergeUI.open }, a.mergeView)
-	a.modalView(func() bool { return a.unsaved.open }, a.unsavedPromptView)
-	a.modalView(func() bool { return a.qa.historyDeleteID != "" }, a.qaHistoryDeleteModal)
-	a.modalView(func() bool { return a.dbPeek.open && a.dbPeek.mode == dbview.OpenCenterPeek }, a.databasePeekModal)
-	a.modalView(func() bool { return a.tour.open }, a.tourView)
-
 }
 
 type windowPointer struct {
@@ -326,6 +330,16 @@ func (a *App) maintainWindow(c *ui.Context) {
 	if a.captureSplits() {
 		a.saveState()
 	}
+	a.maintainDocuments(c)
+	a.pluginSyncTick()
+	a.pluginUpdateTick()
+	a.styleConfigTick()
+	a.showNotices(c)
+	a.updateTick()
+	a.updateToastTick()
+}
+
+func (a *App) maintainDocuments(c *ui.Context) {
 	post := a.asyncPost()
 	visibleDocs := make(map[*document]bool, 4)
 	for _, vd := range a.visibleDocuments() {
@@ -357,9 +371,9 @@ func (a *App) maintainWindow(c *ui.Context) {
 			}
 		}
 	}
-	a.pluginSyncTick()
-	a.pluginUpdateTick()
-	a.styleConfigTick()
+}
+
+func (a *App) showNotices(c *ui.Context) {
 	for _, n := range a.notices {
 		c.Toast(n)
 	}
@@ -372,9 +386,6 @@ func (a *App) maintainWindow(c *ui.Context) {
 		c.AddToast(u)
 	}
 	a.undos = a.undos[:0]
-	a.updateTick()
-	a.updateToastTick()
-
 }
 
 // shortcuts handles the window's keys.

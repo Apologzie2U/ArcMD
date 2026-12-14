@@ -180,7 +180,7 @@ ArcMD 直接以标准 **`.md` Markdown** 作为主格式，编辑时在后台原
 
 ### 从源码运行
 
-需要 **Go 1.27.3** 或更高版本（开启 `GOTOOLCHAIN=auto` 时会自动下载对应工具链）：
+需要 **Go 1.27.5** 或更高版本（开启 `GOTOOLCHAIN=auto` 时会自动下载对应工具链）：
 
 ```sh
 git clone https://github.com/Ciao1019/ArcMD.git

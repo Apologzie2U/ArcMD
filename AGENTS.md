@@ -8,7 +8,7 @@ ArcMD 是一个开源的原生富文本文档编辑器，交互和气质参考 A
 
 | 项 | 版本 / 说明 |
 | --- | --- |
-| Go | 1.27.3（`go.mod` 要求；本地较旧时 `GOTOOLCHAIN=auto` 会自动下载） |
+| Go | 1.27.5（`go.mod` 要求；本地较旧时 `GOTOOLCHAIN=auto` 会自动下载） |
 | UI | `github.com/egoist/mygo`（版本由 `go.mod` 锁定）：`mygo`（窗口、菜单、对话框、Shell）、`ui`（保留式控件）、`ui.ShapeRichText` / `ui.TextInputClient`（底层字形排版与系统输入接口） |
 | 其他依赖 | `golang.org/x/net/html`（HTML 粘贴解析；MyGo 已间接依赖）、`github.com/tetratelabs/wazero` v1.12.0（纯 Go WASM 插件沙箱运行时，无 cgo） |
 | cgo | **禁止**。所有代码必须能以 `CGO_ENABLED=0` 构建（与 MyGo 一致） |

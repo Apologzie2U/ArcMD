@@ -1504,7 +1504,17 @@ func (a *App) pluginInstallConfirmView() {
 		}
 	}
 	a.spaceModalWithDismiss("plugin-install-confirm", &st.open, dismiss, func(t *ui.Theme) {
-		ui.Column().Key("plugin-install-body").Style(style.Width(420), style.Gap(14)).Children(func() {
+		body := ui.Column().Key("plugin-install-body").Style(style.Width(420), style.Gap(14))
+		if a.cfg.Phone {
+			const inset = 2 * (20 + 20 + 1) // Modal margin, padding and border on both sides.
+			size := ui.Current().Size()
+			body.Style(
+				style.MaxWidth(func() float32 { return max(0, size.Get().Width-inset) }),
+				style.MaxHeight(func() float32 { return max(0, size.Get().Height-inset) }),
+				style.Overflow(style.Scroll),
+			)
+		}
+		body.Children(func() {
 			ui.Row().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
 				ui.Box().Style(style.Width(36), style.Height(36)).Style(style.NoShrink(true), style.Radius(9), style.Align(style.Center), style.Justify(style.Center), style.Background(t.Accent.Alpha(0.14))).Children(func() {
 					ui.Icon(pluginIconSVG(m.Icon)).Style(style.FontSize(18), style.TextColor(t.Accent))

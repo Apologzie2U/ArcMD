@@ -100,8 +100,6 @@ func (a *App) themeCard(f *spaceForm, anchor ui.Element) {
 	c := ui.Current()
 	_, ink, _ := spaceEditorSurface(f.theme, false)
 
-	height := c.Size().Get().Height
-	size := min(float32(padSize), max(220, height-140))
 	visible := anchor.InView(ui.InViewOptions{Amount: .92})
 	ui.Overlay(func() {
 		open := ui.NewSignal(false)
@@ -146,32 +144,44 @@ func (a *App) themeCard(f *spaceForm, anchor ui.Element) {
 				p.FillGradient(r, fillNow, 22)
 			})
 			card.Children(func() {
-				a.colorPad(f, ink, size)
-				type swatchesState struct {
-					page   int
-					colors string
-					time   bool
-				}
-				ui.DynamicOn(func() swatchesState {
-					a.watchModel()
-					return swatchesState{f.page, strings.Join(f.theme.Colors, ","), f.theme.IsTimeGradient()}
-				}, func(swatchesState) { swatches(f, ink) })
-				ui.Row().Style(style.Width(editorCardW), style.Padding(0, 20, 0, 14), style.Gap(12), style.Align(style.Center)).Children(func() {
-					a.waveSlider(&f.theme.Intensity, ink)
-					a.grainDial(&f.theme.Noise, ink)
-				})
+				ui.DynamicOn(func() float32 {
+					return min(float32(padSize), max(220, c.Size().Get().Height-140))
+				}, func(size float32) { a.themeControls(f, ink, size, editorCardW) })
 			})
 		}
 		if a.tour.themeHeld {
-			ui.Show(open, func() { ui.AttachTo(anchor, place, build) })
+			ui.Show(open, func() { tourThemePreview(anchor, place, build) })
 		} else {
 			ui.PopoverBase(anchor, open, build, place)
 		}
 	})
 }
 
+// themeControls keeps the phone and desktop on the same color wheel, presets
+// and parameters. Its host supplies the available width and pad size.
+func (a *App) themeControls(f *spaceForm, ink style.Color, size, width float32) {
+	a.colorPad(f, ink, size)
+	type swatchesState struct {
+		page   int
+		colors string
+		time   bool
+	}
+	ui.DynamicOn(func() swatchesState {
+		a.watchModel()
+		return swatchesState{f.page, strings.Join(f.theme.Colors, ","), f.theme.IsTimeGradient()}
+	}, func(swatchesState) { swatches(f, ink, a.cfg.Phone, width) })
+	ui.Row().Style(style.Width(width), style.Padding(0, 20, 0, 14), style.Gap(12), style.Align(style.Center)).Children(func() {
+		a.waveSlider(&f.theme.Intensity, ink)
+		a.grainDial(&f.theme.Noise, ink)
+	})
+}
+
 // appearanceSwitch is the segmented control of Sun Cycle / Auto / Light / Dark.
-func appearanceSwitch(f *spaceForm, ink style.Color, now time.Time) ui.Element {
+func appearanceSwitch(f *spaceForm, ink style.Color, now time.Time, phone bool) ui.Element {
+	w, h := float32(38), float32(26)
+	if phone {
+		w, h = 48, 40
+	}
 	th := &f.theme
 	sunSnap := space.SunAt(now)
 	sunTip := fmt.Sprintf("%s · %s", i18n.T("随时间流转"), i18n.T(sunSnap.StageName))
@@ -194,7 +204,7 @@ func appearanceSwitch(f *spaceForm, ink style.Color, now time.Time) ui.Element {
 			} else {
 				on = !th.IsTimeGradient() && th.Appearance == m.value
 			}
-			b := ui.Box().Key("mode-"+m.key).Style(style.Width(38), style.Height(26)).Style(style.Radius(7), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).
+			b := ui.Box().Key("mode-"+m.key).Style(style.Width(w), style.Height(h)).Style(style.Radius(7), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).
 				Focusable().Role(ui.RoleRadio).Label(m.label).Tooltip(m.tip).Checked(on)
 			alpha := float32(0.55)
 			switch {
@@ -356,13 +366,17 @@ func (a *App) colorPad(f *spaceForm, ink style.Color, size float32) {
 				}
 			}
 
-			appearanceSwitch(f, ink, today()).Style(style.Position(style.Absolute), style.Left(half-82), style.Top(16))
-			ui.Row().Key("keys").Style(style.Position(style.Absolute), style.Left(half-29), style.Top(size-42), style.Gap(6)).Children(func() {
-				editorButton("less", iconMinus, i18n.T("减少颜色"), 26, ink, false, !th.IsTimeGradient() && len(th.Colors) > 1).OnClick(func() {
+			keySize, modeHalf, offset := float32(26), float32(82), float32(16)
+			if a.cfg.Phone {
+				keySize, modeHalf, offset = 44, 102, 8
+			}
+			appearanceSwitch(f, ink, today(), a.cfg.Phone).Style(style.Position(style.Absolute), style.Left(half-modeHalf), style.Top(offset))
+			ui.Row().Key("keys").Style(style.Position(style.Absolute), style.Left(half-keySize-3), style.Top(size-keySize-offset), style.Gap(6)).Children(func() {
+				editorButton("less", iconMinus, i18n.T("减少颜色"), keySize, ink, false, !th.IsTimeGradient() && len(th.Colors) > 1).OnClick(func() {
 					th.TimeGradient = false
 					th.Colors = th.Colors[:len(th.Colors)-1]
 				})
-				editorButton("more", iconPlus, i18n.T("增加颜色"), 26, ink, false, th.IsTimeGradient() || len(th.Colors) < 3).OnClick(func() {
+				editorButton("more", iconPlus, i18n.T("增加颜色"), keySize, ink, false, th.IsTimeGradient() || len(th.Colors) < 3).OnClick(func() {
 					if th.IsTimeGradient() {
 						th.TimeGradient = false
 					} else {
@@ -411,15 +425,20 @@ func editorButton(key string, icon *ui.SVG, label string, size float32, ink styl
 }
 
 // swatches is the page of preset colors between its arrows.
-func swatches(f *spaceForm, ink style.Color) {
+func swatches(f *spaceForm, ink style.Color, phone bool, width float32) {
+	arrow, diam, gap := float32(24), float32(20), float32(6)
+	if phone {
+		arrow, gap = 38, 4
+		diam = min(26, (width-2*arrow-8*gap-12)/9)
+	}
 	page := space.PresetPages[f.page]
 	ui.Row().Key("swatches").Style(style.Align(style.Center), style.Gap(2)).Children(func() {
-		editorButton("prev", iconChevronLeft, i18n.T("上一页预设颜色"), 24, ink, false, f.page > 0).OnClick(func() {
+		editorButton("prev", iconChevronLeft, i18n.T("上一页预设颜色"), arrow, ink, false, f.page > 0).OnClick(func() {
 			f.page--
 		})
-		ui.Row().Style(style.Gap(6)).Children(func() {
+		ui.Row().Style(style.Gap(gap)).Children(func() {
 			for i, colors := range page.Swatches {
-				sw := ui.Box().Key(fmt.Sprintf("swatch%d", i)).Style(style.Width(20), style.Height(20)).Style(style.Radius(10), style.Cursor(style.CursorPointer)).
+				sw := ui.Box().Key(fmt.Sprintf("swatch%d", i)).Style(style.Width(diam), style.Height(diam)).Style(style.Radius(diam/2), style.Cursor(style.CursorPointer)).
 					Focusable().Role(ui.RoleButton).Label(fmt.Sprintf(i18n.T("将空间颜色设为 %s %d"), page.Name, i+1))
 				to := colors[len(colors)-1]
 				sw.Style(ui.GradientFill(ui.LinearGradient{From: style.Hex(colors[0]), To: style.Hex(to), Angle: 135}))
@@ -436,7 +455,7 @@ func swatches(f *spaceForm, ink style.Color) {
 				})
 			}
 		})
-		editorButton("next", iconChevronRight, i18n.T("下一页预设颜色"), 24, ink, false, f.page < len(space.PresetPages)-1).OnClick(func() {
+		editorButton("next", iconChevronRight, i18n.T("下一页预设颜色"), arrow, ink, false, f.page < len(space.PresetPages)-1).OnClick(func() {
 			f.page++
 		})
 	})
@@ -446,6 +465,7 @@ func swatches(f *spaceForm, ink style.Color) {
 // the value, solid up to the thumb and faint after it.
 func (a *App) waveSlider(value *float64, ink style.Color) {
 	level := ui.NewSignal(*value)
+	ui.Watch(func() float64 { a.watchModel(); return *value }, func(v, _ float64) { level.Set(v) })
 	ui.Watch(level.Get, func(v, _ float64) { *value = v; a.modelChanged() })
 	s := ui.SliderBase(level, 0, 1).Key("intensity").Style(style.Height(40), style.Grow(1), style.Padding(0, 6, 0, 6)).Label(i18n.T("强度")).FocusRing(false).
 		Tooltip(i18n.T("强度"))

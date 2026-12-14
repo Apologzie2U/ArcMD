@@ -277,6 +277,73 @@ func TestRemotePluginInstallRejectsBadSHA256(t *testing.T) {
 	}
 }
 
+func TestMixedDropWaitsForImageHost(t *testing.T) {
+	const url = "https://example.invalid/picture.png"
+	for _, mode := range []string{"upload", "local fallback", "manual save", "switch while uploading"} {
+		t.Run(mode, func(t *testing.T) {
+			a, tt := dropApp(t)
+			d := a.doc
+			dest := writeExternalFile(t, d.space.Root, "Other.md", []byte("body\n"))
+			picture, _ := pngFile(t, "plot.png")
+			a.refreshTree()
+			registerTestPlugin(a, &plugin.Manifest{
+				ID: imageHostPluginID, Name: "Image", Version: "0.1.0", Runtime: plugin.RuntimeWASM, Main: "plugin.wasm",
+			}, func(context.Context, plugin.Request) (*plugin.Response, error) {
+				if mode == "local fallback" {
+					return nil, fmt.Errorf("upload unavailable")
+				}
+				return &plugin.Response{Data: map[string]any{"url": url}}, nil
+			})
+			a.pluginsUI.sync = false
+			a.prefs.NoAutosave = mode == "manual save"
+			if mode == "switch while uploading" {
+				d.space.Pin(d.rel, 0)
+				a.syncOpen()
+			}
+			a.search.busy = true // Keep index refreshes out of the callback queue.
+			a.search.async = true
+			posted := make(chan func(), 16)
+			a.runAsync = func(fn func()) { posted <- fn }
+			dropAt(t, a, tt, "beta", picture, dest)
+			if a.doc != d || a.unsaved.open {
+				t.Fatal("navigated or requested a save before the picture was inserted")
+			}
+			if mode == "switch while uploading" {
+				a.open("Welcome.md")
+			}
+			select {
+			case apply := <-posted:
+				apply()
+			case <-time.After(5 * time.Second):
+				t.Fatal("missing upload reply")
+			}
+			if mode == "switch while uploading" {
+				if a.doc.rel != "Welcome.md" || !strings.Contains(d.text(), url) || strings.Contains(a.doc.text(), url) {
+					t.Fatal("a delayed upload stole navigation or edited the wrong document")
+				}
+				return
+			}
+			if mode == "manual save" {
+				settle(tt)
+				if !a.unsaved.open || a.doc != d || !strings.Contains(d.text(), url) {
+					t.Fatal("expected a decision about the document containing the upload")
+				}
+				if err := tt.Click("保存"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			want := url
+			if mode == "local fallback" {
+				want = "assets/plot.png"
+			}
+			got, err := os.ReadFile(d.fullPath())
+			if err != nil || !strings.Contains(string(got), want) || a.doc.rel != "Other.md" {
+				t.Fatalf("wanted %s saved before opening Other.md, now showing %s, err=%v", want, openDoc(a), err)
+			}
+		})
+	}
+}
+
 func TestImageHostPasteAndDropNoS3SyncDuplication(t *testing.T) {
 	s3, srv := newMockImageS3(t)
 	a, tt := newTestApp(t)

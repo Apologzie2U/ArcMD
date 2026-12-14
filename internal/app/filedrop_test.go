@@ -702,6 +702,69 @@ func TestSnapshotFileDrop(t *testing.T) {
 	}
 }
 
+func TestCancelDropDoesNotImport(t *testing.T) {
+	for _, kind := range []string{"folder", "external", "sidebar"} {
+		t.Run(kind, func(t *testing.T) {
+			a, tt := dropApp(t)
+			target := ui.Point{X: 300, Y: 18}
+			var file, copied string
+			switch kind {
+			case "external":
+				if !a.openSystemFile(externalFile(t, "First.md", "body\n")) {
+					t.Fatal("initial open failed")
+				}
+				settle(tt)
+				file = externalFile(t, "Other.md", "other\n")
+			case "folder":
+				file = filepath.Join(t.TempDir(), "folder")
+				if err := os.Mkdir(file, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				writeExternalFile(t, file, "inner.md", []byte("body\n"))
+				copied = filepath.Join(root(a), "folder")
+			case "sidebar":
+				settle(tt)
+				row, ok := tt.Find("Welcome")
+				if !ok {
+					t.Fatal("sidebar row missing")
+				}
+				target = ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2}
+				file = externalFile(t, "Other.md", "other\n")
+				copied = filepath.Join(root(a), "Other.md")
+			}
+			doc, sp := a.doc, a.state.ActiveSpace()
+			registered := len(sp.ExternalFiles)
+			a.prefs.NoAutosave = true
+			doc.ed.ReplaceText(nil, "draft")
+			tt.Frame()
+			if !tt.DropFiles(target, file) {
+				t.Fatal("drop not accepted")
+			}
+			tt.Frame()
+			check := func() {
+				t.Helper()
+				if a.doc != doc || !doc.dirty() || len(sp.ExternalFiles) != registered {
+					t.Fatal("drop changed the document or external collection without confirmation")
+				}
+				if copied != "" {
+					if _, err := os.Stat(copied); !os.IsNotExist(err) {
+						t.Fatalf("unexpected import at %s: %v", copied, err)
+					}
+				}
+			}
+			check()
+			if !a.unsaved.open {
+				t.Fatal("missing save decision")
+			}
+			if err := tt.Click("取消"); err != nil {
+				t.Fatal(err)
+			}
+			settle(tt)
+			check()
+		})
+	}
+}
+
 func TestMixedWindowDropWaitsForSaveDecision(t *testing.T) {
 	for _, choice := range []string{"保存", "不保存"} {
 		t.Run(choice, func(t *testing.T) {
@@ -949,5 +1012,52 @@ func TestMixedDropSkipsEmptyFolderWhenChoosingFirstDocument(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(sp.Root, name)); err != nil {
 			t.Fatalf("%s was not imported: %v", name, err)
 		}
+	}
+}
+
+func TestDropSymlinkWithSpoofedExtensionIsRejected(t *testing.T) {
+	a, tt := dropApp(t)
+	folder := a.state.ActiveSpace()
+
+	tmp := t.TempDir()
+	secret := writeExternalFile(t, tmp, "secret.txt", []byte("top secret"))
+	pdf := writeExternalFile(t, tmp, "Paper.pdf", buildRichSamplePDF(t))
+
+	linkSecret := filepath.Join(tmp, "README.md")
+	if err := os.Symlink(secret, linkSecret); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	linkPDF := filepath.Join(tmp, "Disguised.md")
+	if err := os.Symlink(pdf, linkPDF); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	// Regular space: neither symlink should be copied under a spoofed .md name.
+	if !tt.DropFiles(ui.Point{X: 300, Y: 18}, linkSecret, linkPDF) {
+		t.Fatal("window did not receive the drop")
+	}
+	settle(tt)
+	for _, name := range []string{"README.md", "Disguised.md"} {
+		if _, err := os.Stat(filepath.Join(folder.Root, name)); !os.IsNotExist(err) {
+			t.Fatalf("spoofed symlink %s should not be imported into folder space (err=%v)", name, err)
+		}
+	}
+
+	// External space: neither symlink should be registered or opened.
+	if !a.openSystemFile(externalFile(t, "Solo.md", "# Solo\n")) {
+		t.Fatal("failed to open external file")
+	}
+	settle(tt)
+	ext := a.state.ActiveSpace()
+	if !ext.IsExternal() {
+		t.Fatalf("expected external space active, got %s", ext.Name)
+	}
+	before := len(ext.ExternalFiles)
+	if !tt.DropFiles(ui.Point{X: 300, Y: 18}, linkSecret, linkPDF) {
+		t.Fatal("window did not receive the drop in external space")
+	}
+	settle(tt)
+	if len(ext.ExternalFiles) != before {
+		t.Fatalf("spoofed symlink was registered in external space: %v", ext.ExternalFiles)
 	}
 }

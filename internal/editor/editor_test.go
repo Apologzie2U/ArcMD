@@ -732,6 +732,46 @@ func TestSlashMenuGridAndSearch(t *testing.T) {
 	}
 }
 
+func TestBlockMenuMovesFoldedSectionsTogether(t *testing.T) {
+	for _, action := range []string{"下移", "上移", "shortcut"} {
+		t.Run(action, func(t *testing.T) {
+			e, tt := newTester("# A\n\nBody A\n\n# B\n\nBody B\n")
+			focus(e, tt)
+			a, b := e.Doc.Blocks[0].ID, e.Doc.Blocks[2].ID
+			e.Engine.ToggleFold(a)
+			e.Engine.ToggleFold(b)
+			e.SetSelection(0, 0)
+			tt.Frame()
+			if len(e.handles) != 2 {
+				t.Fatal("expected two collapsed headings")
+			}
+			before := dragBlockTexts(e)
+			if action == "shortcut" {
+				tt.Key(ui.Alt, ui.KeyDown)
+			} else {
+				id := a
+				if action == "上移" {
+					id = b
+				}
+				e.OpenBlockMenu(id, "")
+				tt.Frame()
+				tt.Advance(150 * time.Millisecond)
+				if err := tt.Click(action); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tt.Frame()
+			if got := dragBlockTexts(e); !reflect.DeepEqual(got, []string{"B", "Body B", "A", "Body A"}) {
+				t.Fatalf("moving a heading split the section: %q", got)
+			}
+			e.Engine.Undo()
+			if got := dragBlockTexts(e); !reflect.DeepEqual(got, before) {
+				t.Fatalf("one undo did not restore both sections: %q", got)
+			}
+		})
+	}
+}
+
 func TestBlockMenuTurnsIndentsAndDeletes(t *testing.T) {
 	e, tt := newTester("First\n\nSecond")
 	focus(e, tt)

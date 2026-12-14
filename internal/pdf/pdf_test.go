@@ -210,3 +210,28 @@ func TestRegisteredBoldFontSelection(t *testing.T) {
 		}
 	}
 }
+
+func TestVectorPDFMathTzGuardrails(t *testing.T) {
+	render := func(targetW float64) string {
+		var out bytes.Buffer
+		w := NewWriter(&out, "Math Tz")
+		w.fm.sysFaces = nil
+		w.RegisterFontData(FontMath, false, false, goregular.TTF)
+		p := w.NewVectorPage(A4Width, A4Height)
+		p.DrawText("x", 50, 100, targetW, 16, TextStyle{Family: FontMath}, [4]uint8{0, 0, 0, 255})
+		if err := w.FinishVectorPage(p); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+	// Extreme target widths should fall back to unscaled 100.00 Tz.
+	if s := render(500); !strings.Contains(s, "100.00 Tz") {
+		t.Fatalf("expected extreme large math targetW to stay at 100.00 Tz, got stream without it")
+	}
+	if s := render(0.5); !strings.Contains(s, "100.00 Tz") {
+		t.Fatalf("expected extreme small math targetW to stay at 100.00 Tz, got stream without it")
+	}
+}

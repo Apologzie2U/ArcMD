@@ -1,13 +1,16 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/Ciao1019/ArcMD/internal/i18n"
 	"github.com/Ciao1019/ArcMD/internal/space"
+	"github.com/Ciao1019/ArcMD/internal/vault"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -201,6 +204,141 @@ func TestTourPlacement(t *testing.T) {
 	}
 }
 
+// Measure the whole card, including its buttons. The title alone can be
+// on screen even when the last line or the way on is outside the window.
+func checkTourCard(t *testing.T, tt *ui.Tester, step tourStep, w, h float32) ui.Rect {
+	t.Helper()
+	card, ok := tt.Find(i18n.T(step.title))
+	if !ok || card.W != tourCardWidth || card.H <= 0 || card.X < tourMargin-.5 || card.Y < tourMargin-.5 ||
+		card.X+card.W > w-tourMargin+.5 || card.Y+card.H > h-tourMargin+.5 {
+		t.Fatalf("%s: card %v outside %.0fx%.0f or missing", step.id, card, w, h)
+	}
+	if step.id == "welcome" || step.id == "done" {
+		if abs32(card.X+card.W/2-w/2) > .5 || abs32(card.Y+card.H/2-h/2) > .5 {
+			t.Fatalf("%s: card %v not centered in %.0fx%.0f", step.id, card, w, h)
+		}
+	}
+	return card
+}
+
+func TestTourFollowsWindowResize(t *testing.T) {
+	a, tt := newTourApp(t)
+	for _, i := range []int{0, 1, 2, 4, 7} {
+		a.tourGo(i - a.tour.step)
+		for _, sz := range []ui.Size{{Width: 1200, Height: 760}, {Width: 1200, Height: 480}, {Width: 930, Height: 540}} {
+			tt.Resize(sz.Width, sz.Height)
+			settleTour(tt)
+			step := tourSteps[i]
+			card := checkTourCard(t, tt, step, sz.Width, sz.Height)
+			if i == 0 || i == 7 {
+				continue
+			}
+			id := step.id
+			if id == "theme" {
+				id = "theme-card"
+			}
+			r := a.tourAnchors[id].Bounds()
+			hole := a.tour.hole
+			if !a.tour.holed || r.Empty() || hole.X > r.X+.5 || hole.Y > r.Y+.5 ||
+				hole.X+hole.W < r.X+r.W-.5 || hole.Y+hole.H < r.Y+r.H-.5 {
+				t.Fatalf("%s at %v: hole %v missed %v", id, sz, hole, r)
+			}
+			if id != "bookmarks" && card.X < hole.X+hole.W+tourGap-.5 {
+				t.Fatalf("%s at %v: card %v overlaps highlight %v", id, sz, card, hole)
+			}
+		}
+	}
+}
+
+func TestTourSmallWindow(t *testing.T) {
+	for _, lang := range i18n.Languages {
+		t.Run(lang, func(t *testing.T) {
+			a, tt := newTestApp(t)
+			defer tt.Close()
+			previous := i18n.Language()
+			defer func() {
+				a.prefs.Language = previous
+				a.applyLanguage()
+			}()
+			a.prefs.Language = lang
+			a.applyLanguage()
+			tt.SetLocale(lang)
+			tt.SetReduceMotion(true)
+			tt.Resize(640, 420)
+			a.startTour()
+			for i, step := range tourSteps {
+				settleTour(tt)
+				card := checkTourCard(t, tt, step, 640, 420)
+				next := "下一步"
+				switch step.id {
+				case "welcome":
+					next = "开始导览"
+				case "done":
+					next = "开始写作"
+				case "bookmarks":
+					// The card is deliberately inset over the full page.
+				default:
+					h := a.tour.hole
+					if !a.tour.holed || h.Empty() || card.X < h.X+h.W+tourGap-.5 {
+						t.Fatalf("%s: card %v and highlight %v", step.id, card, h)
+					}
+					if step.id == "theme" {
+						board := a.tourAnchors["theme-card"].Bounds()
+						if board.W < 180 || abs32(h.X-board.X+tourHolePad) > .5 || abs32(h.Y-board.Y+tourHolePad) > .5 {
+							t.Fatalf("theme preview %v not highlighted by %v", board, h)
+						}
+					}
+				}
+				next = i18n.T(next)
+				button, ok := tt.Find(next)
+				if !ok || button.Y+button.H > card.Y+card.H || button.X+button.W > card.X+card.W {
+					t.Fatalf("step %d: button %v outside card %v", i, button, card)
+				}
+				if err := tt.Click(next); err != nil {
+					t.Fatalf("%s: %v", step.id, err)
+				}
+			}
+			settleTour(tt)
+			if a.tour.open {
+				t.Fatal("tour did not finish")
+			}
+		})
+	}
+}
+
+func TestTourPinsAfterScrolling(t *testing.T) {
+	a, tt := newTestApp(t)
+	a.setSidebarWidth(380)
+	for i := range 35 {
+		if err := vault.Write(root(a), fmt.Sprintf("Note %02d.md", i), "# Note\n"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.refreshTree()
+	settleTour(tt)
+	tt.Scroll(ui.Point{X: 120, Y: 400}, 0, 350)
+	settleTour(tt)
+	if len(a.rows) == 0 || !a.rows[0].el.Shown().Empty() {
+		t.Fatal("first row did not scroll out of view")
+	}
+	a.startTour()
+	a.tourGo(5)
+	settleTour(tt)
+	card := checkTourCard(t, tt, tourSteps[5], 1200, 760)
+	h := a.tour.hole
+	header := a.tourAnchors["theme"].Bounds()
+	if !a.tour.holed || h.Y+tourHolePad < header.Y+header.H || h.H > a.sidebarRowHeight()+2*tourHolePad+.5 ||
+		card.X < h.X+h.W+tourGap-.5 {
+		t.Fatalf("highlight %v should point at a visible row below %v beside %v", h, header, card)
+	}
+	tt.Resize(640, 420)
+	settleTour(tt)
+	card = checkTourCard(t, tt, tourSteps[5], 640, 420)
+	if a.tour.holed || abs32(card.X+card.W/2-320) > .5 {
+		t.Fatalf("hidden sidebar left a highlight %v or shifted card %v", a.tour.hole, card)
+	}
+}
+
 func TestTourSnapshot(t *testing.T) {
 	dir := snapshotDir(t, "set ARCMD_SNAPSHOT to render the tour")
 	for _, dark := range []bool{false, true} {
@@ -241,7 +379,7 @@ func TestTourShowsTheThemeCard(t *testing.T) {
 	if !f.open || f.edit != "theme" || !f.cardOpen || !tt.HasText("给每个空间一身颜色") {
 		t.Fatalf("no theme card on its step: %+v", f)
 	}
-	card := a.tour.marks["theme-card"]
+	card := a.tourAnchors["theme-card"].Bounds()
 	if h := a.tour.hole; card.W < 300 || h.X > card.X || h.X+h.W < card.X+card.W || h.Y > card.Y || h.Y+h.H < card.Y+card.H {
 		t.Fatalf("the hole %v is not round the theme card %v", a.tour.hole, card)
 	}

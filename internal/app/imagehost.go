@@ -97,7 +97,7 @@ func invokeImageHostUpload(ctx context.Context, inst plugin.Instance, item pendi
 // uploadImagesViaHost uploads pasted or dropped images through the active
 // image-host plugin without writing anything inside the Space folder, and
 // inserts remote image URLs into d (falling back locally only if configured).
-func (a *App) uploadImagesViaHost(d *document, items []pendingImage, at int) {
+func (a *App) uploadImagesViaHost(d *document, items []pendingImage, at int, done func()) {
 	if d == nil || d.loadErr != nil || d.activeRichEditor() == nil || d.ed.ReadOnly || len(items) == 0 {
 		return
 	}
@@ -134,6 +134,9 @@ func (a *App) uploadImagesViaHost(d *document, items []pendingImage, at int) {
 	if err != nil {
 		st.err = err.Error()
 		finishLocalFallback(err)
+		if done != nil {
+			done()
+		}
 		return
 	}
 
@@ -182,6 +185,9 @@ func (a *App) uploadImagesViaHost(d *document, items []pendingImage, at int) {
 			a.notify("图床上传失败，已回退保存到本地：%v", lastErr)
 		case lastErr != nil:
 			st.err = lastErr.Error()
+		}
+		if done != nil {
+			done()
 		}
 	}
 

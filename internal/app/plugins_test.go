@@ -661,7 +661,7 @@ func escapeAppDAVPath(p string) string {
 	return "/" + strings.Join(segs, "/")
 }
 
-func installCloudSyncViaUI(t *testing.T, a *App, tt *ui.Tester) {
+func openCloudSyncInstallConfirm(t *testing.T, a *App, tt *ui.Tester) {
 	t.Helper()
 	wireCloudSyncMock(t, a)
 	a.openPlugins()
@@ -676,12 +676,35 @@ func installCloudSyncViaUI(t *testing.T, a *App, tt *ui.Tester) {
 	if len(a.installed) != 0 {
 		t.Fatal("plugin was installed before permission confirmation")
 	}
+}
+
+func installCloudSyncViaUI(t *testing.T, a *App, tt *ui.Tester) {
+	t.Helper()
+	openCloudSyncInstallConfirm(t, a, tt)
 	if err := tt.Click("下载并安装"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	if len(a.installed) != 1 || !a.installed[0].Enabled || !a.pluginsUI.settings.open {
 		t.Fatalf("install did not enable plugin and open settings: installed=%d, settingsOpen=%v", len(a.installed), a.pluginsUI.settings.open)
+	}
+}
+
+func TestPluginInstallAtMinimumDesktopSize(t *testing.T) {
+	a, tt := newTestApp(t)
+	openCloudSyncInstallConfirm(t, a, tt)
+	tt.Resize(640, 420)
+	settle(tt)
+
+	// The phone scrollbar used to intercept clicks along the button's right edge.
+	r, ok := tt.Find("下载并安装")
+	if !ok {
+		t.Fatal("missing install button")
+	}
+	tt.ClickAt(ui.Point{X: r.X + r.W - 6, Y: r.Y + r.H/2})
+	tt.Frame()
+	if a.pluginsUI.install.open || len(a.installed) != 1 {
+		t.Fatal("clicking the right edge of the install button did not install the plugin")
 	}
 }
 

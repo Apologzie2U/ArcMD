@@ -812,13 +812,17 @@ func (a *App) cardRow(key, label string, depth int) ui.Element {
 func libraryEmpty(icon *ui.SVG, title, detail string) {
 	c := ui.Current()
 	ink := libraryInk(c.Theme())
-	ui.Column().Key("library-empty").Style(style.Grow(1), style.Padding(0, 16, 0, 16), style.Align(style.Center)).Children(func() {
-		ui.Box().Style(style.Height(168), style.NoShrink(true))
+	ui.Column().Key("library-empty").Style(style.Grow(1), style.MinHeight(0), style.Padding(0, 16, 0, 16), style.Align(style.Center)).Children(func() {
+		// Keep the desktop offset, but let both margins give way equally
+		// when the keyboard leaves only a short area above the tab bar.
+		spacer := func() { ui.Box().Style(style.Height(0), style.Grow(1), style.MaxHeight(168)) }
+		spacer()
 		ui.Icon(icon).Style(style.FontSize(30), style.TextColor(ink.Alpha(0.45)))
 		ui.Box().Style(style.Height(12))
 		ui.Text(title).Style(style.FontSize(16), style.FontWeight(600), style.TextColor(ink.Alpha(0.9)), style.TextAlign(style.Center))
 		ui.Box().Style(style.Height(8))
 		ui.Text(detail).Style(style.FontSize(14), style.TextColor(ink.Alpha(0.7)), style.TextAlign(style.Center), style.MaxWidth(260))
+		spacer()
 	})
 }
 
@@ -831,7 +835,10 @@ func (a *App) libraryTrash() {
 	ink := libraryInk(t)
 	ui.Row().Key("trash-search").Style(style.Height(36), style.NoShrink(true), style.Margin(10, 8, 0, 7), style.Radius(10), style.Padding(0, 12, 0, 12), style.Gap(10), style.Align(style.Center), style.Background(librarySearch(t))).Children(func() {
 		ui.Icon(iconSearch).Style(style.FontSize(14), style.TextColor(ink.Alpha(0.5)))
-		a.textInput(&l.query).Placeholder(i18n.T("搜索最近删除…")).Style(style.Grow(1), style.MinWidth(0), style.Height(24), style.Padding(0), style.TextColor(ink.Alpha(0.82)), style.Background(style.Transparent), style.BorderWidth(0), style.BorderColor(style.Transparent), style.FontSize(14)).Label(i18n.T("搜索最近删除")).AutoFocus()
+		field := a.textInput(&l.query).Placeholder(i18n.T("搜索最近删除…")).Style(style.Grow(1), style.MinWidth(0), style.Height(24), style.Padding(0), style.TextColor(ink.Alpha(0.82)), style.Background(style.Transparent), style.BorderWidth(0), style.BorderColor(style.Transparent), style.FontSize(14)).Label(i18n.T("搜索最近删除"))
+		if !a.cfg.Phone {
+			field.AutoFocus()
+		}
 	})
 	type listing struct {
 		query, err string
@@ -925,6 +932,15 @@ func (a *App) trashRow(it trashbin.Item, now time.Time) {
 				ui.Text(docName(title)).Style(style.FontSize(14), style.TextColor(ink.Alpha(0.82)), style.SingleLine(true))
 				ui.Text(where+" · "+strings.TrimSpace(ago(it.Deleted, now))+i18n.T("删除")).Style(style.FontSize(12), style.TextColor(ink.Alpha(0.55)), style.SingleLine(true))
 			})
+			if a.cfg.Phone {
+				phoneButton(ui.Box(), "restore:"+it.ID, i18n.T("恢复 ")+name, func() {
+					acted = true
+					a.restoreDeleted(it)
+				}).Style(style.Width(48), style.NoShrink(true), style.Justify(style.Center)).Children(func() {
+					ui.Icon(iconUndo).Style(style.FontSize(19), style.TextColor(ink.Alpha(.78)))
+				})
+				return
+			}
 			forget := a.trashButton("forget", iconTrash, i18n.T("从列表移除 ")+name, i18n.T("只移除 ArcMD 保留的副本，系统废纸篓中的原件不受影响"), hovered)
 			forget.OnClick(func() {
 				acted = true

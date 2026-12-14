@@ -55,7 +55,13 @@ func paintTourArt(p *ui.Painter, r ui.Rect, id string, tl tourLook, since time.T
 		}
 		p.RepaintNext()
 	}
-	art.paint(&tourDraw{p: p, r: r, t: t, tl: tl})
+	d := &tourDraw{p: p, r: r, t: t, tl: tl}
+	if scale := min(r.H/tourArtHeight, r.W/(tourCardWidth-2)); scale < 1 {
+		cx, cy := r.X+r.W/2, r.Y+r.H/2
+		p.Transform(ui.Matrix{A: scale, D: scale, X: cx * (1 - scale), Y: cy * (1 - scale)}, func() { art.paint(d) })
+		return
+	}
+	art.paint(d)
 }
 
 // seg is how far t is from a to b, from 0 to 1.

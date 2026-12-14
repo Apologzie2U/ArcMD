@@ -8,6 +8,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"github.com/Ciao1019/ArcMD/internal/agent"
 	"github.com/Ciao1019/ArcMD/internal/app"
@@ -15,6 +16,12 @@ import (
 )
 
 func main() {
+	if runtime.GOOS == "android" || os.Getenv("ARCMD_PHONE_PREVIEW") == "1" {
+		if err := app.RunPhone(); err != nil {
+			fatalStartup("", "phone", err)
+		}
+		return
+	}
 	sysproxy.Install()
 	agent.UserAgent = "ArcMD/" + app.Version
 	// ARCMD_HOME keeps a development run's settings and spaces in one

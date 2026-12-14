@@ -318,7 +318,11 @@ func (vp *VectorPage) drawText(text string, glyph rune, x, baselineY, targetW, s
 	if targetW > 0 && totalW > 0.1 {
 		ratio := targetW / totalW
 		isMath := style.Family == FontMath || style.Family == FontMathItalic || style.Family == FontMathAMS
-		if isMath || (ratio >= 0.72 && ratio <= 1.08) {
+		if isMath {
+			if ratio >= 0.5 && ratio <= 2.0 {
+				tz = 100.0 * ratio
+			}
+		} else if ratio >= 0.72 && ratio <= 1.08 {
 			tz = 100.0 * ratio
 		}
 	}

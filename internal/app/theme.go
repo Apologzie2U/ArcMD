@@ -2843,3 +2843,9 @@ func sponsorColors(t *ui.Theme, l spaceLook) sponsorLook {
 		closeHover: black.Alpha(0.07),
 	}
 }
+
+// phoneField is translucent enough to keep the space gradient continuous
+// across the search bar and its recent-documents button.
+func phoneField(t *ui.Theme) style.Color {
+	return pick(t, white.Alpha(.38), white.Alpha(.10))
+}

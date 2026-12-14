@@ -233,11 +233,17 @@ func restoreDocZoomField(d *document, pos readingPosition) {
 	}
 }
 
-// preserveDocumentViewState carries per-document zoom and viewport state across
-// document reloads and external disk refreshes.
+// preserveDocumentViewState carries the reading lock and zoom across reloads.
 func preserveDocumentViewState(from, to *document) {
 	if from == nil || to == nil {
 		return
+	}
+	// A reload must never unlock the editor, including inherently read-only files.
+	if from.ed != nil && from.ed.ReadOnly && to.ed != nil && !to.ed.ReadOnly {
+		to.ed.SetReadOnly(true)
+	}
+	if from.isWhiteboard() && to.isWhiteboard() {
+		to.boardReadOnly = from.boardReadOnly
 	}
 	if from.baseZoom > 0 {
 		to.baseZoom = from.baseZoom

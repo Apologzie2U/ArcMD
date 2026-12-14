@@ -332,6 +332,9 @@ Drag documents into favorites or the pinned section to keep them at hand; right-
 
 // writeStarter writes the starter page at rel of the folder root.
 func (a *App) writeStarter(root, rel string) error {
+	if a.cfg.Phone {
+		return vault.Write(root, rel, a.formatNewMarkdown(phoneStarter()))
+	}
 	text := starter
 	switch {
 	case i18n.English():

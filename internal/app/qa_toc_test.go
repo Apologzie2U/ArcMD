@@ -230,6 +230,11 @@ func TestQAThreadTOCHoverExpandAndClickScrolls(t *testing.T) {
 	if !st.hovered {
 		t.Fatal("moving pointer over TOC did not set hovered=true")
 	}
+	if mid, _ := tt.Find("对话大纲"); mid.W >= 180 {
+		t.Fatalf("TOC snapped open (W=%.1f), want a width transition", mid.W)
+	}
+	tt.Advance(450 * time.Millisecond)
+	tt.Frame()
 	expandedRect, ok := tt.Find("对话大纲")
 	if !ok || expandedRect.W < 180 {
 		t.Fatalf("expanded TOC rect = %+v (ok=%v), want width >= 180", expandedRect, ok)
@@ -238,13 +243,24 @@ func TestQAThreadTOCHoverExpandAndClickScrolls(t *testing.T) {
 		t.Fatalf("expanded TOC missing labels; texts=%q", tt.Texts())
 	}
 
-	// 4. Clicking the first question scrolls s.list to row 0 and sets the 900ms lock.
+	// 4. Clicking the first question glides s.list to row 0 and sets the 900ms lock.
+	// The outline sits centered on the last entry, so scroll it to its top first.
+	st.scroll.SetY(0)
+	tt.Frame()
 	if err := tt.Click("第 1 轮问题"); err != nil {
 		t.Fatalf("click first TOC item: %v", err)
 	}
 	tt.Frame()
 	if st.activeID != "q-0" {
 		t.Fatalf("activeID after click = %q, want q-0", st.activeID)
+	}
+	if firstVis, _ := s.list.Visible(); firstVis == 0 {
+		t.Fatal("TOC click jumped to row 0 at once, want a smooth glide")
+	}
+	tt.Advance(600 * time.Millisecond)
+	tt.Frame()
+	if st.activeID != "q-0" {
+		t.Fatalf("activeID during click lock = %q, want q-0", st.activeID)
 	}
 	firstVis, _ := s.list.Visible()
 	if firstVis != 0 {
@@ -260,6 +276,8 @@ func TestQAThreadTOCHoverExpandAndClickScrolls(t *testing.T) {
 	if st.hovered {
 		t.Fatal("TOC stayed hovered after pointer moved away")
 	}
+	tt.Advance(450 * time.Millisecond)
+	tt.Frame()
 	collapsedAgain, ok := tt.Find("对话大纲")
 	if !ok || collapsedAgain.W >= 60 {
 		t.Fatalf("TOC did not collapse after pointer left: rect=%+v (ok=%v)", collapsedAgain, ok)
@@ -271,5 +289,19 @@ func TestQAThreadTOCHoverExpandAndClickScrolls(t *testing.T) {
 	tt.Frame()
 	if st.activeID != "q-0" {
 		t.Fatalf("activeID at top after lock expired = %q, want q-0", st.activeID)
+	}
+
+	// 7. Scrolling the conversation by hand moves the active entry with it.
+	s.list.ScrollToEnd()
+	tt.Frame()
+	tt.Frame()
+	if st.activeID != "a-7" {
+		t.Fatalf("activeID after scrolling to the end = %q, want a-7", st.activeID)
+	}
+	s.list.ScrollTo(6, style.Start)
+	tt.Frame()
+	tt.Frame()
+	if st.activeID == "a-7" || st.activeID == "q-0" {
+		t.Fatalf("activeID after scrolling to the middle = %q, want a middle entry", st.activeID)
 	}
 }

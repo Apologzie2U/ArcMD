@@ -121,7 +121,9 @@ func (e *Editor) MoveLines(delta int) bool {
 		return false
 	}
 	if len(e.blocks.ids) > 0 {
-		e.Engine.ShiftBlocks(e.BlockSelection(), delta)
+		if !e.Engine.ShiftBlocks(e.BlockSelection(), delta) {
+			return false
+		}
 		e.sync()
 		e.reveal = true
 		return true

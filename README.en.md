@@ -180,7 +180,7 @@ Download prebuilt packages from [GitHub Releases](https://github.com/Ciao1019/Ar
 
 ### Build from source
 
-Requires **Go 1.27.3** or newer (`GOTOOLCHAIN=auto` downloads the matching toolchain automatically):
+Requires **Go 1.27.5** or newer (`GOTOOLCHAIN=auto` downloads the matching toolchain automatically):
 
 ```sh
 git clone https://github.com/Ciao1019/ArcMD.git

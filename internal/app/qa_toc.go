@@ -23,12 +23,11 @@ const (
 	qaTOCClickLockDuration = 900 * time.Millisecond
 	qaTOCExpandedWidth     = float32(196)
 	qaTOCMaxHeight         = float32(340)
-	qaTOCCollapsedRowH     = float32(10)
-	qaTOCExpandedRowEstH   = float32(26)
-	qaTOCQuestionBarW      = float32(10)
-	qaTOCQuestionActiveW   = float32(14)
-	qaTOCAnswerBarW        = float32(7)
-	qaTOCAnswerActiveW     = float32(11)
+	qaTOCExpandedRowEstH   = float32(30)
+	qaTOCQuestionBarW      = float32(14)
+	qaTOCQuestionActiveW   = float32(22)
+	qaTOCAnswerBarW        = float32(10)
+	qaTOCAnswerActiveW     = float32(18)
 )
 
 var (
@@ -51,7 +50,6 @@ type qaTOCState struct {
 	lastReveal string
 	lockUntil  time.Time
 	hovered    bool
-	keyFocused bool
 	scroll     uistate.ScrollPosition
 }
 
@@ -274,15 +272,6 @@ func (a *App) qaThreadTOC(spaceID string, s *qaSession, rows []qaRow) {
 	}
 
 	st := qaTOCStateFor(s)
-	now := c.Now()
-	firstVis, _ := s.list.Visible()
-	atEnd := s.list.AtEnd()
-	activeID := resolveQATOCActiveID(items, st, now, atEnd, firstVis)
-	st.activeID = activeID
-	if now.Before(st.lockUntil) {
-		a.wakeModelAfter(st.lockUntil.Sub(now))
-	}
-
 	panelH := s.preview.panelRect.H
 	panelW := s.preview.panelRect.W
 	maxH := qaTOCMaxHeight
@@ -296,148 +285,186 @@ func (a *App) qaThreadTOC(spaceID string, s *qaSession, rows []qaRow) {
 		expW = min(qaTOCExpandedWidth, max(float32(120), panelW-24))
 	}
 
+	// The active entry follows the conversation as it scrolls: the memo reads
+	// the list's scroll position, and the model clock that ends a click lock.
+	picked := ui.NewSignal(0)
+	activeID := ui.NewMemo(func() string {
+		a.watchModel()
+		picked.Get()
+		if s.scroll != nil {
+			s.scroll.Y()
+		}
+		if s.list == nil {
+			return resolveQATOCActiveID(items, st, c.Now(), false, -1)
+		}
+		firstVis, _ := s.list.Visible()
+		return resolveQATOCActiveID(items, st, c.Now(), s.list.AtEnd(), firstVis)
+	})
+	isActive := func(id string) func() bool {
+		return func() bool { return activeID.Get() == id }
+	}
 	// Keep the active entry centered in the TOC scroll container when the
 	// active message changes (outside the click debounce lock).
-	if activeID != "" && activeID != st.lastReveal && !now.Before(st.lockUntil) {
-		st.lastReveal = activeID
-		if st.scroll.MaxY() > 0 {
-			for i, item := range items {
-				if item.id == activeID {
-					target := float32(i)*qaTOCExpandedRowEstH - maxH/2 + qaTOCExpandedRowEstH/2
-					if target < 0 {
-						target = 0
-					}
-					if target > st.scroll.MaxY() {
-						target = st.scroll.MaxY()
-					}
-					st.scroll.SetY(target)
-					break
-				}
-			}
+	ui.Watch(activeID.Get, func(id, _ string) {
+		st.activeID = id
+		if id == "" || id == st.lastReveal || c.Now().Before(st.lockUntil) {
+			return
 		}
+		st.lastReveal = id
+		revealQATOCItem(c, st, items, id, maxH)
+	})
+	selectItem := func(item qaTOCItem) {
+		a.selectQATOCItem(s, st, item, len(rows))
+		revealQATOCItem(c, st, items, item.id, maxH)
+		picked.Update(func(n int) int { return n + 1 })
 	}
 
 	t := c.Theme()
+	col := previewColors(t, a.look)
 	nav := ui.Column().Key("qa-toc-"+spaceID).Style(style.Position(style.Absolute), style.Right(2), style.Top(topOffset)).
 		Role(ui.RoleGroup).Label(i18n.T("对话大纲"))
 
+	// One tree for both looks, as Petrichor's .ftoc: hover or keyboard focus
+	// grows the labels and fades the card in while the ticks shrink away,
+	// all transitioned rather than swapped.
 	over := ui.NewSignal(st.hovered)
 	nav.OnHover(func(in bool) { st.hovered = in; over.Set(in) })
-	nav.Children(func() {
-		ui.DynamicOn(func() bool { return over.Get() || st.keyFocused }, func(expanded bool) {
-			body := ui.Column()
-			if expanded {
-				col := previewColors(t, a.look)
-				body.Style(style.Width(expW)).Style(style.Padding(8, 8)).Style(style.Radius(12)).
-					Style(style.Background(col.fill.Alpha(0.95))).Style(style.BorderWidth(1), style.BorderColor(col.hairline)).
-					Style(style.Shadow(style.BoxShadow{X: 0, Y: 8, Blur: 24, Spread: 0, Color: col.shadow})).Style(style.Overflow(style.Clip))
-			} else {
-				body.Style(style.Padding(6, 2)).Style(style.Align(style.End))
+	var rowEls []ui.Element
+	expanded := ui.NewMemo(func() bool {
+		if over.Get() {
+			return true
+		}
+		for _, el := range rowEls {
+			if el.FocusVisible() {
+				return true
 			}
+		}
+		return false
+	})
+	reduce := c.Preferences().ReduceMotion
+	ease := ui.CubicBezier(0.4, 0, 0.2, 1)
+	animate := func(el ui.Element, d time.Duration) {
+		if !reduce {
+			el.Style(style.Of(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: d, Ease: ease}, Colors: true, Shadow: true})))
+		}
+	}
+	// Sizes follow one animated progress through layout, as CSS max-width
+	// does, so the right-anchored outline grows leftward frame by frame.
+	open := ui.AnimateTo(func() float32 {
+		if expanded.Get() {
+			return 1
+		}
+		return 0
+	}, ui.Animation{Duration: 400 * time.Millisecond, Ease: ease})
+	on := func(opened, closed float32) func() float32 {
+		return func() float32 { return closed + (opened-closed)*open.Get() }
+	}
+	cardShadow := []style.BoxShadow{{X: 0, Y: 8, Blur: 32, Spread: 0, Color: col.shadow}}
+	noShadow := []style.BoxShadow{{X: 0, Y: 8, Blur: 32, Spread: 0, Color: col.shadow.Alpha(0)}}
+	fill, line := col.fill.Alpha(0.95), col.hairline
+	textW := expW - 18
 
-			anyKeyFocus := false
-			body.Children(func() {
-				scroll := ui.ScrollView().Key("qa-toc-scroll-"+spaceID).
-					TrackScroll(st.scroll.Track()).Style(style.MaxHeight(maxH), style.MinHeight(0))
-				if expanded {
-					scroll.Style(style.Width(expW - 16))
-				} else {
-					scroll.Style(style.Align(style.End))
+	nav.Children(func() {
+		body := ui.Column().Key("qa-toc-card").Style(style.Padding(8), style.Radius(12), style.BorderWidth(1), style.Overflow(style.Clip)).
+			Style(style.Background(func() style.Color {
+				if expanded.Get() {
+					return fill
 				}
-
-				scroll.Children(func() {
-					var listBox ui.Element
-					if expanded {
-						listBox = ui.Column().Key("qa-toc-open").Style(style.Gap(2))
-						if !c.Preferences().ReduceMotion {
-							listBox.Style(style.Of(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 140 * time.Millisecond, Ease: ui.EaseOut}, Position: true, Size: true, Colors: true, Shadow: true, Opacity: true, Pose: true}), style.Enter(style.X(6), style.Opacity(0))))
+				return fill.Alpha(0)
+			}), style.BorderColor(func() style.Color {
+				if expanded.Get() {
+					return line
+				}
+				return line.Alpha(0)
+			}), style.Shadow(func() []style.BoxShadow {
+				if expanded.Get() {
+					return cardShadow
+				}
+				return noShadow
+			}))
+		animate(body, 400*time.Millisecond)
+		body.Children(func() {
+			scroll := ui.ScrollView().Key("qa-toc-scroll-"+spaceID).
+				TrackScroll(st.scroll.Track()).ScrollbarAxes(false, true).
+				Style(style.MaxHeight(maxH), style.MinHeight(0), style.Width(on(textW, qaTOCQuestionActiveW)))
+			scroll.Children(func() {
+				ui.Column().Key("qa-toc-list").Style(style.Gap(6)).Children(func() {
+					for _, item := range items {
+						active := isActive(item.id)
+						lineW, activeW, indent := qaTOCQuestionBarW, qaTOCQuestionActiveW, float32(8)
+						ink, hot := style.Palette.Text.Alpha(.70), style.Palette.Text.Alpha(.90)
+						if item.isAnswer {
+							lineW, activeW, indent = qaTOCAnswerBarW, qaTOCAnswerActiveW, 20
+							ink, hot = style.Palette.Text.Alpha(.48), style.Palette.Text.Alpha(.76)
 						}
-					} else {
-						listBox = ui.Column().Key("qa-toc-bars").Style(style.Gap(6), style.Align(style.End))
-					}
-					listBox.Children(func() {
-						for _, item := range items {
-							active := item.id == activeID
-							if expanded {
-								row := ui.Row().Key(item.id).Style(style.Align(style.Center), style.Radius(6), style.Cursor(style.CursorPointer)).Focusable().
-									Role(ui.RoleButton).Label(item.label).AccessSelected(active)
-								if item.isAnswer {
-									row.Style(style.Padding(4, 8, 4, 20))
-								} else {
-									row.Style(style.Padding(4, 8, 4, 10))
-								}
-								overRow := hoverState(row)
-								if row.FocusVisible() {
-									anyKeyFocus = true
-								}
-								row.Style(style.Hover(style.Background(hoverFill(t))))
-								if active {
-									row.Style(style.Background(hoverFill(t)))
-								}
-								if active {
-									barColor := style.Palette.Text.Alpha(0.78)
-									row.DrawOver(func(p *ui.Painter, r ui.Rect) {
-										h := max(float32(0), r.H-8)
-										if h > 0 {
-											p.Fill(ui.Rect{X: r.X + 1, Y: r.Y + 4, W: 2, H: h}, barColor, 1)
-										}
-									})
-								}
-								ink, hot := style.Palette.Text.Alpha(.74), style.Palette.Text.Alpha(.90)
-								weight := 400
-								if active {
-									ink = style.Palette.Text.Alpha(.92)
-									hot = ink
-									weight = 500
-								} else if item.isAnswer {
-									ink = style.Palette.Text.Alpha(.50)
-									hot = style.Palette.Text.Alpha(.76)
-								}
-								row.Children(func() {
-									ui.Text(item.label).Style(style.FontSize(12), style.FontWeight(style.Weight(weight)), style.TextColor(hoverValue(overRow, ink, hot)), style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
-								})
-								row.OnClick(func() {
-									a.selectQATOCItem(s, st, item, len(rows))
-								})
-							} else {
-								barW := qaTOCQuestionBarW
-								if item.isAnswer {
-									barW = qaTOCAnswerBarW
-								}
-								if active {
-									if item.isAnswer {
-										barW = qaTOCAnswerActiveW
-									} else {
-										barW = qaTOCQuestionActiveW
-									}
-								}
-								row := ui.Row().Key(item.id).Style(style.Width(qaTOCQuestionActiveW), style.Height(qaTOCCollapsedRowH), style.Align(style.Center), style.Justify(style.End), style.Cursor(style.CursorPointer)).Focusable().
-									Role(ui.RoleButton).AccessSelected(active)
-								overRow := hoverState(row)
-								if row.FocusVisible() {
-									anyKeyFocus = true
-								}
-								barColor, hot := style.Palette.Text.Alpha(.20), style.Palette.Text.Alpha(.48)
-								if active {
-									barColor = style.Palette.Text.Alpha(.80)
-									hot = barColor
-								}
-								row.Children(func() {
-									ui.Box().Key("bar").Style(style.Width(barW), style.Height(2)).Style(style.Radius(1), style.Background(hoverValue(overRow, barColor, hot)))
-								})
-								row.OnClick(func() {
-									a.selectQATOCItem(s, st, item, len(rows))
-								})
+						row := ui.Row().Key(item.id).Style(style.Height(24), style.Padding(4, 0), style.Align(style.Center), style.Justify(style.End), style.Radius(6), style.Cursor(style.CursorPointer)).
+							Focusable().Role(ui.RoleButton).AccessSelected(active).Label(func() string {
+							if expanded.Get() {
+								return item.label
 							}
+							return ""
+						})
+						rowEls = append(rowEls, row)
+						overRow := hoverState(row)
+						hoverFillC := hoverFill(t)
+						row.Style(style.Background(func() style.Color {
+							if expanded.Get() && (active() || overRow.Get()) {
+								return hoverFillC
+							}
+							return hoverFillC.Alpha(0)
+						}))
+						if !reduce {
+							row.Style(style.Of(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 250 * time.Millisecond, Ease: ease}, Colors: true})))
 						}
-					})
+						markColor := style.Palette.Text.Alpha(0.78)
+						row.DrawOver(func(p *ui.Painter, r ui.Rect) {
+							if !ui.Untrack(func() bool { return expanded.Get() && active() }) {
+								return
+							}
+							if h := max(float32(0), r.H-8); h > 0 {
+								p.Fill(ui.Rect{X: r.X, Y: r.Y + 4, W: 2, H: h}, markColor, 1)
+							}
+						})
+						activeInk := style.Palette.Text.Alpha(.90)
+						lineC, lineHot, lineActive := style.Palette.Text.Alpha(.20), style.Palette.Text.Alpha(.48), style.Palette.Text.Alpha(.80)
+						row.Children(func() {
+							ui.Box().Key("indent").Style(style.Width(on(indent, 0)), style.NoShrink(true))
+							// Labels exist only while the card is opening or open, so the
+							// collapsed ticks carry no hidden text.
+							ui.Show(func() bool { return open.Get() > 0 }, func() {
+								label := ui.Text(item.label).Key("label").Style(style.FontSize(12), style.SingleLine(true), style.NoShrink(true)).
+									Style(style.Width(on(textW-indent-6, 0)), style.Opacity(on(1, 0)), style.FontWeight(func() style.Weight {
+										if active() {
+											return 500
+										}
+										return 400
+									}), style.TextColor(func() style.Color {
+										if active() {
+											return activeInk
+										}
+										return hoverValue(overRow, ink, hot)()
+									}))
+								animate(label, 400*time.Millisecond)
+							})
+							barW := ui.AnimateTo(func() float32 {
+								if active() {
+									return activeW
+								}
+								return lineW
+							}, ui.Animation{Duration: 350 * time.Millisecond, Ease: ease})
+							bar := ui.Box().Key("bar").Style(style.Height(2), style.Radius(1), style.NoShrink(true)).
+								Style(style.Width(func() float32 { return barW.Get() * (1 - open.Get()) }), style.Opacity(on(0, 1)), style.Background(func() style.Color {
+									if active() {
+										return lineActive
+									}
+									return hoverValue(overRow, lineC, lineHot)()
+								}))
+							animate(bar, 350*time.Millisecond)
+						})
+						row.OnClick(func() { selectItem(item) })
+					}
 				})
 			})
-
-			if anyKeyFocus != st.keyFocused {
-				st.keyFocused = anyKeyFocus
-				a.wakeModelAfter(0)
-			}
 		})
 	})
 }
@@ -450,7 +477,28 @@ func (a *App) selectQATOCItem(s *qaSession, st *qaTOCState, item qaTOCItem, rowC
 	if s.list != nil && item.rowIdx >= 0 && item.rowIdx < rowCount {
 		s.cancelWheel()
 		s.list.HoldPlace()
-		s.list.ScrollTo(item.rowIdx, style.Start)
+		s.list.ScrollTo(item.rowIdx, style.Start, ui.Smooth)
 	}
 	a.wakeModelAfter(qaTOCClickLockDuration)
+}
+
+// revealQATOCItem glides the outline's own scroll so the entry sits in the
+// middle of the card, as Petrichor's FloatingToc revealItem does.
+func revealQATOCItem(c *ui.Context, st *qaTOCState, items []qaTOCItem, id string, maxH float32) {
+	if st.scroll.MaxY() <= 0 {
+		return
+	}
+	for i, item := range items {
+		if item.id != id {
+			continue
+		}
+		target := float32(i)*qaTOCExpandedRowEstH - maxH/2 + qaTOCExpandedRowEstH/2
+		target = max(0, min(target, st.scroll.MaxY()))
+		if c.Preferences().ReduceMotion {
+			st.scroll.ScrollTo(st.scroll.X(), target)
+		} else {
+			st.scroll.ScrollTo(st.scroll.X(), target, ui.Smooth)
+		}
+		return
+	}
 }

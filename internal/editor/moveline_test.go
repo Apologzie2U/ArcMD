@@ -222,3 +222,29 @@ func TestMoveLineShortcutProtectsTableHeaderAndColumnSelection(t *testing.T) {
 		}
 	}
 }
+
+func TestMoveLinesBlockSelectionBoundaryReturnsFalse(t *testing.T) {
+	e, tt := newTester("first\n\nsecond")
+	focus(e, tt)
+	firstID := e.Doc.Blocks[0].ID
+	e.SelectBlocks(firstID, firstID)
+	tt.Frame()
+	e.reveal = false
+	if e.MoveLines(-1) {
+		t.Fatal("MoveLines(-1) at top boundary should return false")
+	}
+	if e.reveal {
+		t.Fatal("MoveLines(-1) at top boundary should not trigger reveal")
+	}
+
+	lastID := e.Doc.Blocks[len(e.Doc.Blocks)-1].ID
+	e.SelectBlocks(lastID, lastID)
+	tt.Frame()
+	e.reveal = false
+	if e.MoveLines(1) {
+		t.Fatal("MoveLines(1) at bottom boundary should return false")
+	}
+	if e.reveal {
+		t.Fatal("MoveLines(1) at bottom boundary should not trigger reveal")
+	}
+}

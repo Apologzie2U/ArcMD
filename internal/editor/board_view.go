@@ -358,7 +358,7 @@ func (b *Board) readOnlyChip(wb WhiteboardStyle, o BoardOptions) {
 func (b *Board) floatingToolIsland(wb WhiteboardStyle, o BoardOptions) {
 	t := o.Theme
 	ui.Row().Key("board-tool-bar-wrap").Style(s.Position(s.Absolute), s.Top(10), s.Left(8), s.Right(8), s.Justify(s.Center)).PassThrough(true).Children(func() {
-		bar := ui.Row().Key("board-tool-bar").Style(s.Height(38), s.Padding(0, 6, 0, 6), s.Gap(2), s.Radius(12), s.Align(s.Center), s.Background(wb.IslandFill), s.BorderWidth(1), s.BorderColor(wb.IslandBorder), s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 14, Spread: 0, Color: wb.IslandShadow}))
+		bar := ui.Row().Key("board-tool-bar").Style(s.MaxWidth(s.Percent(100)), s.Overflow(s.ScrollX), s.Height(38), s.Padding(0, 6, 0, 6), s.Gap(2), s.Radius(12), s.Align(s.Center), s.Background(wb.IslandFill), s.BorderWidth(1), s.BorderColor(wb.IslandBorder), s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 14, Spread: 0, Color: wb.IslandShadow}))
 		bar.Children(func() {
 			lockIcon := iconUnlocked
 			if b.ToolLocked {
@@ -478,7 +478,7 @@ func (b *Board) compactStyleBar(wb WhiteboardStyle, o BoardOptions) {
 	sharedGID := whiteboard.SharedGroupID(sel, b.editingGroupID)
 
 	ui.Row().Key("board-compact-style-wrap").Style(s.Position(s.Absolute), s.Top(54), s.Left(8), s.Right(8), s.Justify(s.Center)).PassThrough(true).Children(func() {
-		bar := ui.Row().Key("board-compact-style").Style(s.Height(32), s.Padding(0, 8, 0, 8), s.Gap(4), s.Radius(10), s.Align(s.Center), s.Background(wb.IslandFill), s.BorderWidth(1), s.BorderColor(wb.IslandBorder), s.Shadow(s.BoxShadow{X: 0, Y: 3, Blur: 10, Spread: 0, Color: wb.IslandShadow}))
+		bar := ui.Row().Key("board-compact-style").Style(s.MaxWidth(s.Percent(100)), s.Overflow(s.ScrollX), s.Height(32), s.Padding(0, 8, 0, 8), s.Gap(4), s.Radius(10), s.Align(s.Center), s.Background(wb.IslandFill), s.BorderWidth(1), s.BorderColor(wb.IslandBorder), s.Shadow(s.BoxShadow{X: 0, Y: 3, Blur: 10, Spread: 0, Color: wb.IslandShadow}))
 		bar.Children(func() {
 			if len(sel) > 0 || (b.Tool != ToolSelect && b.Tool != ToolHand && b.Tool != ToolEraser && b.Tool != ToolLaser) {
 				for _, name := range []string{"ink", "red", "green", "blue", "orange", "purple"} {

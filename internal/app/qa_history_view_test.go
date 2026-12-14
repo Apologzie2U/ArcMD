@@ -432,7 +432,10 @@ func TestQAHistoryAndTOCSnapshot(t *testing.T) {
 			}
 			tt.MoveTo(ui.Point{X: tocRect.X + tocRect.W/2, Y: tocRect.Y + tocRect.H/2})
 			tt.Frame()
-			tt.Advance(200 * time.Millisecond)
+			tt.Advance(150 * time.Millisecond)
+			tt.Frame()
+			savePNG(t, filepath.Join(dir, "qa-toc-mid-"+mode+".png"), tt)
+			tt.Advance(300 * time.Millisecond)
 			tt.Frame()
 			savePNG(t, filepath.Join(dir, "qa-toc-expanded-"+mode+".png"), tt)
 		})

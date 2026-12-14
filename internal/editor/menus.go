@@ -1165,7 +1165,7 @@ func (e *Editor) blockMenu(surface ui.Element) {
 							delta      int
 						}{{"bm-up", i18n.T("上移"), iconArrowUp, -1}, {"bm-down", i18n.T("下移"), iconArrowDown, 1}} {
 							hover(e.glassMenuRow(row.key, row.icon, mygostyle.Color{}, row.label, "", glassRowOpts{}, pal), "").OnClick(func() {
-								act(func() { e.Engine.MoveBlock(id, handle.index+row.delta) })()
+								act(func() { e.Engine.ShiftBlocks([]string{id}, row.delta) })()
 							})
 						}
 						glassMenuSeparator(pal)

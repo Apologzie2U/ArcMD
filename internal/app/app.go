@@ -62,6 +62,8 @@ type Config struct {
 	// documents and clears it once the first frame completes so a crash during
 	// restore does not trap subsequent launches in a crash loop.
 	StartupGuard bool
+	// Phone uses the touch shell and its local onboarding instead of desktop services.
+	Phone bool
 }
 
 // DefaultConfig returns the user's usual places: the system's
@@ -462,6 +464,10 @@ func New(cfg Config) (*App, error) {
 		a.notify("读取偏好设置失败，本次使用默认设置且不会覆盖原文件。%v", err)
 	}
 	a.systemLanguage = "zh-Hans"
+	if cfg.Phone {
+		a.systemLanguages = mygo.App.PreferredLanguages()
+		a.systemLanguage = i18n.Pick(a.systemLanguages)
+	}
 	a.applyLanguage()
 	st, err := a.store.Load()
 	if err != nil {
@@ -489,7 +495,9 @@ func New(cfg Config) (*App, error) {
 			return nil, err
 		}
 	}
-	a.startUpdates()
+	if !cfg.Phone {
+		a.startUpdates()
+	}
 	a.initPlugins()
 	a.reloadPlugins()
 	a.syncTree()
@@ -543,7 +551,7 @@ func New(cfg Config) (*App, error) {
 	}
 	// The tour shows until it was seen once. Preferences that cannot be
 	// saved could not remember that, and would show it at every launch.
-	if !a.prefs.TourSeen && !a.prefsBroken {
+	if !cfg.Phone && !a.prefs.TourSeen && !a.prefsBroken {
 		a.startTour()
 	}
 	return a, nil
@@ -551,6 +559,9 @@ func New(cfg Config) (*App, error) {
 
 // firstRun makes the Personal space with a welcome document.
 func (a *App) firstRun() error {
+	if a.cfg.Phone {
+		return a.firstPhoneSpace()
+	}
 	root := filepath.Join(a.cfg.DocumentsDir, "Personal")
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return err

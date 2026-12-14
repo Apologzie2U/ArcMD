@@ -101,12 +101,32 @@ func isImage(name string) bool {
 // pictures, folders included, are left out with a notice, as Markdown
 // has no attachments.
 func (a *App) insertImages(paths []string, at int) {
+	a.insertImagesFor(a.doc, paths, at, nil)
+}
+
+// Navigation after a mixed drop must run outside withDocument, even when the
+// image host replies synchronously or we fall back to a local attachment.
+func (a *App) insertImagesFor(d *document, paths []string, at int, done func()) {
+	var pending []pendingImage
+	if d == a.doc {
+		pending = a.insertLocalImages(paths, at)
+	} else if d != nil {
+		a.withDocument(d, func() { pending = a.insertLocalImages(paths, at) })
+	}
+	if len(pending) != 0 {
+		a.uploadImagesViaHost(d, pending, at, done)
+	} else if done != nil {
+		done()
+	}
+}
+
+func (a *App) insertLocalImages(paths []string, at int) []pendingImage {
 	if a.doc == nil || a.doc.isWhiteboard() || a.doc.isPDF() || a.doc.isBook() || a.doc.isMDZ() || a.doc.isDatabase() || a.doc.ed.ReadOnly {
-		return
+		return nil
 	}
 	d := a.doc
-	if d == nil || d.loadErr != nil || d.activeRichEditor() == nil {
-		return
+	if d.loadErr != nil || d.activeRichEditor() == nil {
+		return nil
 	}
 	autoUpload := a.imageHostAutoUploadEnabled()
 	var blocks []*model.Block
@@ -143,9 +163,7 @@ func (a *App) insertImages(paths []string, at int) {
 		a.notify("只能插入图片、PDF、HTML 或 EPUB（%s）：%s 未插入。", strings.Join(supported, "、"), strings.Join(skipped, "、"))
 	}
 	a.placeImages(blocks, at)
-	if len(toUpload) > 0 {
-		a.uploadImagesViaHost(d, toUpload, at)
-	}
+	return toUpload
 }
 
 // pasteImage saves a picture pasted from the clipboard beside the document
@@ -176,7 +194,7 @@ func (a *App) pasteImage(data []byte) {
 			alt:         i18n.T("粘贴的图片"),
 			contentType: contentType,
 			data:        data,
-		}}, -1)
+		}}, -1, nil)
 		return
 	}
 	rel, err := a.writeAsset(path.Dir(d.rel), fileName, data)

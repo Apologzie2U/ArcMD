@@ -568,7 +568,7 @@ func (a *App) editorOptionsFor(width float32, focus bool, d *document) editor.Op
 			return a.editorPluginMenuItems(hasSelection, run)
 		},
 		Attach:             func() { run(a.pickImages) },
-		DropFiles:          func(paths []string, at int) { run(func() { a.handleEditorFileDrop(paths, at) }) },
+		DropFiles:          func(paths []string, at int) { a.handleEditorFileDrop(d, paths, at) },
 		PasteImage:         func(data []byte) { run(func() { a.pasteImage(data) }) },
 		LoadImage:          func(url string) editor.ImageResource { return a.imageResourceFor(d, url) },
 		ProbeImage:         func(url string) editor.ImageResource { return a.probeImageResourceFor(d, url) },

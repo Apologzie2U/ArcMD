@@ -78,6 +78,18 @@ func isMarkdownFile(name string) bool {
 	return strings.EqualFold(filepath.Ext(name), ".md")
 }
 
+func sameImportableExt(a, b string) bool {
+	ea := strings.ToLower(filepath.Ext(a))
+	eb := strings.ToLower(filepath.Ext(b))
+	if ea == ".htm" {
+		ea = ".html"
+	}
+	if eb == ".htm" {
+		eb = ".html"
+	}
+	return ea == eb
+}
+
 func (a *App) setFileDropOver(kind fileDropKind, dir, name string) {
 	a.fileDrop.over = true
 	a.fileDrop.targetKind = kind
@@ -140,9 +152,43 @@ func existingSpaceRel(sp *space.Space, dir, src string) (string, bool) {
 // dir of sp (or registers dropped files in the external space), skipping
 // unsupported entries with a notice, then opens the first imported document.
 func (a *App) importDroppedFiles(sp *space.Space, dir string, paths []string) {
+	if !a.confirmFileDrop(nil, sp, paths, func() { a.importDroppedFiles(sp, dir, paths) }) {
+		return
+	}
 	if rel, _ := a.importDroppedPaths(sp, dir, paths); rel != "" {
 		a.openIn(sp, rel)
 	}
+}
+
+// Decide whether to leave the receiving editor before copying any files or
+// registering external ones. An unsupported drop should only produce a notice.
+func (a *App) confirmFileDrop(w *docWindow, sp *space.Space, paths []string, retry func()) bool {
+	if sp == nil || len(paths) == 0 || a.state.Get(sp.ID) != sp {
+		return false
+	}
+	if w != nil && (w.doc == nil || !slices.Contains(a.windows, w)) {
+		return false
+	}
+	if !a.autosaveEnabled() && !slices.ContainsFunc(paths, func(src string) bool {
+		info, err := os.Stat(src)
+		if err != nil {
+			return false
+		}
+		if info.IsDir() {
+			return !sp.IsExternal()
+		}
+		full, err := filepath.EvalSymlinks(src)
+		return err == nil && info.Mode().IsRegular() && isImportableDoc(src) && sameImportableExt(src, full)
+	}) {
+		return true
+	}
+	if w == nil {
+		return a.confirmNavigation(retry)
+	}
+	if !a.autosaveEnabled() {
+		return a.confirmLeaveDocs([]*document{w.doc}, retry)
+	}
+	return a.flushDocs([]*document{w.doc})
 }
 
 // importDroppedPaths imports a batch without navigating away from the editor.
@@ -151,9 +197,6 @@ func (a *App) importDroppedFiles(sp *space.Space, dir string, paths []string) {
 // on behalf of a later file.
 func (a *App) importDroppedPaths(sp *space.Space, dir string, paths []string) (string, int) {
 	if sp == nil || len(paths) == 0 {
-		return "", -1
-	}
-	if a.autosaveEnabled() && !a.flush() {
 		return "", -1
 	}
 	var created, skipped []string
@@ -190,15 +233,19 @@ func (a *App) importDroppedPaths(sp *space.Space, dir string, paths []string) (s
 			skipped = append(skipped, filepath.Base(src))
 			continue
 		}
+		full, err := filepath.Abs(src)
+		if err == nil {
+			full, err = filepath.EvalSymlinks(full)
+		}
+		if err != nil {
+			a.notify("导入 %s 失败。%v", filepath.Base(src), err)
+			continue
+		}
+		if !isImportableDoc(full) || !sameImportableExt(src, full) {
+			skipped = append(skipped, filepath.Base(src))
+			continue
+		}
 		if sp.IsExternal() {
-			full, err := filepath.Abs(src)
-			if err == nil {
-				full, err = filepath.EvalSymlinks(full)
-			}
-			if err != nil {
-				a.notify("导入 %s 失败。%v", filepath.Base(src), err)
-				continue
-			}
 			rels[i] = sp.AddExternal(full)
 			created = append(created, rels[i])
 			continue
@@ -351,7 +398,7 @@ func (a *App) pickAndImportFolder() {
 // drops retain explicit import semantics. Register the whole batch before
 // navigating once, so a pending save decision applies to the entire drop,
 // then open the batch's first document.
-func (a *App) handleWindowOrEditorFileDrop(sp *space.Space, dir string, paths []string) {
+func (a *App) handleWindowOrEditorFileDrop(w *docWindow, sp *space.Space, dir string, paths []string) {
 	if sp == nil || len(paths) == 0 {
 		return
 	}
@@ -369,6 +416,9 @@ func (a *App) handleWindowOrEditorFileDrop(sp *space.Space, dir string, paths []
 			}
 			if err == nil && isMarkdownFile(full) {
 				if info, err := os.Stat(full); err == nil && info.Mode().IsRegular() {
+					if w != nil && len(paths) == 1 && a.focusVisibleFile(info) {
+						return
+					}
 					if owner, rel := a.folderSpaceForFile(full); owner != nil {
 						if target == nil {
 							target, targetRel, firstMarkdown = owner, rel, i
@@ -392,11 +442,7 @@ func (a *App) handleWindowOrEditorFileDrop(sp *space.Space, dir string, paths []
 		}
 		imported[i] = p
 	}
-	if target == nil && len(external) == 0 {
-		a.importDroppedFiles(sp, dir, imported)
-		return
-	}
-	if !a.confirmNavigation(func() { a.handleWindowOrEditorFileDrop(sp, dir, paths) }) {
+	if !a.confirmFileDrop(w, sp, paths, func() { a.handleWindowOrEditorFileDrop(w, sp, dir, paths) }) {
 		return
 	}
 	var ext *space.Space
@@ -413,8 +459,18 @@ func (a *App) handleWindowOrEditorFileDrop(sp *space.Space, dir string, paths []
 		target, targetRel, firstMarkdown = ext, externalRel, firstExternal
 	}
 	if regularRel != "" && firstImport < firstMarkdown {
-		a.openIn(sp, regularRel)
-	} else if target != nil {
+		if w == nil {
+			a.openIn(sp, regularRel)
+			return
+		}
+		target, targetRel = sp, regularRel
+	}
+	if target == nil {
+		return
+	}
+	if w != nil {
+		a.openDroppedInWindow(w, target, targetRel)
+	} else {
 		a.showSystemDocument(target, targetRel)
 	}
 }
@@ -423,8 +479,26 @@ func (a *App) handleWindowOrEditorFileDrop(sp *space.Space, dir string, paths []
 // images keep inline insertion, .md files open in place, folders and
 // other importable docs import into the active space, and remaining drops fall
 // back to insertImages (PDF/book blocks or skip notice).
-func (a *App) handleEditorFileDrop(paths []string, at int) {
+func (a *App) handleEditorFileDrop(d *document, paths []string, at int) {
+	if d == nil || d.closed.Load() {
+		return
+	}
+	// Resolve the destination while the main document is still visible to
+	// residentDocument. Only inline edits use a temporary document context.
+	var w *docWindow
 	sp := a.state.ActiveSpace()
+	peek := a.dbPeek.open && a.dbPeek.doc == d
+	if !a.activateDocument(d) && !peek {
+		w = a.windowOf(d.space.ID, d.rel)
+		if w == nil || w.doc != d {
+			return
+		}
+		sp = d.space
+	}
+	dir := ""
+	if d.space == sp && path.Dir(d.rel) != "." {
+		dir = path.Dir(d.rel)
+	}
 	// In a picture drop, keep the existing inline PDF/book and skip-notice
 	// behavior. Route real Markdown files separately so they are not lost.
 	var markdown, others []string
@@ -443,15 +517,26 @@ func (a *App) handleEditorFileDrop(paths []string, at int) {
 		others = append(others, p)
 	}
 	switch {
-	case hasImage:
-		a.insertImages(others, at)
-		if len(markdown) != 0 {
-			a.handleWindowOrEditorFileDrop(sp, a.currentDir(), markdown)
-		}
-	case len(markdown) != 0 || hasFolder:
-		a.handleWindowOrEditorFileDrop(sp, a.currentDir(), paths)
+	case hasImage && len(markdown) != 0:
+		a.insertImagesFor(d, others, at, func() {
+			// A late upload may finish after a manual switch. Never navigate
+			// the user's new document or replace another pending save prompt.
+			if a.unsaved.open || d.closed.Load() {
+				return
+			}
+			if w != nil {
+				if w.doc != d {
+					return
+				}
+			} else if a.state.ActiveSpace() != sp || a.doc != d && !(peek && a.dbPeek.open && a.dbPeek.doc == d) {
+				return
+			}
+			a.handleWindowOrEditorFileDrop(w, sp, dir, markdown)
+		})
+	case !hasImage && (len(markdown) != 0 || hasFolder):
+		a.handleWindowOrEditorFileDrop(w, sp, dir, paths)
 	default:
-		a.insertImages(paths, at)
+		a.insertImagesFor(d, paths, at, nil)
 	}
 }
 

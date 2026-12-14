@@ -9,6 +9,7 @@ package app
 // do, follows renames and moves, and closing the window saves it.
 
 import (
+	"os"
 	"reflect"
 
 	"github.com/Ciao1019/ArcMD/internal/dbview"
@@ -58,9 +59,21 @@ func (a *App) openInWindow(sp *space.Space, rel string) {
 	if a.autosaveEnabled() && !a.flush() {
 		return
 	}
+	d := a.documentForWindow(sp, rel)
+	if d == nil {
+		return
+	}
+	w := &docWindow{doc: d}
+	w.win = a.makeWindow(docName(d.title()), func() { a.windowView(w) }, func() bool { return a.closeWindow(w) })
+	a.windows = append(a.windows, w)
+}
+
+// documentForWindow transfers an existing editor or loads a new one. The
+// caller installs it in the receiving window before retiring the old editor.
+func (a *App) documentForWindow(sp *space.Space, rel string) *document {
 	d := a.residentDocument(sp.ID, rel)
 	if d != nil {
-		// Keep d marked resident while moving it out of the main window into w.
+		// Keep d marked resident while detaching it from its previous owner.
 		a.movingDoc = d
 		defer func() { a.movingDoc = nil }()
 		// It leaves the main window, which shows what it showed before.
@@ -81,17 +94,62 @@ func (a *App) openInWindow(sp *space.Space, rel string) {
 		text, err := readDocSource(sp, rel)
 		if err != nil {
 			if a.noteMissingExternal(sp, rel, err) {
-				return
+				return nil
 			}
 			a.notify("无法打开 %s。%v", vault.Title(rel), err)
-			return
+			return nil
 		}
 		d = a.openDoc(sp, rel, text, false)
 		a.restoreReadingPosition(d)
 	}
-	w := &docWindow{doc: d}
-	w.win = a.makeWindow(docName(d.title()), func() { a.windowView(w) }, func() bool { return a.closeWindow(w) })
-	a.windows = append(a.windows, w)
+	return d
+}
+
+// A focus-only drop should not ask to discard either draft. Match the actual
+// file even if the space root uses a different spelling or a symlink.
+func (a *App) focusVisibleFile(info os.FileInfo) bool {
+	matches := func(d *document) bool {
+		if d == nil {
+			return false
+		}
+		open, err := os.Stat(d.fullPath())
+		return err == nil && os.SameFile(open, info)
+	}
+	for _, w := range a.windows {
+		if matches(w.doc) {
+			w.win.Focus()
+			return true
+		}
+	}
+	for _, d := range a.visibleDocuments() {
+		if matches(d) {
+			a.activateDocument(d)
+			a.showMainWindow()
+			return true
+		}
+	}
+	return false
+}
+
+func (a *App) openDroppedInWindow(w *docWindow, sp *space.Space, rel string) {
+	// A batch may select a document only after importing the other entries.
+	if other := a.windowOf(sp.ID, rel); other != nil {
+		other.win.Focus()
+		return
+	}
+	if d := a.residentDocument(sp.ID, rel); d != nil && (a.activateDocument(d) || a.dbPeek.open && a.dbPeek.doc == d) {
+		a.showMainWindow()
+		return
+	}
+	d := a.documentForWindow(sp, rel)
+	if d == nil {
+		return
+	}
+	old := w.doc
+	a.rememberReadingPosition(old)
+	w.doc = d
+	a.retireClosedDocuments(old)
+	a.modelChanged()
 }
 
 // makeWindow opens a system window titled title that shows view; closing

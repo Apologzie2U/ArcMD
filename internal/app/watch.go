@@ -338,7 +338,6 @@ func (a *App) replaceDoc(text string) {
 	d := a.openDoc(old.space, old.rel, text, old.source)
 	if old.isWhiteboard() && d.isWhiteboard() {
 		d.board.PreserveViewport(old.board)
-		d.boardReadOnly = old.boardReadOnly
 	} else if old.isPDF() && d.isPDF() {
 		zoom, fit := old.pdf.ViewState()
 		page, frac := old.pdf.Position()

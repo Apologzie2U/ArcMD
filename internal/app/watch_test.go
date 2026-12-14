@@ -60,6 +60,28 @@ func written(rel string) mygo.FileEvent { return mygo.FileEvent{Op: mygo.FileWri
 // conflictText is the bar's, not the toast's, which HasText would match too.
 const conflictText = "这里还有未保存的修改"
 
+func TestReloadPreservesReadingLock(t *testing.T) {
+	a, tt, w := watchApp(t)
+	before := a.doc
+	before.ed.SetReadOnly(true)
+	writeElsewhere(t, a, "Welcome.md", "# From disk")
+	w.fire(t, a, tt, written("Welcome.md"))
+	if a.doc == before || !strings.Contains(a.doc.text(), "From disk") || !a.doc.ed.ReadOnly {
+		t.Fatal("the file watch must refresh the text without unlocking the editor")
+	}
+	before = a.doc
+	a.reload()
+	tt.Frame()
+	if a.doc == before || !a.doc.ed.ReadOnly {
+		t.Fatal("manual reload cleared the reading lock")
+	}
+	a.doc.ed.SetReadOnly(false)
+	a.reload()
+	if a.doc.ed.ReadOnly {
+		t.Fatal("an unlocked document should remain editable")
+	}
+}
+
 // A document without edits follows its file.
 func TestWatchReloadsCleanDocument(t *testing.T) {
 	a, tt, w := watchApp(t)
