@@ -94,7 +94,7 @@ func parseMarkdownSourceMode(source string, forSearch, captureSpans bool) parsed
 		result.ImportSource = source
 	}
 
-	text, rawFM, fm, icon, cover, coverY, goal, headingNumbering := splitFrontmatter(source)
+	text, rawFM, fm, icon, cover, coverY, goal, headingNumbering, listNumbering := splitFrontmatter(source)
 	bodyOffset := len(source) - len(text)
 	result.Frontmatter = fm
 	result.Icon = icon
@@ -104,6 +104,7 @@ func parseMarkdownSourceMode(source string, forSearch, captureSpans bool) parsed
 	}
 	result.Goal = goal
 	result.HeadingNumbering = headingNumbering
+	result.ListNumbering = listNumbering
 
 	parsed := parser.New(arcmdMarkdownExtensions)
 	parsed.Set(text)
@@ -797,9 +798,9 @@ func buildStructuredBlocks(blocks []*document.Block, spans []rawSpan, text strin
 	return outBlocks, chunks
 }
 
-func splitFrontmatter(source string) (body, rawFM, userFM, icon, cover string, coverY float64, goal int, headingNumbering bool) {
+func splitFrontmatter(source string) (body, rawFM, userFM, icon, cover string, coverY float64, goal int, headingNumbering, listNumbering bool) {
 	if !strings.HasPrefix(source, "---\n") && !strings.HasPrefix(source, "---\r\n") {
-		return source, "", "", "", "", 0, 0, false
+		return source, "", "", "", "", 0, 0, false, false
 	}
 	lines := strings.SplitAfter(source, "\n")
 	end := len(lines[0])
@@ -815,7 +816,7 @@ func splitFrontmatter(source string) (body, rawFM, userFM, icon, cover string, c
 		fmLines = append(fmLines, strings.TrimRight(line, "\r\n"))
 	}
 	if !closed {
-		return source, "", "", "", "", 0, 0, false
+		return source, "", "", "", "", 0, 0, false, false
 	}
 	rawFM = strings.TrimRight(source[:end], "\r\n")
 	body = source[end:]
@@ -863,15 +864,22 @@ func splitFrontmatter(source string) (body, rawFM, userFM, icon, cover string, c
 		coverY = parsedCoverY
 	}
 	userFM = strings.TrimRight(strings.Join(kept, "\n"), "\r\n")
-	if strings.Contains(userFM, document.HeadingNumberingKey) {
+	if strings.Contains(userFM, document.HeadingNumberingKey) || strings.Contains(userFM, document.ListNumberingKey) {
 		metadata, _, _, _ := database.SplitFrontmatter("---\n" + userFM + "\n---")
-		if enabled, ok := metadata.Bool(document.HeadingNumberingKey); ok {
-			headingNumbering = enabled
+		var hasHeadings, hasLists bool
+		headingNumbering, hasHeadings = metadata.Bool(document.HeadingNumberingKey)
+		listNumbering, hasLists = metadata.Bool(document.ListNumberingKey)
+		if hasHeadings {
 			metadata.DeleteKeepingComments(document.HeadingNumberingKey)
+		}
+		if hasLists {
+			metadata.DeleteKeepingComments(document.ListNumberingKey)
+		}
+		if hasHeadings || hasLists {
 			userFM = metadata.Format()
 		}
 	}
-	return body, rawFM, userFM, icon, cover, coverY, goal, headingNumbering
+	return body, rawFM, userFM, icon, cover, coverY, goal, headingNumbering, listNumbering
 }
 
 func unquoteYAMLScalar(s string) string {
@@ -925,26 +933,29 @@ func exportFrontmatter(doc *document.Document) string {
 		fm = "---\n" + strings.Join(lines, "\n") + "\n---"
 	}
 	if doc.HeadingNumbering || strings.Contains(doc.Frontmatter, document.HeadingNumberingKey) {
-		fm = strings.TrimRight(updateNumberingMarkdown(fm, doc.HeadingNumbering), "\r\n")
+		fm = strings.TrimRight(updateNumberingMarkdown(fm, document.HeadingNumberingKey, doc.HeadingNumbering), "\r\n")
+	}
+	if doc.ListNumbering || strings.Contains(doc.Frontmatter, document.ListNumberingKey) {
+		fm = strings.TrimRight(updateNumberingMarkdown(fm, document.ListNumberingKey, doc.ListNumbering), "\r\n")
 	}
 	return fm
 }
 
 // Only the reserved entry is owned by the numbering command. Updating the
 // original mapping keeps unrelated page settings and user metadata verbatim.
-func updateNumberingMarkdown(source string, enabled bool) string {
+func updateNumberingMarkdown(source, key string, enabled bool) string {
 	if enabled && (strings.HasPrefix(source, "\n") || strings.HasPrefix(source, "\r\n")) {
 		// Reserve the blank separator consumed by SplitFrontmatter, so removing
 		// this new frontmatter later restores all the body's leading blank lines.
 		source = source[:strings.IndexByte(source, '\n')+1] + source
 	}
 	return database.ApplyFrontmatter(source, func(fm *database.FrontmatterDoc) {
-		if _, valid := fm.Bool(document.HeadingNumberingKey); !enabled && !valid {
+		if _, valid := fm.Bool(key); !enabled && !valid {
 			return // Preserve an unrecognized value until numbering is enabled.
 		}
-		fm.DeleteKeepingComments(document.HeadingNumberingKey)
+		fm.DeleteKeepingComments(key)
 		if enabled {
-			fm.Set(document.HeadingNumberingKey, database.FMValue{Kind: database.FMBool, Bool: true})
+			fm.Set(key, database.FMValue{Kind: database.FMBool, Bool: true})
 		}
 	})
 }
@@ -3148,11 +3159,23 @@ func exportWithSourceChunks(doc *document.Document, orig parsedMarkdown, buckets
 	if doc.Frontmatter == orig.doc.Frontmatter && doc.Icon == orig.doc.Icon &&
 		doc.Cover == orig.doc.Cover && doc.CoverY == orig.doc.CoverY && doc.Goal == orig.doc.Goal {
 		fm = orig.rawFrontmatter
-		if doc.HeadingNumbering != orig.doc.HeadingNumbering {
-			if sameBlockSliceSemantics(doc.Blocks, orig.doc.Blocks) {
-				return ensureTrailingNewline(updateNumberingMarkdown(doc.ImportSource, doc.HeadingNumbering))
+		headingChanged := doc.HeadingNumbering != orig.doc.HeadingNumbering
+		listChanged := doc.ListNumbering != orig.doc.ListNumbering
+		if headingChanged || listChanged {
+			bodyUnchanged := sameBlockSliceSemantics(doc.Blocks, orig.doc.Blocks)
+			if bodyUnchanged {
+				fm = doc.ImportSource
 			}
-			fm = strings.TrimRight(updateNumberingMarkdown(fm, doc.HeadingNumbering), "\r\n")
+			if headingChanged {
+				fm = updateNumberingMarkdown(fm, document.HeadingNumberingKey, doc.HeadingNumbering)
+			}
+			if listChanged {
+				fm = updateNumberingMarkdown(fm, document.ListNumberingKey, doc.ListNumbering)
+			}
+			if bodyUnchanged {
+				return ensureTrailingNewline(fm)
+			}
+			fm = strings.TrimRight(fm, "\r\n")
 		}
 	} else {
 		fm = exportFrontmatter(doc)
@@ -5001,7 +5024,8 @@ func stripTags(s string) string {
 
 func sameDocumentSemantics(a, b *document.Document) bool {
 	if a.Icon != b.Icon || a.Cover != b.Cover || a.CoverY != b.CoverY ||
-		a.Goal != b.Goal || a.HeadingNumbering != b.HeadingNumbering || a.Frontmatter != b.Frontmatter {
+		a.Goal != b.Goal || a.HeadingNumbering != b.HeadingNumbering || a.ListNumbering != b.ListNumbering ||
+		a.Frontmatter != b.Frontmatter {
 		return false
 	}
 	return sameBlockSliceSemantics(a.Blocks, b.Blocks)

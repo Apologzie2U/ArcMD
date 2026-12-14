@@ -2498,6 +2498,9 @@ func (e *Editor) blockLayouter(o Options, leafOf func(string) document.Leaf, hid
 		left, top, bottom, gap, shapeWidth := m.left, m.top, m.bottom, m.gap, m.shapeWidth
 		var number int
 		counters, number = document.AdvanceListCounters(b, counters)
+		if label, ok := e.layoutInputs.listNumbers[b.ID]; ok {
+			number = label.ordinal
+		}
 		if b.Kind == "numbered" && e.mapListNumber > 0 {
 			number = e.mapListNumber
 		}

@@ -27,13 +27,17 @@ import (
 // and footnotes, version 7 hand-drawn text annotations, version 8 toggle
 // blocks and the word goal, version 9 keyboard key marks, version 10 ordered
 // list start numbers, version 11 inline images, image heights, and text block
-// backgrounds, version 12 per-document heading numbering, and version 13
-// blockquotes with structured children. Older documents
+// backgrounds, version 12 per-document heading numbering, version 13
+// blockquotes with structured children, and version 14 hierarchical list
+// numbering. Older documents
 // are read and migrated in memory, and written back only when edited.
-const CurrentVersion = 13
+const CurrentVersion = 14
 
 // HeadingNumberingKey stores the page's numbering preference in Markdown frontmatter.
 const HeadingNumberingKey = "arcmd-heading-numbering"
+
+// ListNumberingKey stores the page's ordered-list numbering style in Markdown.
+const ListNumberingKey = "arcmd-list-numbering"
 
 // CoverGradients are the covers drawn rather than pictured, as
 // "gradient:name" in Document.Cover.
@@ -208,6 +212,8 @@ type Document struct {
 	Goal int `json:"goal,omitempty"`
 	// HeadingNumbering enables generated section numbers in the editor.
 	HeadingNumbering bool `json:"headingNumbering,omitempty"`
+	// ListNumbering enables hierarchical decimal markers for ordered lists.
+	ListNumbering bool `json:"listNumbering,omitempty"`
 	// Frontmatter holds user YAML frontmatter keys preserved across Markdown
 	// round-trips outside ArcMD's own page metadata.
 	Frontmatter string `json:"frontmatter,omitempty"`
@@ -553,6 +559,9 @@ func (d *Document) migrate() error {
 	if d.Version < 13 && hasBlockKind(d.Blocks, "blockquote") {
 		return errors.New("document: structured blockquotes require version 13")
 	}
+	if d.Version < 14 && d.ListNumbering {
+		return errors.New("document: hierarchical list numbering requires version 14")
+	}
 	d.Version = CurrentVersion
 	return nil
 }
@@ -681,6 +690,7 @@ func (dh *docHasher) docHeader(d *Document) {
 	dh.float64(d.CoverY)
 	dh.uint64(uint64(d.Goal))
 	dh.bool(d.HeadingNumbering)
+	dh.bool(d.ListNumbering)
 	dh.str(d.Frontmatter)
 	dh.str(d.ImportSource)
 	dh.uint64(uint64(len(d.Blocks)))
@@ -817,7 +827,7 @@ func SameDocument(a, b *Document) bool {
 	}
 	if a.Format != b.Format || a.Version != b.Version || a.Icon != b.Icon ||
 		a.Cover != b.Cover || a.CoverY != b.CoverY || a.Goal != b.Goal ||
-		a.HeadingNumbering != b.HeadingNumbering ||
+		a.HeadingNumbering != b.HeadingNumbering || a.ListNumbering != b.ListNumbering ||
 		a.Frontmatter != b.Frontmatter || a.ImportSource != b.ImportSource ||
 		len(a.Blocks) != len(b.Blocks) {
 		return false

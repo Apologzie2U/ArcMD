@@ -665,7 +665,7 @@ func (e *Editor) exportVectorMarker(
 			vp.FillRect(px(r.x-19.75), py(cy-2.5), 5*sx, 5*sy, 0, col)
 		}
 	case "numbered":
-		label := listNumber(max(1, r.number), r.leaf.Block.Indent) + "."
+		label := e.numberedMarkerLabel(r)
 		span := ui.Span{Text: label, Style: mygostyle.Of(mygostyle.FontSize(16), mygostyle.FontFeatures("tnum"))}
 		w, _ := textlayout.ShapeRichText([]ui.Span{span}, mygostyle.FontSize(16), 0).Size()
 		vp.DrawText(label, px(r.x-6-w), py(cy+5.5), float64(w)*sx, 16*sy, pdf.TextStyle{Family: pdf.FontSans}, col)

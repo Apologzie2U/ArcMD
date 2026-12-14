@@ -29,7 +29,14 @@ func (e *Editor) numberedMarkerLabel(r row) string {
 	if e.mapListNumber > 0 {
 		indent = e.mapListIndent
 	}
-	return listNumber(max(1, r.number), indent) + "."
+	return e.numberedMarkerWithOrdinal(r.leaf.Block.ID, indent, max(1, r.number))
+}
+
+func (e *Editor) numberedMarkerWithOrdinal(id string, indent, ordinal int) string {
+	if number, ok := e.layoutInputs.listNumbers[id]; ok {
+		return number.label(ordinal)
+	}
+	return listNumber(ordinal, indent) + "."
 }
 
 // The marker's right edge and line height are independent of text width.
@@ -184,7 +191,7 @@ func (e *Editor) listNumPopover(surface ui.Element) {
 		panel := ui.Column().Key("list-num-popover").Style(style.Position(style.Absolute), style.Left(x), style.Top(y), style.Width(popW), style.Padding(8), style.Gap(2), style.Background(e.page.Popover), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(6), style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 16, Spread: 0, Color: style.Palette.Text.Alpha(.12)})).Style(popoverTransition)
 		panel.Children(func() {
 			if showContinue {
-				hint := listNumber(prevNum+1, b.Indent) + "."
+				hint := e.numberedMarkerWithOrdinal(b.ID, b.Indent, prevNum+1)
 				e.menuRow("ln-continue", iconOrdered, e.page.CodeText, i18n.T("继续之前的编号"), hint, false).OnClick(func() {
 					e.Engine.ContinueListNumbering(b.ID)
 					e.sync()
@@ -194,7 +201,7 @@ func (e *Editor) listNumPopover(surface ui.Element) {
 				})
 			}
 			if showRestart {
-				hint := listNumber(1, b.Indent) + "."
+				hint := e.numberedMarkerWithOrdinal(b.ID, b.Indent, 1)
 				e.menuRow("ln-restart", iconSquarePlus, e.page.CodeText, i18n.T("开始新列表"), hint, false).OnClick(func() {
 					e.Engine.SetListStart(b.ID, 1)
 					e.sync()

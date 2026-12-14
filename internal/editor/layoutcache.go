@@ -11,6 +11,7 @@ type layoutInputs struct {
 	hidden         map[string]string
 	foldable       map[string]bool
 	headingNumbers map[string]string
+	listNumbers    map[string]hierarchicalListNumber
 }
 
 func (in *layoutInputs) refresh(engine *document.Engine, ready bool) {
@@ -20,4 +21,5 @@ func (in *layoutInputs) refresh(engine *document.Engine, ready bool) {
 	in.doc, in.revision = engine.Doc, engine.Revision()
 	in.hidden, in.foldable = engine.HiddenBlocks(), engine.Doc.FoldableBlocks()
 	in.headingNumbers = headingNumbers(engine.Doc)
+	in.listNumbers = hierarchicalListNumbers(engine.Doc)
 }

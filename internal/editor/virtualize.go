@@ -712,6 +712,11 @@ func (e *Editor) blockMetrics(b *document.Block, w float32, header bool) blockMe
 	case "bullet", "numbered", "task":
 		m.left = (24 + float32(b.Indent)*24) * z
 		m.bottom = 8 * z
+		if number, ok := e.layoutInputs.listNumbers[b.ID]; ok {
+			// Deep lists need room for a marker wider than the usual gutter.
+			extra := max(0, float32(len(number.label(number.ordinal)))*10+8-24) * z
+			m.left += min(extra, max(0, w-m.left-24*z))
+		}
 	case "toggle":
 		m.left = (20 + float32(b.Indent)*20) * z
 	}

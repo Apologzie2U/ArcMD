@@ -1254,13 +1254,13 @@ func (e *Editor) blockMenu(surface ui.Element) {
 							case "listnum":
 								_, curNum, prevNum, adjacent := e.listNumInfo(id)
 								if prevNum > 0 && (!adjacent || b.Start > 0) {
-									hint := listNumber(prevNum+1, b.Indent) + "."
+									hint := e.numberedMarkerWithOrdinal(b.ID, b.Indent, prevNum+1)
 									e.glassMenuRow("ln-side-continue", iconOrdered, mygostyle.Color{}, i18n.T("继续之前的编号"), hint, glassRowOpts{}, pal).OnClick(func() {
 										act(func() { e.Engine.ContinueListNumbering(id) })()
 									})
 								}
 								if curNum > 1 {
-									hint := listNumber(1, b.Indent) + "."
+									hint := e.numberedMarkerWithOrdinal(b.ID, b.Indent, 1)
 									e.glassMenuRow("ln-side-restart", iconSquarePlus, mygostyle.Color{}, i18n.T("开始新列表"), hint, glassRowOpts{}, pal).OnClick(func() {
 										act(func() { e.Engine.SetListStart(id, 1) })()
 									})

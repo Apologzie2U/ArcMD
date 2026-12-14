@@ -1644,6 +1644,8 @@ var en = map[string]string{
 	"纯文本大纲":          "Plain Text Outline",
 	"开启标题编号":         "Enable Heading Numbering",
 	"关闭标题编号":         "Disable Heading Numbering",
+	"开启多级列表编号":       "Enable Hierarchical List Numbering",
+	"关闭多级列表编号":       "Disable Hierarchical List Numbering",
 	"PNG 图片":         "PNG Image",
 	"导出分支为":          "Export Branch As",
 	"PNG 图片…":        "PNG Image…",

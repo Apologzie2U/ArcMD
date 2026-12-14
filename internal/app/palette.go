@@ -1131,6 +1131,12 @@ func (a *App) editorActions(cmd func(string, string, func())) {
 		numberingLabel = "关闭标题编号"
 	}
 	cmd(i18n.T(numberingLabel), "", after(func() { ed.SetHeadingNumbering(numbering) }))
+	listNumbering := !ed.Doc.ListNumbering
+	listNumberingLabel := "开启多级列表编号"
+	if !listNumbering {
+		listNumberingLabel = "关闭多级列表编号"
+	}
+	cmd(i18n.T(listNumberingLabel), "", after(func() { ed.SetListNumbering(listNumbering) }))
 	for _, n := range []int{500, 1000, 2000, 3000, 5000} {
 		cmd(fmt.Sprintf(i18n.T("字数目标：%d 字"), n), "", after(func() { ed.SetGoal(n) }))
 	}
