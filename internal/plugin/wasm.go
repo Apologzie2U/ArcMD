@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -73,6 +74,23 @@ type WASMHost struct {
 	closed bool
 }
 
+// wasmRuntimeConfig selects the wazero runtime configuration for goos.
+// On darwin, notarized release builds run under the Hardened Runtime without
+// unsigned-executable-memory entitlements. wazero's compiler maps anonymous
+// RW->RX pages without MAP_JIT, which passes its startup mprotect probe on
+// Apple Silicon but triggers SIGKILL (Code Signature Invalid / Invalid Page)
+// when compiled plugin code executes. Using the interpreter avoids dynamic
+// code generation while keeping Hardened Runtime intact.
+func wasmRuntimeConfig(goos string) wazero.RuntimeConfig {
+	var cfg wazero.RuntimeConfig
+	if goos == "darwin" {
+		cfg = wazero.NewRuntimeConfigInterpreter()
+	} else {
+		cfg = wazero.NewRuntimeConfig()
+	}
+	return cfg.WithMemoryLimitPages(wasmMemoryLimitPage).WithCloseOnContextDone(true)
+}
+
 // NewWASMHost initializes a wazero runtime with WASI (no filesystem or sockets)
 // and the permission-enforcing "arcmd" host module.
 func NewWASMHost(ctx context.Context, cfg HostConfig) (*WASMHost, error) {
@@ -83,7 +101,7 @@ func NewWASMHost(ctx context.Context, cfg HostConfig) (*WASMHost, error) {
 		defaultClient := &http.Client{Timeout: 60 * time.Second}
 		cfg.HTTPClient = func() *http.Client { return defaultClient }
 	}
-	rCfg := wazero.NewRuntimeConfig().WithMemoryLimitPages(wasmMemoryLimitPage).WithCloseOnContextDone(true)
+	rCfg := wasmRuntimeConfig(runtime.GOOS)
 	rt := wazero.NewRuntimeWithConfig(ctx, rCfg)
 	if _, err := wasi_snapshot_preview1.Instantiate(ctx, rt); err != nil {
 		_ = rt.Close(ctx)
