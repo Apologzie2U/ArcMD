@@ -181,6 +181,30 @@ func TestMoreMenuWithoutUsableDocument(t *testing.T) {
 	}
 }
 
+func TestDecodePastedURLsSetting(t *testing.T) {
+	a, tt := newTestApp(t)
+	a.openSettings(tabGeneral)
+	settle(tt)
+	const label = "粘贴时解码链接文字"
+	row, ok := tt.Find(label)
+	if !ok {
+		t.Fatal("missing link decoding setting")
+	}
+	tt.Scroll(ui.Point{X: row.X + 8, Y: 340}, 0, row.Y-340)
+	settle(tt)
+	for _, want := range []bool{true, false} {
+		tt.Click(label)
+		settle(tt)
+		loaded, err := a.prefStore.Load()
+		if err != nil || loaded.DecodePastedURLs != want {
+			t.Fatalf("saved DecodePastedURLs = %v, want %v, err = %v", loaded.DecodePastedURLs, want, err)
+		}
+		if dir := os.Getenv("ARCMD_SNAPSHOT"); dir != "" && want {
+			saveSnapshotPNG(t, filepath.Join(dir, "settings-decode-urls.png"), tt)
+		}
+	}
+}
+
 // TestSettingsSnapshot renders the ⋯ menu and each settings tab, for review.
 func TestSettingsSnapshot(t *testing.T) {
 	dir := snapshotDir(t, "set ARCMD_SNAPSHOT to render the settings")

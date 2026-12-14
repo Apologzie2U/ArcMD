@@ -404,9 +404,10 @@ type Editor struct {
 	column float32
 	// complete is the list of emoji and mentions being typed (complete.go);
 	// autoSpace puts a space between Chinese and Latin text as it is typed.
-	complete      completion
-	autoSpace     bool
-	copyPlainText bool
+	complete         completion
+	autoSpace        bool
+	copyPlainText    bool
+	decodePastedURLs bool
 	// goalEditing shows the box that takes a word goal of the writer's own.
 	goalEditing bool
 	goalText    string
@@ -895,8 +896,9 @@ type Options struct {
 	// clipboard during standard copy and omits external HTML/Markdown formats
 	// so external apps paste plain text while ArcMD keeps fragmentFormat for
 	// in-app rich paste.
-	CopyPlainText bool
-	PreviewWiki   func(name string) WikiPreview
+	CopyPlainText    bool
+	DecodePastedURLs bool
+	PreviewWiki      func(name string) WikiPreview
 	// Footer, when set, draws below the document, in the page's text
 	// column: the host's backlinks.
 	Footer func()
@@ -1203,6 +1205,7 @@ func View(e *Editor, o Options) ui.Element {
 		o = mount.options
 		e.asyncPDF = o.AsyncPDF && !c.Instant()
 		e.noAutoPair, e.autoSpace, e.copyPlainText, e.codeNoWrap = o.NoAutoPair, o.AutoSpace, o.CopyPlainText, o.CodeNoWrap
+		e.decodePastedURLs = o.DecodePastedURLs
 		e.noCodeAutoFormat = o.NoCodeAutoFormat
 		e.codeMaxHeight, e.imageMaxHeight = o.CodeMaxHeight, o.ImageMaxHeight
 		if e.ReadOnly {

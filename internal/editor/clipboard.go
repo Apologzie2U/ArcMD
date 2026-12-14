@@ -1,9 +1,13 @@
 package editor
 
 import (
+	"net/url"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/Ciao1019/ArcMD/internal/document"
 	"github.com/egoist/mygo/transfer"
@@ -460,6 +464,17 @@ func (e *Editor) pasteSelection(read func() string) {
 				return
 			}
 		}
+		if e.decodePastedURLs && style.Link == "" && e.Anchor == e.Caret {
+			if label := pastedURLLabel(text); label != text {
+				e.UnmarkText()
+				doc := document.New()
+				style.Link = text
+				doc.Blocks[0].Runs[0] = document.Run{Text: label, Style: style}
+				e.Engine.Paste(doc)
+				e.sync()
+				return
+			}
+		}
 		if doc := ImportMarkdown(text); rich(doc) {
 			e.UnmarkText()
 			e.Engine.Paste(doc)
@@ -471,6 +486,31 @@ func (e *Editor) pasteSelection(read func() string) {
 		text = e.autoFormatCodePaste(text)
 	}
 	e.Buffer.ReplaceText(nil, text)
+}
+
+// Match one escaped non-ASCII UTF-8 character at a time. Keep ASCII escapes
+// such as %2F and %26 intact so the label still shows URL boundaries.
+var escapedURLRune = regexp.MustCompile(`(?i)%[c-f][0-9a-f](?:%[89ab][0-9a-f]){1,3}`)
+
+func pastedURLLabel(text string) string {
+	if !strings.Contains(text, "%") || (!strings.HasPrefix(text, "https://") && !strings.HasPrefix(text, "http://")) {
+		return text
+	}
+	if end, ok := scanMarkdownBareURL(text, 0); !ok || end != len(text) {
+		return text
+	}
+	u, err := url.Parse(text)
+	if err != nil || u.Hostname() == "" || u.User != nil {
+		return text
+	}
+	return escapedURLRune.ReplaceAllStringFunc(text, func(s string) string {
+		decoded, err := url.PathUnescape(s)
+		r, size := utf8.DecodeRuneInString(decoded)
+		if err != nil || size != len(decoded) || !unicode.IsPrint(r) || r == utf8.RuneError {
+			return s
+		}
+		return decoded
+	})
 }
 
 // Some editors offer both Markdown and an HTML code block displaying its

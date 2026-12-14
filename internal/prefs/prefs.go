@@ -94,7 +94,8 @@ type Prefs struct {
 	// CopyPlainText strips Markdown formatting and omits external HTML/Markdown
 	// pasteboard formats on standard copy while keeping ArcMD's internal
 	// fragment format for in-app rich paste.
-	CopyPlainText bool `json:"copyPlainText,omitempty"`
+	CopyPlainText    bool `json:"copyPlainText,omitempty"`
+	DecodePastedURLs bool `json:"decodePastedURLs,omitempty"`
 	// CodeNoWrap disables soft wrapping in code blocks by default so long
 	// lines scroll horizontally instead.
 	CodeNoWrap bool `json:"codeNoWrap,omitempty"`

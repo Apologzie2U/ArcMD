@@ -51,12 +51,16 @@ func TestReadingPreferencesDefaultsAndRoundTrip(t *testing.T) {
 	if p.ReadingSize() != 16 || p.ReadingLine() != 1.625 {
 		t.Fatal("reading defaults")
 	}
+	if p.DecodePastedURLs {
+		t.Fatal("URL decoding should default to off")
+	}
+	p.DecodePastedURLs = true
 	p.FontSize, p.LineHeight, p.NoAutoPair = 22, 1.9, true
 	if err := s.Save(p); err != nil {
 		t.Fatal(err)
 	}
 	q, err := s.Load()
-	if err != nil || q.FontSize != 22 || q.LineHeight != 1.9 || !q.NoAutoPair {
+	if err != nil || q.FontSize != 22 || q.LineHeight != 1.9 || !q.NoAutoPair || !q.DecodePastedURLs {
 		t.Fatal(q, err)
 	}
 	os.WriteFile(s.Path, []byte(`{"version":1,"fontSize":9999,"lineHeight":-2}`), 0600)

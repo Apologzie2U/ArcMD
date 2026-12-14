@@ -10,6 +10,39 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestDecodePastedURLs(t *testing.T) {
+	const raw = "https://example.org/%E4%B8%AD%E6%96%87%2F?q=%E6%97%A5+%26#%ED%95%9C"
+	const want = "https://example.org/中文%2F?q=日+%26#한"
+	for _, enabled := range []bool{false, true} {
+		e, tt := newTester("")
+		changeOptions(e, func(o *Options) { o.DecodePastedURLs = enabled })
+		focus(e, tt)
+		tt.SetClipboard(raw)
+		tt.Key(ui.Cmd, ui.KeyV)
+		if !enabled {
+			if got := e.Doc.Blocks[0].Text(); got != raw {
+				t.Fatalf("disabled paste = %q", got)
+			}
+			continue
+		}
+		for _, doc := range []*document.Document{e.Doc, ImportMarkdown(ExportMarkdown(e.Doc))} {
+			runs := doc.Blocks[0].Runs
+			if len(runs) != 1 || runs[0].Text != want || runs[0].Style.Link != raw {
+				t.Fatalf("unexpected pasted link: %+v", runs)
+			}
+		}
+		tt.Key(ui.Cmd, ui.KeyZ)
+		if e.Doc.Blocks[0].Text() != "" {
+			t.Fatal("undo did not remove the whole link")
+		}
+	}
+	for _, text := range []string{"text " + raw, "[title](" + raw + ")", "https://example.org/%E2%80%AE%FF", "https://example.org/%25E4%25B8%25AD"} {
+		if got := pastedURLLabel(text); got != text {
+			t.Errorf("unexpected decoding of %q: %q", text, got)
+		}
+	}
+}
+
 func TestMultilinePasteCaretAndContinuedTyping(t *testing.T) {
 	first := strings.Repeat("第一段文字会在页面中自动换行。", 4)
 	last := strings.Repeat("最后一段也会换行，光标应该停在整段末尾。", 6) + "😀"

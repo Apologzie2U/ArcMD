@@ -1405,9 +1405,11 @@ var en = map[string]string{
 	// Copy as Plain Text
 	"复制为纯文本":             "Copy as Plain Text",
 	"默认复制去除 Markdown 格式": "Copy without Markdown formatting by default",
+	"粘贴时解码链接文字":          "Decode link text on paste",
+	"粘贴单个网址时显示可读的中文等字符，保留原始链接地址。":                "Show readable characters such as Chinese when pasting a single URL. The link keeps its original address.",
 	"常规复制到其他应用时去除列表符号、标题与样式标记；在 ArcMD 内粘贴仍保留格式。": "Strip list markers, headings, and styling when copying to other apps; pasting inside ArcMD still preserves formatting.",
-	"开启默认复制去除 Markdown 格式": "Enable Plain-Text Copy by Default",
-	"关闭默认复制去除 Markdown 格式": "Disable Plain-Text Copy by Default",
+	"开启默认复制去除 Markdown 格式":                       "Enable Plain-Text Copy by Default",
+	"关闭默认复制去除 Markdown 格式":                       "Disable Plain-Text Copy by Default",
 
 	// Plugins & Cloud Sync
 	"搜索插件…":                  "Search plugins…",

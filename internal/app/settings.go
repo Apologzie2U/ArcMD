@@ -762,6 +762,8 @@ func (a *App) settingsGeneral(pal settingsLook) {
 	settingsDivider(pal)
 	settingsToggleRow(pal, "copy-plain-text", i18n.T("默认复制去除 Markdown 格式"), i18n.T("常规复制到其他应用时去除列表符号、标题与样式标记；在 ArcMD 内粘贴仍保留格式。"), &a.prefs.CopyPlainText, a.savePrefs)
 	settingsDivider(pal)
+	settingsToggleRow(pal, "decode-pasted-urls", i18n.T("粘贴时解码链接文字"), i18n.T("粘贴单个网址时显示可读的中文等字符，保留原始链接地址。"), &a.prefs.DecodePastedURLs, a.savePrefs)
+	settingsDivider(pal)
 	codeWrap := !a.prefs.CodeNoWrap
 	settingsToggleRow(pal, "code-wrap", i18n.T("代码块自动换行"), i18n.T("关闭后长代码行横向滚动，也可在单个代码块右上角单独切换。"), &codeWrap, func() {
 		a.prefs.CodeNoWrap = !codeWrap
