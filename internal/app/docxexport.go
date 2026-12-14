@@ -88,15 +88,16 @@ type docxExport struct {
 	busy      bool
 	cancelled atomic.Bool
 
-	source  *document
-	root    string
-	dir     string
-	title   string
-	now     time.Time
-	doc     *model.Document
-	theme   *ui.Theme
-	page    editor.Page
-	palette docx.Palette
+	source                     *document
+	root                       string
+	dir                        string
+	title                      string
+	now                        time.Time
+	doc                        *model.Document
+	theme                      *ui.Theme
+	page                       editor.Page
+	palette                    docx.Palette
+	fontFamily, codeFontFamily string
 
 	tasks   []docxRenderTask
 	taskIdx int
@@ -209,6 +210,8 @@ func (a *App) exportDOCX() {
 		theme:             documentTheme(false),
 		page:              pageStyle(false),
 		palette:           docxLightPalette(),
+		fontFamily:        a.prefs.FontFamily,
+		codeFontFamily:    a.prefs.CodeFontFamily,
 		mermaids:          make(map[string]preloadedMediaResult),
 		whiteboardsInline: make(map[string]preloadedMediaResult),
 		whiteboardsURL:    make(map[string]preloadedMediaResult),
@@ -378,6 +381,8 @@ func (job *docxExport) buildDOCXOptions() docx.Options {
 		Palette:         job.palette,
 		ShowPageNumbers: true,
 		EastAsiaLang:    docxEastAsiaLang(),
+		FontFamily:      job.fontFamily,
+		CodeFontFamily:  job.codeFontFamily,
 		Cancelled:       func() bool { return job.cancelled.Load() },
 		MathOMML:        tex.ToOMML,
 		RenderMathPNG: func(src string, display bool) (*docx.RenderedMedia, error) {

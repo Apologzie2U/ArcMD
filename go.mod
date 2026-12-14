@@ -4,7 +4,7 @@ go 1.27.5
 
 godebug winsymlink=0
 
-require github.com/go-text/typesetting v0.3.5 // indirect
+require github.com/go-text/typesetting v0.3.5
 
 require (
 	github.com/ebitengine/purego v0.11.1

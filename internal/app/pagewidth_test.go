@@ -149,6 +149,7 @@ func TestPageWidthMoreMenuSettingsPaletteAndFocus(t *testing.T) {
 	// Settings Appearance segmented choice stays in sync and reset clears it.
 	a.openSettings(tabAppearance)
 	tt.Frame()
+	scrollSettingsTo(t, tt, "页面宽度")
 	if err := tt.Click("宽"); err != nil {
 		t.Fatal(err)
 	}

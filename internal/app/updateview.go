@@ -832,6 +832,8 @@ func (a *App) whatsNewDocumentView(cardWidth float32) {
 		Zoom:            a.pageZoom(),
 		OnZoom:          a.setPageZoom,
 		FontFamily:      a.prefs.BodyFamily(),
+		CodeFontFamily:  a.prefs.CodeFamily(),
+		FontRevision:    a.fonts.revision,
 		DocTitle:        a.whatsNewTitle(),
 		HideFrontmatter: true,
 		Column:          a.prefs.Column(),
@@ -875,6 +877,8 @@ func (a *App) whatsNewDocumentView(cardWidth float32) {
 				updated.LineHeight = a.prefs.ReadingLine()
 				updated.Zoom = a.pageZoom()
 				updated.FontFamily = a.prefs.BodyFamily()
+				updated.CodeFontFamily = a.prefs.CodeFamily()
+				updated.FontRevision = a.fonts.revision
 				updated.Column = a.prefs.Column()
 				updated.FullWidth = a.prefs.FullWidth()
 				updated.CopyPlainText = a.prefs.CopyPlainText

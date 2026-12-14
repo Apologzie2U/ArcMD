@@ -688,7 +688,7 @@ func (e *Editor) blockMetrics(b *document.Block, w float32, header bool) blockMe
 			}
 		}
 	case "code", "raw", "math":
-		m.font.Family, m.font.Size, m.font.LineHeight = "monospace", 14*z, 22.0/14
+		m.font.Family, m.font.Size, m.font.LineHeight = e.codeFamily(), 14*z, 22.0/14
 		m.gap = 8 * z
 		m.left, m.right, m.top, m.bottom = 20*z, 20*z, 16*z, 16*z+m.gap
 		if b.Kind == "code" {
@@ -795,7 +795,7 @@ func (e *Editor) blockSpans(b *document.Block, font textlayout.Font, header bool
 			attrs = append(attrs, mygostyle.FontWeight(mygostyle.Weight(weight)), mygostyle.TextColor(pg.InlineText))
 		}
 		if style.Code {
-			attrs = append(attrs, mygostyle.Font("monospace"), mygostyle.FontSize(font.Size*.875), mygostyle.Background(pg.InlineFill), mygostyle.Radius(4), mygostyle.TextColor(pg.InlineText))
+			attrs = append(attrs, mygostyle.Font(e.codeFamily()), mygostyle.FontSize(font.Size*.875), mygostyle.Background(pg.InlineFill), mygostyle.Radius(4), mygostyle.TextColor(pg.InlineText))
 		}
 		if style.Link != "" {
 			attrs = append(attrs, mygostyle.TextColor(theme.Accent), mygostyle.Underline(style.Underline), mygostyle.DecorationColor(theme.Accent.Alpha(.35)))
@@ -920,14 +920,14 @@ func (e *Editor) estimateBlockHeight(b *document.Block, font textlayout.Font, sh
 	avail := shapeWidth
 	if noWrap {
 		avail = -shapeWidth
-	} else if font.Family != "monospace" {
+	} else if font.Family != e.codeFamily() {
 		// Word-boundary wrapping breaks slightly earlier than glyph sums.
 		avail *= 0.94
 	}
 	avail = max(16, avail)
 	lines := 1
 	curW := float32(0)
-	baseMono := font.Family == "monospace"
+	baseMono := font.Family == e.codeFamily()
 	for i := range b.Runs {
 		run := &b.Runs[i]
 		if run.IsImage() {

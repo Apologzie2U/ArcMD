@@ -1165,7 +1165,7 @@ func (e *Editor) exportVectorRowText(
 
 		// Pass 2: styled text runs, emoji sprites, underlines, strikethroughs.
 		for _, sg := range segs {
-			style := pdfTextStyleFor(font, sg.span)
+			style := e.pdfTextStyleFor(font, sg.span)
 			sz := mygostyle.Resolve(sg.span.Style).FontSize()
 			if sz <= 0 {
 				sz = font.Size
@@ -1259,7 +1259,7 @@ func (e *Editor) exportVectorRowText(
 					alt = imageName(obj.image.URL)
 				}
 				if alt != "" {
-					vp.DrawText(alt, px(ox+4), py(oy+oh*0.72), pw(max(1, obj.rect.W-8)), float64(max(10, font.Size*0.78))*sy, pdfTextStyleFor(font, ui.Span{}), pdfRGBA(pg.Caption))
+					vp.DrawText(alt, px(ox+4), py(oy+oh*0.72), pw(max(1, obj.rect.W-8)), float64(max(10, font.Size*0.78))*sy, e.pdfTextStyleFor(font, ui.Span{}), pdfRGBA(pg.Caption))
 				}
 			}
 			continue
@@ -1294,7 +1294,7 @@ func (e *Editor) exportVectorRowText(
 			if !obj.script {
 				ox += 2
 			}
-			vp.DrawText(labelText, px(ox), py(r.y+obj.rect.Y+base), pw(obj.rect.W), float64(font.Size*0.72)*sy, pdfTextStyleFor(font, ui.Span{}), pdfRGBA(col))
+			vp.DrawText(labelText, px(ox), py(r.y+obj.rect.Y+base), pw(obj.rect.W), float64(font.Size*0.72)*sy, e.pdfTextStyleFor(font, ui.Span{}), pdfRGBA(col))
 		}
 	}
 
@@ -1364,6 +1364,20 @@ func pdfTextStyleFor(base textlayout.Font, sp ui.Span) pdf.TextStyle {
 		Bold:   int(mygostyle.Resolve(sp.Style).FontWeight()) >= 600 || base.Weight >= 600,
 		Italic: mygostyle.Resolve(sp.Style).Italic() || base.Italic,
 	}
+}
+
+func (e *Editor) pdfTextStyleFor(base textlayout.Font, sp ui.Span) pdf.TextStyle {
+	st := pdfTextStyleFor(base, sp)
+	family := base.Family
+	if custom := mygostyle.Resolve(sp.Style).Font(); custom != "" {
+		family = custom
+	}
+	if e.pdfCodeFont && family == e.codeFamily() {
+		st.Family = pdf.FontCode
+	} else if e.pdfBodyFont && family == bodyFamily(e.fontFamily) {
+		st.Family = pdf.FontBody
+	}
+	return st
 }
 
 func subtractRanges(a, b int, holes [][2]int) [][2]int {

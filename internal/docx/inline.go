@@ -390,6 +390,7 @@ func (e *exporter) styleToRunProps(st document.Style, isWikiLink, inHyperlink bo
 
 	if st.Code {
 		rp.monospace = true
+		rp.fontFamily = e.opts.CodeFontFamily
 		rp.noProof = true
 		if rp.szHalfPt > 4 {
 			rp.szHalfPt = max(16, rp.szHalfPt-2)

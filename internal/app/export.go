@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"strings"
 
 	"github.com/Ciao1019/ArcMD/internal/editor"
 	"github.com/Ciao1019/ArcMD/internal/fsutil"
@@ -71,7 +72,8 @@ func sanitizeName(title string) string {
 // htmlPage is a document exported as a web page: semantic HTML in a page
 // of its own, readable without ArcMD, its images beside it as the
 // document's are.
-func htmlPage(title, body string) string {
+func htmlPage(title, body string, fontCSS ...string) string {
+	customFonts := strings.Join(fontCSS, "\n")
 	return `<!doctype html>
 <html lang="` + htmlLang() + `">
 <head>
@@ -115,6 +117,7 @@ li > .arcmd-bg { margin: 0; }
   th, td, hr { border-color: #3a3b40; }
   a { color: #6b9bff; }
 }
+` + customFonts + `
 </style>
 </head>
 <body>
@@ -160,7 +163,7 @@ func (a *App) exportHTML() {
 	page := htmlPage(docName(d.title()), editor.ExportHTMLPage(doc, editor.HTMLTheme{
 		Light: editor.HTMLStyle{Theme: documentTheme(false), Page: pageStyle(false)},
 		Dark:  editor.HTMLStyle{Theme: documentTheme(true), Page: pageStyle(true)},
-	}))
+	}), a.htmlFontCSS())
 	root, nameOnDisk, err := fileLocation(d.space, d.rel)
 	if err != nil {
 		a.notify("导出失败。%v", err)

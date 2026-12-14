@@ -329,21 +329,22 @@ func writePPr(buf *bytes.Buffer, p paraProps) {
 // rStyle -> rFonts -> b -> bCs -> i -> iCs -> strike / dstrike -> noProof ->
 // color -> sz -> szCs -> u -> bdr -> shd -> vertAlign -> em.
 type runProps struct {
-	style     string
-	monospace bool
-	bold      bool
-	italic    bool
-	strike    bool
-	dstrike   bool
-	noProof   bool
-	colorHex  string
-	szHalfPt  int
-	uVal      string // "single", "double", "dotted", "thick", "wave", "dashLongHeavy"
-	uColorHex string
-	bdr       borderSpec
-	shdFill   string
-	vertAlign string // "superscript" or "subscript"
-	emVal     string // "circle", "dot", etc.
+	style      string
+	fontFamily string
+	monospace  bool
+	bold       bool
+	italic     bool
+	strike     bool
+	dstrike    bool
+	noProof    bool
+	colorHex   string
+	szHalfPt   int
+	uVal       string // "single", "double", "dotted", "thick", "wave", "dashLongHeavy"
+	uColorHex  string
+	bdr        borderSpec
+	shdFill    string
+	vertAlign  string // "superscript" or "subscript"
+	emVal      string // "circle", "dot", etc.
 }
 
 func writeRPr(buf *bytes.Buffer, r runProps) {
@@ -357,7 +358,7 @@ func writeRPr(buf *bytes.Buffer, r runProps) {
 		fmt.Fprintf(buf, `<w:rStyle w:val="%s"/>`, xmlAttr(r.style))
 	}
 	if r.monospace {
-		buf.WriteString(`<w:rFonts w:ascii="Menlo" w:hAnsi="Menlo" w:cs="Consolas"/>`)
+		writeCodeFonts(buf, r.fontFamily)
 	}
 	if r.bold {
 		buf.WriteString(`<w:b/><w:bCs/>`)
@@ -404,6 +405,15 @@ func writeRPr(buf *bytes.Buffer, r runProps) {
 		fmt.Fprintf(buf, `<w:em w:val="%s"/>`, xmlAttr(r.emVal))
 	}
 	buf.WriteString(`</w:rPr>`)
+}
+
+func writeCodeFonts(buf *bytes.Buffer, family string) {
+	if family == "" {
+		buf.WriteString(`<w:rFonts w:ascii="Menlo" w:hAnsi="Menlo" w:cs="Consolas"/>`)
+		return
+	}
+	name := xmlAttr(family)
+	fmt.Fprintf(buf, `<w:rFonts w:ascii="%s" w:hAnsi="%s" w:eastAsia="%s" w:cs="%s"/>`, name, name, name, name)
 }
 
 // relEntry represents one OPC <Relationship>.

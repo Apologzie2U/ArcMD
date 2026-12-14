@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
 
 	"github.com/Ciao1019/ArcMD/internal/fsutil"
 )
@@ -109,7 +110,12 @@ type Prefs struct {
 	// Language is the interface's language, "zh-Hans", "zh-Hant" or "en"; "" follows
 	// the system.
 	Language string `json:"language,omitempty"`
-	// Font is the body text's typeface, one of Fonts ("" the system's);
+	// Font is the legacy body typeface preset. FontFamily overrides it with
+	// an installed or imported family. CodeFontFamily is shared by Markdown
+	// source and code, with monospace as its default.
+	FontFamily     string `json:"fontFamily,omitempty"`
+	CodeFontFamily string `json:"codeFontFamily,omitempty"`
+	// Font is one of Fonts ("" the system's);
 	// Page the text column's width, one of Pages ("" the standard 820);
 	// SidebarDensity the sidebar file tree row density, one of SidebarDensities
 	// ("" the standard 32 DIP row height).
@@ -429,7 +435,32 @@ var fontFamilies = map[string]string{
 }
 
 // BodyFamily is the family list body text is set in, "" for the system's.
-func (p *Prefs) BodyFamily() string { return fontFamilies[p.Font] }
+func (p *Prefs) BodyFamily() string {
+	if p.FontFamily != "" {
+		return FontFamilyList(p.FontFamily, "system-ui")
+	}
+	return fontFamilies[p.Font]
+}
+
+func (p *Prefs) CodeFamily() string {
+	if p.CodeFontFamily != "" {
+		return FontFamilyList(p.CodeFontFamily, "monospace")
+	}
+	return "monospace"
+}
+
+// FontFamilyList quotes a single family and preserves the system's fallback
+// for scripts the selected font does not cover.
+func FontFamilyList(family, fallback string) string {
+	return `"` + strings.ReplaceAll(strings.ReplaceAll(family, `\`, `\\`), `"`, `\"`) + `", ` + fallback
+}
+
+func cleanFontFamily(name string) string {
+	if len(name) > 512 || strings.ContainsFunc(name, unicode.IsControl) {
+		return ""
+	}
+	return strings.TrimSpace(name)
+}
 
 // Column is the width of the text column: 680 narrow, 1040 wide, 0 for
 // the standard 820 (FullWidth takes precedence when Page is "full").
@@ -561,6 +592,8 @@ func (p *Prefs) normalize() {
 	if _, ok := fontFamilies[p.Font]; !ok {
 		p.Font = ""
 	}
+	p.FontFamily = cleanFontFamily(p.FontFamily)
+	p.CodeFontFamily = cleanFontFamily(p.CodeFontFamily)
 	if p.Page != "narrow" && p.Page != "wide" && p.Page != "full" {
 		p.Page = ""
 	}

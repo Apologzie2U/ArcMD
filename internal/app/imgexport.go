@@ -176,6 +176,8 @@ func (a *App) longImageEditorOptions(source *document, title string, hideFM bool
 		FontSize:        a.prefs.ReadingSize(),
 		LineHeight:      a.prefs.ReadingLine(),
 		FontFamily:      a.prefs.BodyFamily(),
+		CodeFontFamily:  a.prefs.CodeFamily(),
+		FontRevision:    a.fonts.revision,
 		DocTitle:        title,
 		HideFrontmatter: hideFM,
 		CodeNoWrap:      a.prefs.CodeNoWrap,

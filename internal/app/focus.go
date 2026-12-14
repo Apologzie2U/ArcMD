@@ -572,6 +572,8 @@ func (a *App) editorOptionsFor(width float32, focus bool, d *document) editor.Op
 		OnZoom:             func(z float32) { a.setPageZoomFor(d, z) },
 		OnActivity:         a.petOnActivity,
 		FontFamily:         a.prefs.BodyFamily(),
+		CodeFontFamily:     a.prefs.CodeFamily(),
+		FontRevision:       a.fonts.revision,
 		DocTitle:           docTitle,
 		HideFrontmatter:    hasDB,
 		ShowWordBadge:      true,

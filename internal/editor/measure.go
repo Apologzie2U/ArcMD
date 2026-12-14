@@ -23,6 +23,13 @@ type cachedCodeLines struct {
 	starts []int
 }
 
+func (e *Editor) codeFamily() string {
+	if e.codeFontFamily != "" {
+		return e.codeFontFamily
+	}
+	return "monospace"
+}
+
 func (e *Editor) cachedTextLayout(text string, font textlayout.Font) *textlayout.TextLayout {
 	key := uiTextCacheKey{
 		text:     text,

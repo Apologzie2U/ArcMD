@@ -482,7 +482,7 @@ func (e *Editor) paintCodeCardDecoration(p *ui.Painter, bounds ui.Rect, d decora
 					tl = e.cachedTextLayout(i18n.T("空代码块"), textlayout.Font{Family: "system-ui", Size: 12.5 * z})
 					ink = scaleColorAlpha(pg.Placeholder, previewAlpha)
 				} else {
-					tl = e.cachedTextLayout(line, textlayout.Font{Family: "monospace", Size: 12.5 * z})
+					tl = e.cachedTextLayout(line, textlayout.Font{Family: e.codeFamily(), Size: 12.5 * z})
 					ink = scaleColorAlpha(cc.HeaderMuted, previewAlpha)
 				}
 				_, th := tl.Size()

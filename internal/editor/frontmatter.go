@@ -50,7 +50,7 @@ func (e *Editor) layoutFrontmatter(o Options, y float32) float32 {
 	padX := 14 * z
 	padTop := 10 * z
 	padBot := 12 * z
-	font := textlayout.Font{Family: "monospace", Size: 13 * z, LineHeight: 1.55}
+	font := textlayout.Font{Family: e.codeFamily(), Size: 13 * z, LineHeight: 1.55}
 	wrapW := max(60, w-2*padX)
 
 	var totalH float32
@@ -221,7 +221,7 @@ func (e *Editor) frontmatterControls() {
 	ta := glassTextArea(&h.fmDraft).Placeholder(i18n.T("name: 示例\ntags:\n  - 笔记"))
 	ta.Key("frontmatter-input")
 	ta.Style(style.Position(style.Absolute)).Style(style.Left(r.X)).Style(style.Top(r.Y+h.fmBarH)).Style(style.Width(r.W)).Style(style.Height(max(1, r.H-h.fmBarH))).
-		Style(style.Font("monospace"), style.FontSize(13*z), style.LineHeight(1.55)).
+		Style(style.Font(e.codeFamily()), style.FontSize(13*z), style.LineHeight(1.55)).
 		Style(style.TextColor(e.page.CodeText)).Style(style.Background(style.Transparent)).
 		Style(style.Padding(10*z, 14*z, 12*z, 14*z)).FocusRing(false).
 		Label(i18n.T("元数据编辑器"))

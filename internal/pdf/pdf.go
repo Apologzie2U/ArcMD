@@ -76,6 +76,22 @@ func (w *Writer) RegisterFontData(family FontFamily, bold, italic bool, data []b
 	w.fm.registerFont(family, bold, italic, data)
 }
 
+// RegisterFontFace adds a face from an imported font or collection.
+func (w *Writer) RegisterFontFace(family FontFamily, bold, italic bool, data []byte, index int) {
+	if len(data) == 0 || index < 0 {
+		return
+	}
+	w.fm.regFaces = append(w.fm.regFaces, &faceEntry{data: data, index: index, family: family, bold: bold, italic: italic, score: 200})
+}
+
+// RegisterFontFile adds an installed font, opened lazily by the glyph writer.
+func (w *Writer) RegisterFontFile(family FontFamily, bold, italic bool, file string, index int) {
+	if file == "" || index < 0 {
+		return
+	}
+	w.fm.regFaces = append(w.fm.regFaces, &faceEntry{path: file, index: index, family: family, bold: bold, italic: italic, score: 200})
+}
+
 // SetOutlines sets the document bookmark tree written on Close.
 func (w *Writer) SetOutlines(items []OutlineItem) {
 	w.outlines = append(w.outlines[:0], items...)

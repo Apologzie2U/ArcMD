@@ -434,6 +434,7 @@ type App struct {
 	controlExec        func(func() (any, error)) (any, error)
 	readingPos         map[place]readingPosition
 	readingPosDirty    bool
+	fonts              fontState
 	pet                beaverPet
 }
 
@@ -473,6 +474,7 @@ func New(cfg Config) (*App, error) {
 		a.systemLanguage = i18n.Pick(a.systemLanguages)
 	}
 	a.applyLanguage()
+	a.loadImportedFonts()
 	st, err := a.store.Load()
 	if err != nil {
 		return nil, err

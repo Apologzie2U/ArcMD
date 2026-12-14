@@ -980,6 +980,7 @@ func (a *App) sourceFindBar(d *document, pg editor.Page) {
 func (a *App) sourceEditorBody(d *document, pg editor.Page) {
 	c := ui.Current()
 	fontSize := max(float32(12), a.prefs.ReadingSize()-2)
+	fontFamily := a.prefs.CodeFamily()
 	const (
 		lineHeightMult = float32(1.65)
 		padTop         = sourcePadTop
@@ -1011,8 +1012,8 @@ func (a *App) sourceEditorBody(d *document, pg editor.Page) {
 			first := max(0, lines.At(max(0, scrollY-padTop))-1)
 			last := min(count-1, lines.At(max(0, scrollY-padTop+b.H))+1)
 			numSize := max(float32(11), fontSize-1.5)
-			numFont := textlayout.Font{Family: "monospace", Size: numSize, LineHeight: lineHeightMult}
-			activeFont := textlayout.Font{Family: "monospace", Size: numSize, Weight: 500, LineHeight: lineHeightMult}
+			numFont := textlayout.Font{Family: fontFamily, Size: numSize, LineHeight: lineHeightMult}
+			activeFont := textlayout.Font{Family: fontFamily, Size: numSize, Weight: 500, LineHeight: lineHeightMult}
 			lineH := fontSize * lineHeightMult
 			yOffset := (lineH - numSize*lineHeightMult) * 0.5
 			mutedColor := s.Palette.TextMuted.Alpha(0.6)
@@ -1092,7 +1093,7 @@ func (a *App) sourceEditorBody(d *document, pg editor.Page) {
 			lines := ta.TrackLines()
 			scroll := a.bindSourceTextViewport(d, ta, size, lines, pendingRestore)
 			ta.ReadOnly(func() bool { a.watchModel(); return d.ed.ReadOnly }).Key("source-editor:"+d.viewKey()).
-				Style(s.Font("monospace"), s.FontSize(fontSize), s.LineHeight(lineHeightMult), s.TextColor(pg.CodeText), s.Background(s.Transparent), s.BorderWidth(0)).FocusRing(false).Label(i18n.T("Markdown 源码编辑器"))
+				Style(s.Font(fontFamily), s.FontSize(fontSize), s.LineHeight(lineHeightMult), s.TextColor(pg.CodeText), s.Background(s.Transparent), s.BorderWidth(0)).FocusRing(false).Label(i18n.T("Markdown 源码编辑器"))
 			a.glassInput(ta.Element)
 			lastLinesH := d.sourceLines.Height()
 			lastLinesText := d.preview

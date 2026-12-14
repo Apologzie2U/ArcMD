@@ -781,12 +781,13 @@ func (e *exporter) renderCodeBlock(bw *blockWriter, b *document.Block, availWidt
 				colHex = hexRGB(tok.Color)
 			}
 			rp := runProps{
-				monospace: true,
-				bold:      tok.Bold,
-				italic:    tok.Italic,
-				noProof:   true,
-				colorHex:  colHex,
-				szHalfPt:  19,
+				monospace:  true,
+				fontFamily: e.opts.CodeFontFamily,
+				bold:       tok.Bold,
+				italic:     tok.Italic,
+				noProof:    true,
+				colorHex:   colHex,
+				szHalfPt:   19,
 			}
 			p.WriteString(`<w:r>`)
 			writeRPr(&p, rp)
@@ -798,7 +799,7 @@ func (e *exporter) renderCodeBlock(bw *blockWriter, b *document.Block, availWidt
 		if !emittedAny {
 			// Preserve exact empty line vertical metrics inside code block
 			p.WriteString(`<w:r>`)
-			writeRPr(&p, runProps{monospace: true, noProof: true, szHalfPt: 19})
+			writeRPr(&p, runProps{monospace: true, fontFamily: e.opts.CodeFontFamily, noProof: true, szHalfPt: 19})
 			p.WriteString(`<w:t xml:space="preserve"> </w:t></w:r>`)
 		}
 		p.WriteString(`</w:p>`)

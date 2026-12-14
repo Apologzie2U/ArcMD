@@ -32,6 +32,8 @@ type layoutPageKey struct {
 	zoom                          float32
 	fullWidth                     bool
 	fontFamily                    string
+	codeFontFamily                string
+	fontRevision                  uint64
 	noteKey                       string
 	codeNoWrap                    bool
 	codeMaxHeight, imageMaxHeight float32
@@ -43,6 +45,8 @@ func sameLayoutPageKey(a, b layoutPageKey) bool {
 		a.fontSize == b.fontSize &&
 		a.lineHeight == b.lineHeight &&
 		a.fontFamily == b.fontFamily &&
+		a.codeFontFamily == b.codeFontFamily &&
+		a.fontRevision == b.fontRevision &&
 		a.column == b.column &&
 		a.zoom == b.zoom &&
 		a.fullWidth == b.fullWidth &&
@@ -218,6 +222,9 @@ type Editor struct {
 	onActivity                func(InputActivity)
 	zoomWheelAccum            float32
 	fontFamily                string
+	codeFontFamily            string
+	fontRevision              uint64
+	pdfBodyFont, pdfCodeFont  bool
 	openLink                  func(string)
 	directLinks               bool
 	disableFind               bool
@@ -820,16 +827,21 @@ type Options struct {
 	OnActivity func(InputActivity)
 	// Column is the text column's width, 0 for 820. FullWidth spans the full
 	// viewport width, keeping only the side gutters. Code keeps its monospace.
-	FontFamily   string
-	DocTitle     string
-	Column       float32
-	FullWidth    bool
-	Width        float32
-	Theme        *ui.Theme
-	LoadImage    func(string) ImageResource
-	ProbeImage   func(string) ImageResource
-	TrimImages   func(keep map[string]bool) []string
-	LoadRawImage func(string) image.Image
+	FontFamily     string
+	CodeFontFamily string
+	// FontRevision changes when the host registers or removes a font face.
+	FontRevision uint64
+	// PDFBodyFont and PDFCodeFont identify faces registered by the PDF host.
+	PDFBodyFont, PDFCodeFont bool
+	DocTitle                 string
+	Column                   float32
+	FullWidth                bool
+	Width                    float32
+	Theme                    *ui.Theme
+	LoadImage                func(string) ImageResource
+	ProbeImage               func(string) ImageResource
+	TrimImages               func(keep map[string]bool) []string
+	LoadRawImage             func(string) image.Image
 	// ReplaceImage selects a new file for a stable block ID. RevealImage
 	// opens its local file (or nearest existing folder) in the file manager.
 	ReplaceImage       func(id, url string)
@@ -2047,6 +2059,9 @@ func (e *Editor) layout(o Options) {
 	e.probeImage = o.ProbeImage
 	e.loadRawImage = o.LoadRawImage
 	e.readingSize, e.readingLine, e.fontFamily = o.FontSize, o.LineHeight, o.FontFamily
+	e.codeFontFamily = o.CodeFontFamily
+	e.fontRevision = o.FontRevision
+	e.pdfBodyFont, e.pdfCodeFont = o.PDFBodyFont, o.PDFCodeFont
 	e.pageZoom = clampPageZoom(o.Zoom)
 	z := e.zoomFactor()
 	defer func() { e.laidInline = e.inlineEditing }()
@@ -2056,6 +2071,8 @@ func (e *Editor) layout(o Options) {
 		fontSize:       o.FontSize,
 		lineHeight:     o.LineHeight,
 		fontFamily:     o.FontFamily,
+		codeFontFamily: o.CodeFontFamily,
+		fontRevision:   o.FontRevision,
 		column:         o.Column,
 		zoom:           z,
 		fullWidth:      o.FullWidth,
@@ -2401,6 +2418,10 @@ func (e *Editor) layoutOptions() Options {
 		LineHeight:      e.readingLine,
 		Zoom:            e.pageZoom,
 		FontFamily:      e.fontFamily,
+		CodeFontFamily:  e.codeFontFamily,
+		FontRevision:    e.fontRevision,
+		PDFBodyFont:     e.pdfBodyFont,
+		PDFCodeFont:     e.pdfCodeFont,
 		Column:          e.laidPage.column,
 		FullWidth:       e.laidPage.fullWidth,
 		CodeNoWrap:      e.codeNoWrap,
@@ -3652,7 +3673,7 @@ func (e *Editor) paintGutterLineNumbers(p *ui.Painter, bounds ui.Rect, d decorat
 	gutterX := max(float32(28), baseGutterX*z)
 	clipW := max(float32(40), 54*z)
 	_, vClipBox, viewH, _, scrollY, compact := e.codeVScrollFor(*r)
-	numFont := textlayout.Font{Family: "monospace", Features: "tnum", Size: lineSize}
+	numFont := textlayout.Font{Family: e.codeFamily(), Features: "tnum", Size: lineSize}
 	drawNums := func() {
 		startIdx := 0
 		if compact {

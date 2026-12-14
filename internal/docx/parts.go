@@ -87,7 +87,7 @@ func buildAppPropsXML() []byte {
 	return buf.Bytes()
 }
 
-func buildStylesXML(pal Palette, eastAsia string) []byte {
+func buildStylesXML(pal Palette, eastAsia string, fonts ...string) []byte {
 	textHex := hexRGB(pal.Text)
 	mutedHex := hexRGB(pal.TextMuted)
 	accentHex := hexRGB(pal.Accent)
@@ -103,7 +103,12 @@ func buildStylesXML(pal Palette, eastAsia string) []byte {
 	// Chinese text everywhere takes this one.
 	buf.WriteString(`<w:docDefaults>`)
 	buf.WriteString(`<w:rPrDefault><w:rPr>`)
-	fmt.Fprintf(&buf, `<w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="%s" w:cs="Calibri"/>`, cjkFontFor(eastAsia).name)
+	if len(fonts) > 0 && fonts[0] != "" {
+		name := xmlAttr(fonts[0])
+		fmt.Fprintf(&buf, `<w:rFonts w:ascii="%s" w:hAnsi="%s" w:eastAsia="%s" w:cs="%s"/>`, name, name, name, name)
+	} else {
+		fmt.Fprintf(&buf, `<w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="%s" w:cs="Calibri"/>`, cjkFontFor(eastAsia).name)
+	}
 	fmt.Fprintf(&buf, `<w:color w:val="%s"/>`, textHex)
 	buf.WriteString(`<w:sz w:val="22"/><w:szCs w:val="22"/>`)
 	if eastAsia == "" {
@@ -216,7 +221,13 @@ func buildStylesXML(pal Palette, eastAsia string) []byte {
 	// InlineCode character style
 	buf.WriteString(`<w:style w:type="character" w:styleId="InlineCode">`)
 	buf.WriteString(`<w:name w:val="Inline Code"/><w:basedOn w:val="DefaultParagraphFont"/>`)
-	fmt.Fprintf(&buf, `<w:rPr><w:rFonts w:ascii="Menlo" w:hAnsi="Menlo" w:cs="Consolas"/><w:sz w:val="20"/><w:szCs w:val="20"/><w:shd w:val="clear" w:color="auto" w:fill="%s"/></w:rPr>`, codeFillHex)
+	buf.WriteString(`<w:rPr>`)
+	codeFamily := ""
+	if len(fonts) > 1 {
+		codeFamily = fonts[1]
+	}
+	writeCodeFonts(&buf, codeFamily)
+	fmt.Fprintf(&buf, `<w:sz w:val="20"/><w:szCs w:val="20"/><w:shd w:val="clear" w:color="auto" w:fill="%s"/></w:rPr>`, codeFillHex)
 	buf.WriteString(`</w:style>`)
 
 	buf.WriteString(`</w:styles>`)
@@ -261,7 +272,7 @@ func traditionalTag(lang string) bool {
 	return false
 }
 
-func buildFontTableXML(eastAsia string) []byte {
+func buildFontTableXML(eastAsia string, fonts ...string) []byte {
 	cjk := cjkFontFor(eastAsia)
 	var buf bytes.Buffer
 	buf.WriteString(xmlHeader)
@@ -272,6 +283,13 @@ func buildFontTableXML(eastAsia string) []byte {
 	buf.WriteString(`<w:font w:name="Menlo"><w:altName w:val="Consolas"/><w:charset w:val="00"/><w:family w:val="modern"/><w:pitch w:val="fixed"/></w:font>`)
 	buf.WriteString(`<w:font w:name="Consolas"><w:charset w:val="00"/><w:family w:val="modern"/><w:pitch w:val="fixed"/></w:font>`)
 	buf.WriteString(`<w:font w:name="Cambria Math"><w:charset w:val="00"/><w:family w:val="roman"/><w:pitch w:val="variable"/></w:font>`)
+	seen := map[string]bool{"Calibri": true, "Menlo": true, "Consolas": true, "Cambria Math": true, cjk.name: true, cjk.alt: true}
+	for _, name := range fonts {
+		if name != "" && !seen[name] {
+			fmt.Fprintf(&buf, `<w:font w:name="%s"><w:family w:val="auto"/></w:font>`, xmlAttr(name))
+			seen[name] = true
+		}
+	}
 	buf.WriteString(`</w:fonts>`)
 	return buf.Bytes()
 }

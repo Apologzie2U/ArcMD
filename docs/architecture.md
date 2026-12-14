@@ -217,6 +217,27 @@ Autosave waits 700 ms using the frame clock. Writes use atomic replacement.
 New files use atomic exclusive publication to avoid import/export collisions.
 Switching documents, switching Spaces and closing the window flush first.
 
+### Font preferences
+
+Settings offers separate body and Markdown source/code families. Native
+`ui.FontFamilies` enumeration runs lazily off the window thread; the searchable,
+virtualized glass picker keeps the existing body presets and supports common
+Chinese aliases for Windows family names. `prefs.FontFamily` and
+`prefs.CodeFontFamily` preserve the chosen names without changing Markdown.
+
+`internal/fontlib` validates TTF/OTF/TTC/OTC files with the existing pure Go sfnt
+parser, keeps content-addressed copies under `<config>/fonts`, and restores them
+with `ui.RegisterFont` before opening documents. Imports never modify the source
+file. Removing a copy resets its active preferences when no other imported face
+of the family remains. Font changes invalidate retained editor geometry,
+including embedded note sections, without entering the document undo history.
+
+Long images use the same native font registration. PDF exports register imported
+faces or lazily opened installed font files for Type 3 vector subsets; installed
+file lookup uses the existing go-text fontscan dependency in a background task.
+HTML and DOCX exports retain the selected font names; their reader supplies fonts
+that are not embedded in those formats.
+
 ### Note section transclusion
 
 Standalone `![[note#heading]]` paragraphs reuse the atomic image-block model,

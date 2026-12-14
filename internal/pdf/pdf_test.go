@@ -79,6 +79,20 @@ func itoa(n int) string { return fmt.Sprint(n) }
 
 type failingWriter struct{}
 
+func TestSelectedFontFacePreservesItalicAndFallback(t *testing.T) {
+	regular := &faceEntry{family: FontBody}
+	italic := &faceEntry{family: FontBody, italic: true}
+	fm := &fontManager{regFaces: []*faceEntry{regular, italic}}
+	if got := fm.candidatesFor(TextStyle{Family: FontBody, Italic: true}); len(got) != 2 || got[0] != italic {
+		t.Fatalf("italic face lost to regular: %+v", got)
+	}
+	fm.baseUsed = map[string]int{}
+	_, name, _ := fm.base14For(TextStyle{Family: FontCode}, func() int { return 1 })
+	if name != "Courier" {
+		t.Fatalf("missing code font did not fall back to monospace: %s", name)
+	}
+}
+
 func (failingWriter) Write([]byte) (int, error) { return 0, fmt.Errorf("disk full") }
 
 func TestVectorPDFOutlinesLinksAndType3(t *testing.T) {
