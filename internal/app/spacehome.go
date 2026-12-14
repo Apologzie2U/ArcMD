@@ -1130,6 +1130,15 @@ func (a *App) renderActionMorphOverlay(sp *space.Space, slot ui.Element, hasDocs
 				})
 
 			case homeMorphMenu:
+				menuIdx := ui.NewSignal(h.morphMenuIdx)
+				setMenuIdx := func(idx int) {
+					if len(actions) == 0 {
+						return
+					}
+					idx = max(0, min(idx, len(actions)-1))
+					h.morphMenuIdx = idx
+					menuIdx.Set(idx)
+				}
 				ui.Show(func() bool {
 					a.watchModel()
 					return !(a.preview.shown != nil && !a.preview.closing) && !a.modalBlocksSidebarKeys() && !a.qaInputFocused()
@@ -1141,28 +1150,28 @@ func (a *App) renderActionMorphOverlay(sp *space.Space, slot ui.Element, hasDocs
 					})
 					ui.Shortcut(0, ui.KeyDown, func() {
 						if !a.modalBlocksSidebarKeys() && !c.FocusTakesText() && len(actions) > 0 {
-							h.morphMenuIdx = (h.morphMenuIdx + 1) % len(actions)
+							setMenuIdx((menuIdx.Peek() + 1) % len(actions))
 						}
 					})
 					ui.Shortcut(0, ui.KeyUp, func() {
 						if !a.modalBlocksSidebarKeys() && !c.FocusTakesText() && len(actions) > 0 {
-							h.morphMenuIdx = (h.morphMenuIdx - 1 + len(actions)) % len(actions)
+							setMenuIdx((menuIdx.Peek() - 1 + len(actions)) % len(actions))
 						}
 					})
 					ui.Shortcut(0, ui.KeyHome, func() {
 						if !a.modalBlocksSidebarKeys() && !c.FocusTakesText() && len(actions) > 0 {
-							h.morphMenuIdx = 0
+							setMenuIdx(0)
 						}
 					})
 					ui.Shortcut(0, ui.KeyEnd, func() {
 						if !a.modalBlocksSidebarKeys() && !c.FocusTakesText() && len(actions) > 0 {
-							h.morphMenuIdx = len(actions) - 1
+							setMenuIdx(len(actions) - 1)
 						}
 					})
 					for idx, act := range actions {
 						ui.Shortcut(0, act.key, func() {
 							if c.Modifiers() == 0 && !a.modalBlocksSidebarKeys() && !c.FocusTakesText() {
-								h.morphMenuIdx = idx
+								setMenuIdx(idx)
 								a.setMorphView(homeMorphComposer, act.id)
 							}
 						})
@@ -1183,21 +1192,21 @@ func (a *App) renderActionMorphOverlay(sp *space.Space, slot ui.Element, hasDocs
 					})
 
 					listBox := ui.Column().Key("morph-menu-list").Style(style.Gap(2)).Role(ui.RoleMenu).Label(i18n.T("快捷新建动作"))
-					hlY := ui.Spring(func() float32 { a.watchModel(); return float32(h.morphMenuIdx) * 54 }, ui.SpringOptions{Duration: 200 * time.Millisecond, Bounce: .08})
+					hlY := ui.Spring(func() float32 { return float32(menuIdx.Get()) * 54 }, ui.SpringOptions{Duration: 110 * time.Millisecond, Bounce: 0})
+					ui.Effect(func() { hlY.Get(); listBox.Repaint() })
 					listBox.Draw(func(p *ui.Painter, r ui.Rect) {
-						pill := ui.Rect{X: r.X, Y: r.Y + hlY.Get(), W: r.W, H: 52}
+						pill := ui.Rect{X: r.X, Y: r.Y + hlY.Peek(), W: r.W, H: 52}
 						p.Fill(pill, pal.subtleBg, 13)
 					})
 					listBox.Children(func() {
 						for idx, act := range actions {
 							item := act
 							i := idx
-							active := i == h.morphMenuIdx
+							active := func() bool { return menuIdx.Get() == i }
 							row := ui.Row().Key(fmt.Sprintf("morph-act-%d", item.id)).Style(style.Height(52), style.Padding(0, 10), style.Radius(13), style.Gap(11), style.Align(style.Center), style.Cursor(style.CursorPointer)).Focusable().Role(ui.RoleMenuItem).Label(item.label)
 							row.OnHover(func(in bool) {
 								if in {
-									h.morphMenuIdx = i
-									a.modelChanged()
+									setMenuIdx(i)
 								}
 							})
 							row.Children(func() {
@@ -1208,18 +1217,24 @@ func (a *App) renderActionMorphOverlay(sp *space.Space, slot ui.Element, hasDocs
 									ui.Text(item.label).Style(style.FontSize(13.5), style.FontWeight(600), style.TextColor(pal.ink), style.SingleLine(true))
 									ui.Text(item.desc).Style(style.FontSize(12), style.TextColor(pal.faint), style.SingleLine(true))
 								})
-								kbdBg := pal.morphTrackBg
-								kbdInk := pal.muted
-								if active {
-									kbdBg = pal.morphPillBg
-									kbdInk = pal.ink
+								kbdBg := func() style.Color {
+									if active() {
+										return pal.morphPillBg
+									}
+									return pal.morphTrackBg
+								}
+								kbdInk := func() style.Color {
+									if active() {
+										return pal.ink
+									}
+									return pal.muted
 								}
 								ui.Box().Style(style.Padding(2, 7), style.Radius(6), style.Background(kbdBg), style.NoShrink(true)).Children(func() {
 									ui.Text(item.shortcut).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(kbdInk), style.NoWrap(true))
 								})
 							})
 							row.OnClick(func() {
-								h.morphMenuIdx = i
+								setMenuIdx(i)
 								a.setMorphView(homeMorphComposer, item.id)
 							})
 						}

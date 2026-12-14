@@ -295,6 +295,154 @@ func TestSpaceHomeComposerChoiceSelectionUpdatesImmediately(t *testing.T) {
 	}
 }
 
+func TestSpaceHomeActionMorphMenuHighlightUpdatesOnHoverAndKeys(t *testing.T) {
+	a, tt := newTestApp(t)
+	tt.Resize(1360, 860)
+	a.openSpaceHome()
+	tt.Frame()
+
+	if err := tt.Click("记一笔"); err != nil {
+		t.Fatalf("click FAB: %v", err)
+	}
+	settle(tt)
+
+	if a.home.morphView != homeMorphMenu || a.home.morphMenuIdx != 0 {
+		t.Fatalf("expected menu open at idx=0, got view=%v idx=%d", a.home.morphView, a.home.morphMenuIdx)
+	}
+
+	labels := []string{"随手速记", "新建文档", "新建白板", "问问空间"}
+	kbdLabels := []string{"N", "D", "B", "A"}
+	rowRects := make([]ui.Rect, len(labels))
+	kbdRects := make([]ui.Rect, len(kbdLabels))
+	for i := range labels {
+		r, ok := tt.Find(labels[i])
+		if !ok {
+			t.Fatalf("missing menu item %q", labels[i])
+		}
+		rowRects[i] = r
+		kr, ok := tt.Find(kbdLabels[i])
+		if !ok {
+			t.Fatalf("missing menu shortcut badge %q", kbdLabels[i])
+		}
+		kbdRects[i] = kr
+	}
+
+	pillPt := func(i int) (int, int) {
+		r := rowRects[i]
+		// Top 4px margin is clear of the 34px-tall centered icon, text, and badge.
+		return int(r.X + r.W/2), int(r.Y + 4)
+	}
+	kbdPt := func(i int) (int, int) {
+		kr := kbdRects[i]
+		// Left 7px padding inside the badge box is clear of the shortcut glyph.
+		return int(kr.X - 3), int(kr.Y + kr.H/2)
+	}
+
+	img0 := tt.Image()
+	row0Active := img0.RGBAAt(pillPt(0))
+	row1Idle := img0.RGBAAt(pillPt(1))
+	row2Idle := img0.RGBAAt(pillPt(2))
+	row3Idle := img0.RGBAAt(pillPt(3))
+	kbd0Active := img0.RGBAAt(kbdPt(0))
+	kbd1Idle := img0.RGBAAt(kbdPt(1))
+	kbd2Idle := img0.RGBAAt(kbdPt(2))
+	kbd3Idle := img0.RGBAAt(kbdPt(3))
+
+	// Hovering row 1 updates the local highlight and repaints immediately
+	// without triggering a global modelChanged() broadcast.
+	revBefore := a.modelRevision.Peek()
+	tt.MoveTo(rowRects[1].Center())
+	if a.home.morphMenuIdx != 1 {
+		t.Fatalf("expected hover to set morphMenuIdx=1, got %d", a.home.morphMenuIdx)
+	}
+	if a.modelRevision.Peek() != revBefore {
+		t.Fatalf("expected hover not to bump global modelRevision (%d -> %d)", revBefore, a.modelRevision.Peek())
+	}
+
+	tt.Advance(24 * time.Millisecond)
+	imgMid := tt.Image()
+	if got := imgMid.RGBAAt(pillPt(0)); got == row0Active {
+		t.Fatalf("expected pill to start leaving row 0 within 24ms without external redraw (pixel stayed %+v)", got)
+	}
+	if got := imgMid.RGBAAt(kbdPt(0)); got == kbd0Active {
+		t.Fatalf("expected row 0 shortcut badge to deactivate immediately on hover (pixel stayed %+v)", got)
+	}
+	if got := imgMid.RGBAAt(kbdPt(1)); got == kbd1Idle {
+		t.Fatalf("expected row 1 shortcut badge to activate immediately on hover (pixel stayed %+v)", got)
+	}
+
+	settle(tt)
+	img1 := tt.Image()
+	row0Idle := img1.RGBAAt(pillPt(0))
+	row1Active := img1.RGBAAt(pillPt(1))
+	kbd0Idle := img1.RGBAAt(kbdPt(0))
+	kbd1Active := img1.RGBAAt(kbdPt(1))
+	if row0Idle == row0Active {
+		t.Fatalf("expected row 0 pill background to clear after hover to row 1 (%+v)", row0Idle)
+	}
+	if row1Active == row1Idle {
+		t.Fatalf("expected row 1 pill background to highlight after hover (%+v)", row1Active)
+	}
+	if kbd0Idle == kbd0Active || kbd1Active == kbd1Idle {
+		t.Fatalf("expected shortcut badge swap on hover: kbd0 %+v->%+v, kbd1 %+v->%+v", kbd0Active, kbd0Idle, kbd1Idle, kbd1Active)
+	}
+
+	// Keyboard navigation updates both highlight pill and shortcut badges.
+	tt.Key(0, ui.KeyDown)
+	settle(tt)
+	if a.home.morphMenuIdx != 2 {
+		t.Fatalf("expected KeyDown to move to idx=2, got %d", a.home.morphMenuIdx)
+	}
+	img2 := tt.Image()
+	if got := img2.RGBAAt(pillPt(1)); got != row1Idle {
+		t.Fatalf("expected row 1 pill cleared on KeyDown, got %+v want %+v", got, row1Idle)
+	}
+	if got := img2.RGBAAt(pillPt(2)); got == row2Idle {
+		t.Fatalf("expected row 2 pill highlighted on KeyDown, stayed %+v", got)
+	}
+	if got := img2.RGBAAt(kbdPt(1)); got != kbd1Idle {
+		t.Fatalf("expected row 1 badge deactivated on KeyDown, got %+v want %+v", got, kbd1Idle)
+	}
+	if got := img2.RGBAAt(kbdPt(2)); got == kbd2Idle {
+		t.Fatalf("expected row 2 badge activated on KeyDown, stayed %+v", got)
+	}
+
+	tt.Key(0, ui.KeyEnd)
+	settle(tt)
+	if a.home.morphMenuIdx != 3 {
+		t.Fatalf("expected KeyEnd to move to idx=3, got %d", a.home.morphMenuIdx)
+	}
+	img3 := tt.Image()
+	if got := img3.RGBAAt(pillPt(2)); got != row2Idle {
+		t.Fatalf("expected row 2 pill cleared on KeyEnd, got %+v want %+v", got, row2Idle)
+	}
+	if got := img3.RGBAAt(pillPt(3)); got == row3Idle {
+		t.Fatalf("expected row 3 pill highlighted on KeyEnd, stayed %+v", got)
+	}
+	if got := img3.RGBAAt(kbdPt(3)); got == kbd3Idle {
+		t.Fatalf("expected row 3 badge activated on KeyEnd, stayed %+v", got)
+	}
+
+	tt.Key(0, ui.KeyHome)
+	settle(tt)
+	if a.home.morphMenuIdx != 0 {
+		t.Fatalf("expected KeyHome to move to idx=0, got %d", a.home.morphMenuIdx)
+	}
+	imgHome := tt.Image()
+	if got := imgHome.RGBAAt(pillPt(0)); got != row0Active {
+		t.Fatalf("expected row 0 pill restored on KeyHome, got %+v want %+v", got, row0Active)
+	}
+	if got := imgHome.RGBAAt(pillPt(3)); got != row3Idle {
+		t.Fatalf("expected row 3 pill cleared on KeyHome, got %+v want %+v", got, row3Idle)
+	}
+	if got := imgHome.RGBAAt(kbdPt(0)); got != kbd0Active {
+		t.Fatalf("expected row 0 badge restored on KeyHome, got %+v want %+v", got, kbd0Active)
+	}
+	if got := imgHome.RGBAAt(kbdPt(3)); got != kbd3Idle {
+		t.Fatalf("expected row 3 badge cleared on KeyHome, got %+v want %+v", got, kbd3Idle)
+	}
+}
+
 func TestSpaceHomeRhythmUnlinkedAndEnglish(t *testing.T) {
 	a, tt := newTestApp(t)
 	t.Cleanup(func() { i18n.SetLanguage("zh-Hans") })
