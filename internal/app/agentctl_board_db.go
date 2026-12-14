@@ -1136,11 +1136,17 @@ func (a *App) ctlDatabaseRecords(raw []byte) (any, error) {
 				if a.dbPeek.open && a.dbPeek.recordID == updated.ID &&
 					(a.dbPeek.dbDoc == nil || a.dbPeek.dbDoc == liveDoc || (a.dbPeek.dbDoc.space == sp && a.dbPeek.dbDoc.rel == dbRel)) {
 					a.dbPeek.inlineBody = *p.Body
+					a.dbPeek.inlineEd = nil
+					a.dbPeek.inlineTargetID = ""
+					a.modelChanged()
 				}
 			}
 		}
 		if err := a.saveDBStoreForControl(sp, dbRel, st, liveDoc); err != nil {
 			return nil, err
+		}
+		if liveDoc != nil {
+			a.modelChanged()
 		}
 		_ = st.Query(st.Database().ActiveView, database.QueryOptions{})
 		var outRec any

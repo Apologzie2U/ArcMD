@@ -533,3 +533,35 @@ func TestBeuiTableSortSelectHandlesAndInsert(t *testing.T) {
 		t.Fatalf("expected 新插行 deleted, count=%d texts=%v", len(st.Records()), tt.Texts())
 	}
 }
+
+func TestPagePropertiesViewUpdatesOnStoreRevision(t *testing.T) {
+	st := buildTestStore(t)
+	state := dbview.NewState(st)
+	rec := st.RecordByPath("产品路线图/plan.md")
+	if rec == nil {
+		t.Fatal("missing plan.md record")
+	}
+
+	collapsed := false
+	pt := ui.NewTester(func() {
+		c := ui.Current()
+		c.SetTheme(ui.LightTheme())
+		dbview.PagePropertiesView(st, rec.ID, state, &collapsed, dbview.Options{})
+	}, 480, 400)
+	pt.SetLocale("zh-Hans")
+	pt.Frame()
+
+	if !pt.HasText("进行中") || pt.HasText("已阻断") {
+		t.Fatalf("expected initial status 进行中, texts=%v", pt.Texts())
+	}
+
+	if _, err := st.SetCell(rec.ID, "prop_status", database.TextValue("已阻断")); err != nil {
+		t.Fatal(err)
+	}
+	pt.Frame()
+	pt.Frame()
+
+	if !pt.HasText("已阻断") || pt.HasText("进行中") {
+		t.Fatalf("expected PagePropertiesView to update status to 已阻断, texts=%v", pt.Texts())
+	}
+}

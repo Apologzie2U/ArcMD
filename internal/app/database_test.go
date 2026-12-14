@@ -3,6 +3,7 @@ package app
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/json"
 	"image"
 	"image/color"
 	"image/png"
@@ -1850,7 +1851,7 @@ func TestInlineDatabasePeekThemeTitlePropsAndMarkdown(t *testing.T) {
 	a, tt := newTestApp(t)
 	a.setPaperPreset("sepia")
 
-	db := database.NewDefault("工作待办", database.SourceConfig{Type: database.SourceInline})
+	db := database.NewDefault("项目任务", database.SourceConfig{Type: database.SourceInline})
 	raw, err := database.EncodeDatabaseMarkdown(db, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -1923,5 +1924,185 @@ func TestInlineDatabasePeekThemeTitlePropsAndMarkdown(t *testing.T) {
 	tt.Frame()
 	if got := store.Record(rec.ID).Title; got != "新任务标题" {
 		t.Fatalf("expected peek title updated to 新任务标题, got %q", got)
+	}
+}
+
+func TestInlineDatabasePeekLiveSyncStatusTitleAndBody(t *testing.T) {
+	a, tt := newTestApp(t)
+
+	db := database.NewDefault("项目任务", database.SourceConfig{Type: database.SourceInline})
+	for i := range db.Properties {
+		if db.Properties[i].ID == "prop_status" {
+			db.Properties[i].Options = []database.SelectOption{
+				{ID: "opt_todo", Name: "待办", Color: "gray"},
+				{ID: "opt_doing", Name: "进行中", Color: "blue"},
+				{ID: "opt_confirm", Name: "待确认", Color: "yellow"},
+				{ID: "opt_done", Name: "已完成", Color: "green"},
+			}
+		}
+	}
+	boardViewID := "view_board"
+	hasBoard := false
+	for _, v := range db.Views {
+		if v.Type == database.ViewBoard {
+			boardViewID = v.ID
+			hasBoard = true
+			break
+		}
+	}
+	if !hasBoard {
+		db.Views = append(db.Views, database.ViewConfig{
+			ID:    boardViewID,
+			Name:  "状态",
+			Type:  database.ViewBoard,
+			Group: &database.GroupConfig{PropertyID: "prop_status"},
+		})
+	}
+	db.ActiveView = boardViewID
+
+	raw, err := database.EncodeDatabaseMarkdown(db, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sp := a.state.ActiveSpace()
+	if err := vault.Write(root(a), "项目任务.db.md", raw); err != nil {
+		t.Fatal(err)
+	}
+	a.refreshTree()
+	a.openIn(sp, "项目任务.db.md")
+	tt.Frame()
+
+	store := a.doc.dbView.Store
+	rec, err := store.CreateRecord("示例任务卡片", map[string]database.Value{
+		"prop_status": database.TextValue("待确认"),
+	}, "初始正文内容")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	a.openRecordPeek(a.doc, store, sp, rec, dbview.OpenSidePeek)
+	tt.Advance(400 * time.Millisecond)
+	tt.Frame()
+
+	div, ok := tt.Find("调整预览面板宽度")
+	if !ok {
+		t.Fatalf("missing side peek divider, texts=%v", tt.Texts())
+	}
+	sidePeekHasText := func(needle string) bool {
+		for _, info := range tt.AccessAll() {
+			if !info.Offscreen && info.Bounds.W > 0 && info.Bounds.X > div.X && strings.Contains(info.Name, needle) {
+				return true
+			}
+		}
+		return false
+	}
+
+	if !sidePeekHasText("待确认") {
+		t.Fatalf("expected Side Peek to initially show 待确认, access=%v", tt.AccessAll())
+	}
+
+	// 1. Move card on the Kanban board (SetCellsAndManualOrder + syncDatabaseEditsToDocs):
+	// Side Peek status must update immediately without reopening.
+	affected, err := store.SetCellsAndManualOrder([]database.CellEdit{{
+		RecordID: rec.ID,
+		PropID:   "prop_status",
+		Value:    database.TextValue("已完成"),
+	}}, boardViewID, []string{rec.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.syncDatabaseEditsToDocs(sp, a.doc, store, affected)
+	tt.Frame()
+	tt.Frame()
+
+	if !sidePeekHasText("已完成") || sidePeekHasText("待确认") {
+		t.Fatalf("expected Side Peek status updated live to 已完成 (without 待确认), access=%v", tt.AccessAll())
+	}
+
+	// 2. Rename record externally in store: Side Peek header and title must update live.
+	tp := store.SchemaSnapshot().TitleProperty()
+	if tp == nil {
+		t.Fatal("missing title property")
+	}
+	if affected, err := store.SetCell(rec.ID, tp.ID, database.TextValue("更新后的任务标题")); err != nil {
+		t.Fatal(err)
+	} else {
+		a.syncDatabaseEditsToDocs(sp, a.doc, store, affected)
+	}
+	tt.Frame()
+	tt.Frame()
+	if !sidePeekHasText("更新后的任务标题") {
+		t.Fatalf("expected Side Peek title updated live, access=%v", tt.AccessAll())
+	}
+
+	// 3. Typing inside Side Peek inline editor preserves the editor instance and updates store.Record.Body.
+	edBefore := a.dbPeek.inlineEd
+	if edBefore == nil {
+		t.Fatal("expected inlineEd initialized")
+	}
+	edBefore.Focus()
+	tt.Frame()
+	tt.Type("追加行")
+	tt.Frame()
+	if a.dbPeek.inlineEd != edBefore {
+		t.Fatal("expected inlineEd preserved while typing in Side Peek")
+	}
+	if got := store.Record(rec.ID).Body; !strings.Contains(got, "追加行") {
+		t.Fatalf("expected inline typing synced to record body, got %q", got)
+	}
+
+	// 4. Control API (MCP/CLI) record:update refreshes Side Peek status and inline body.
+	rawArgs, err := json.Marshal(map[string]any{
+		"space":  sp.Name,
+		"op":     "update",
+		"path":   "项目任务.db.md",
+		"record": rec.ID,
+		"fields": map[string]any{"状态": "进行中"},
+		"body":   "控制面更新后的正文",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ctlDatabaseRecords(rawArgs); err != nil {
+		t.Fatalf("ctlDatabaseRecords update failed: %v", err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if !sidePeekHasText("进行中") || sidePeekHasText("已完成") {
+		t.Fatalf("expected Side Peek status updated to 进行中 after control update, access=%v", tt.AccessAll())
+	}
+	if a.dbPeek.inlineEd == nil || !strings.Contains(a.dbPeek.inlineEd.Doc.PlainText(), "控制面更新后的正文") {
+		t.Fatalf("expected Side Peek inlineEd body refreshed after control update, ed=%v", a.dbPeek.inlineEd)
+	}
+
+	// 5. Center Peek also updates live when status changes in the store.
+	if err := tt.Click("居中弹窗"); err != nil {
+		t.Fatalf("switch to Center Peek failed: %v", err)
+	}
+	tt.Frame()
+	if !a.dbPeek.open || a.dbPeek.mode != dbview.OpenCenterPeek {
+		t.Fatalf("expected Center Peek open, got %+v", a.dbPeek)
+	}
+	propsToggle, ok := tt.Find("页面属性")
+	if !ok {
+		t.Fatalf("missing 页面属性 in Center Peek, texts=%v", tt.Texts())
+	}
+	if affected, err := store.SetCell(rec.ID, "prop_status", database.TextValue("待办")); err != nil {
+		t.Fatal(err)
+	} else {
+		a.syncDatabaseEditsToDocs(sp, a.doc, store, affected)
+	}
+	tt.Frame()
+	tt.Frame()
+	centerHasText := func(needle string) bool {
+		for _, info := range tt.AccessAll() {
+			if !info.Offscreen && info.Bounds.W > 0 && info.Bounds.X >= propsToggle.X && info.Bounds.Y > propsToggle.Y && strings.Contains(info.Name, needle) {
+				return true
+			}
+		}
+		return false
+	}
+	if !centerHasText("待办") || centerHasText("进行中") {
+		t.Fatalf("expected Center Peek status updated live to 待办, access=%v", tt.AccessAll())
 	}
 }
