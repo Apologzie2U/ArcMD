@@ -229,18 +229,22 @@ func cellViewStyled(
 						el.Style(s.SingleLine(true))
 					}
 					boxHover := hoverState(box)
-					ui.Show(func() bool { return boxHover.Get() || focused }, func() {
-						btn := ui.Box().Key("open-url").Style(s.Width(22), s.Height(22)).Style(s.Radius(5), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).
-							Role(ui.RoleButton).Label(i18n.T("打开链接")).Tooltip(u)
-						btn.Style(s.Hover(s.Background(pal.Surface)))
-						btn.Children(func() {
-							ui.Icon(iconExternal).Style(s.FontSize(12), s.TextColor(pal.TextMuted))
-						})
-						btn.OnClick(func() {
-							if opts.OnOpenURL != nil {
-								opts.OnOpenURL(u)
-							}
-							return
+					// Reserve the 22x22 slot unconditionally so showing the external-link
+					// button on hover never narrows wrapped URL text or jitters row height.
+					ui.Box().Key("open-url-slot").Style(s.Width(22), s.Height(22), s.NoShrink(true)).Children(func() {
+						ui.Show(func() bool { return boxHover.Get() || focused }, func() {
+							btn := ui.Box().Key("open-url").Style(s.Width(22), s.Height(22)).Style(s.Radius(5), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).
+								Role(ui.RoleButton).Label(i18n.T("打开链接")).Tooltip(u)
+							btn.Style(s.Hover(s.Background(pal.Surface)))
+							btn.Children(func() {
+								ui.Icon(iconExternal).Style(s.FontSize(12), s.TextColor(pal.TextMuted))
+							})
+							btn.OnClick(func() {
+								if opts.OnOpenURL != nil {
+									opts.OnOpenURL(u)
+								}
+								return
+							})
 						})
 					})
 				}
