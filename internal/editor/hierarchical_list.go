@@ -30,6 +30,9 @@ func hierarchicalListNumbers(doc *document.Document) map[string]hierarchicalList
 	walk = func(blocks []*document.Block) {
 		var counters []int
 		for _, b := range blocks {
+			if b == nil {
+				continue
+			}
 			var ordinal int
 			counters, ordinal = document.AdvanceListCounters(b, counters)
 			if ordinal > 0 {

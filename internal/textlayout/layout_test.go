@@ -238,4 +238,13 @@ func TestHighlightRectsBridgesPaddedSpans(t *testing.T) {
 	if len(inner) != len(rawInner) || inner[0] != rawInner[0] {
 		t.Fatalf("inner-tag HighlightRects = %+v, want raw %+v", inner, rawInner)
 	}
+
+	// Out-of-order disjoint ranges on the same line must remain separate rects.
+	disjoint := l.HighlightRects(
+		ui.TextInputRange{Start: fullLen - 4, End: fullLen},
+		ui.TextInputRange{Start: 0, End: 4},
+	)
+	if len(disjoint) != 2 {
+		t.Fatalf("disjoint out-of-order HighlightRects = %+v, want 2 separate rects", disjoint)
+	}
 }

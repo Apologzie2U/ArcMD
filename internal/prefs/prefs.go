@@ -453,6 +453,16 @@ func (p *Prefs) CodeFamily() string {
 // FontFamilyList quotes a single family and preserves the system's fallback
 // for scripts the selected font does not cover.
 func FontFamilyList(family, fallback string) string {
+	family = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, family)
+	family = strings.TrimSpace(family)
+	if family == "" {
+		return fallback
+	}
 	return `"` + strings.ReplaceAll(strings.ReplaceAll(family, `\`, `\\`), `"`, `\"`) + `", ` + fallback
 }
 

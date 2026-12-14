@@ -696,3 +696,35 @@ td {color:black;font-weight:400;font-style:normal;text-decoration:none;text-alig
 		}
 	})
 }
+
+func TestPastedURLLabelRejectsSpoofingAndFillers(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		// Hostname containing percent-encoded homoglyphs or non-ASCII must never be decoded.
+		{
+			in:   "https://trusted.com%E2%81%84login.evil.com/path/%E4%B8%AD%E6%96%87",
+			want: "https://trusted.com%E2%81%84login.evil.com/path/%E4%B8%AD%E6%96%87",
+		},
+		{
+			in:   "https://trusted.com%D0%B0.evil.com/%E4%B8%AD%E6%96%87",
+			want: "https://trusted.com%D0%B0.evil.com/%E4%B8%AD%E6%96%87",
+		},
+		// URL separator homoglyphs and invisible fillers in path stay percent-encoded.
+		{
+			in:   "https://example.org/%E2%81%84%EF%BC%8F%E3%85%A4%E4%B8%AD%E6%96%87",
+			want: "https://example.org/%E2%81%84%EF%BC%8F%E3%85%A4中文",
+		},
+		// Normal UTF-8 path still decodes cleanly while ASCII escapes stay intact.
+		{
+			in:   "https://example.org/%E4%B8%AD%E6%96%87%2F?q=%E6%B5%8B%E8%AF%95",
+			want: "https://example.org/中文%2F?q=测试",
+		},
+	}
+	for _, tc := range cases {
+		if got := pastedURLLabel(tc.in); got != tc.want {
+			t.Fatalf("pastedURLLabel(%q) = %q; want %q", tc.in, got, tc.want)
+		}
+	}
+}

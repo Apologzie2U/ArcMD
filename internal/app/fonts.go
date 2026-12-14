@@ -46,11 +46,11 @@ func (a *App) registerFontAsset(asset fontlib.Asset) error {
 func (a *App) loadImportedFonts() {
 	assets, err := a.fontStore().Load()
 	if err != nil {
-		a.notify("部分导入字体无法载入。%v", err)
+		a.notifyDeferred("部分导入字体无法载入。%v", err)
 	}
 	for _, asset := range assets {
 		if err := a.registerFontAsset(asset); err != nil {
-			a.notify("载入字体 %s 失败。%v", strings.Join(asset.Families(), " / "), err)
+			a.notifyDeferred("载入字体 %s 失败。%v", strings.Join(asset.Families(), " / "), err)
 			continue
 		}
 		a.fonts.assets = append(a.fonts.assets, asset)
@@ -111,6 +111,7 @@ func (a *App) chooseFontFiles() {
 		}
 	}
 	a.fonts.importing = true
+	a.modelChanged()
 	store := a.fontStore()
 	// Capture the registrar on the window thread before background IO starts.
 	register := a.fonts.register

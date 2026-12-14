@@ -756,7 +756,7 @@ func (a *App) databaseOptionsForStore(sp *space.Space, store *database.Store, db
 			a.refreshOpenDatabases(spaceIDOf(sp))
 		},
 		OnOpenURL: func(rawURL string) {
-			if rawURL != "" && a.win != nil {
+			if ui.SafeToOpen(rawURL) && a.win != nil {
 				mygo.Shell.OpenExternal(rawURL)
 			}
 		},
@@ -946,6 +946,9 @@ func (a *App) openRecordPeek(dbDoc *document, store *database.Store, sp *space.S
 	if rec.Path == "" {
 		a.dbPeek.doc = nil
 		if a.dbPeek.inlineEd == nil || a.dbPeek.inlineTargetID != rec.ID {
+			if a.dbPeek.inlineEd != nil {
+				a.dbPeek.inlineEd.ClearImages()
+			}
 			a.dbPeek.inlineEd = editor.New(rec.Body)
 			a.dbPeek.inlineEdVer = a.dbPeek.inlineEd.Version()
 		}
@@ -953,6 +956,9 @@ func (a *App) openRecordPeek(dbDoc *document, store *database.Store, sp *space.S
 		a.dbPeek.inlineTargetID = rec.ID
 		a.dbPeek.lastDocVer = 0
 		return
+	}
+	if a.dbPeek.inlineEd != nil {
+		a.dbPeek.inlineEd.ClearImages()
 	}
 	a.dbPeek.inlineEd = nil
 	a.dbPeek.inlineEdVer = 0
@@ -1010,6 +1016,9 @@ func (a *App) closeRecordPeek() {
 	a.dbPeek.recordID = ""
 	a.dbPeek.inlineBody = ""
 	a.dbPeek.inlineTargetID = ""
+	if a.dbPeek.inlineEd != nil {
+		a.dbPeek.inlineEd.ClearImages()
+	}
 	a.dbPeek.inlineEd = nil
 	a.dbPeek.inlineEdVer = 0
 	a.dbPeek.editingTitle = false
@@ -1120,12 +1129,17 @@ func (a *App) databaseWorkspace(d *document, cardWidth float32) {
 				type peekContentKey struct {
 					recordID string
 					doc      *document
+					store    *database.Store
 				}
 				var last peekContentKey
 				ui.DynamicOn(func() peekContentKey {
 					a.watchModel()
 					if a.dbPeek.open && a.dbPeek.dbDoc == d && a.dbPeek.mode == dbview.OpenSidePeek && a.dbPeek.recordID != "" {
-						last = peekContentKey{recordID: a.dbPeek.recordID, doc: a.dbPeek.doc}
+						var st *database.Store
+						if d.dbView != nil {
+							st = d.dbView.Store
+						}
+						last = peekContentKey{recordID: a.dbPeek.recordID, doc: a.dbPeek.doc, store: st}
 					}
 					return last
 				}, func(k peekContentKey) {
@@ -1170,12 +1184,17 @@ func (a *App) databasePeekModal() {
 					dbDoc    *document
 					recordID string
 					doc      *document
+					store    *database.Store
 				}
 				var last centerPeekKey
 				ui.DynamicOn(func() centerPeekKey {
 					a.watchModel()
 					if a.dbPeek.open && a.dbPeek.mode == dbview.OpenCenterPeek && a.dbPeek.dbDoc != nil && a.dbPeek.recordID != "" {
-						last = centerPeekKey{dbDoc: a.dbPeek.dbDoc, recordID: a.dbPeek.recordID, doc: a.dbPeek.doc}
+						var st *database.Store
+						if a.dbPeek.dbDoc.dbView != nil {
+							st = a.dbPeek.dbDoc.dbView.Store
+						}
+						last = centerPeekKey{dbDoc: a.dbPeek.dbDoc, recordID: a.dbPeek.recordID, doc: a.dbPeek.doc, store: st}
 					}
 					return last
 				}, func(k centerPeekKey) {
@@ -1202,10 +1221,11 @@ func (a *App) databasePeekContent(dbDoc *document, width float32) {
 		return
 	}
 
+	cleanedUp := false
 	storeRev := ui.NewSignal(uint64(0))
 	initialRev, cancelRev := store.ObserveRevision(func(next uint64) {
 		c.Post(func() {
-			if !a.dbPeek.open || a.dbPeek.dbDoc != dbDoc {
+			if cleanedUp || !a.dbPeek.open || a.dbPeek.dbDoc != dbDoc || a.dbPeek.recordID != rec.ID {
 				return
 			}
 			if store.Record(a.dbPeek.recordID) == nil {
@@ -1216,7 +1236,10 @@ func (a *App) databasePeekContent(dbDoc *document, width float32) {
 		})
 	})
 	storeRev.Set(initialRev)
-	ui.OnCleanup(cancelRev)
+	ui.OnCleanup(func() {
+		cleanedUp = true
+		cancelRev()
+	})
 
 	opts := a.databaseOptionsFor(dbDoc)
 
@@ -1385,12 +1408,21 @@ func (a *App) databasePeekContent(dbDoc *document, width float32) {
 		ui.DynamicOn(func() *editor.Editor {
 			a.watchModel()
 			_ = storeRev.Get()
+			if cleanedUp || !a.dbPeek.open || a.dbPeek.dbDoc != dbDoc || a.dbPeek.recordID != rec.ID || a.dbPeek.doc != nil {
+				return nil
+			}
 			if a.dbPeek.inlineEd == nil || a.dbPeek.inlineTargetID != rec.ID {
+				if a.dbPeek.inlineEd != nil {
+					a.dbPeek.inlineEd.ClearImages()
+				}
 				a.dbPeek.inlineEd = editor.New(a.dbPeek.inlineBody)
 				a.dbPeek.inlineEdVer = a.dbPeek.inlineEd.Version()
 				a.dbPeek.inlineTargetID = rec.ID
 			} else if cur := store.Record(rec.ID); cur != nil && cur.Body != a.dbPeek.inlineBody {
 				a.dbPeek.inlineBody = cur.Body
+				if a.dbPeek.inlineEd != nil {
+					a.dbPeek.inlineEd.ClearImages()
+				}
 				a.dbPeek.inlineEd = editor.New(a.dbPeek.inlineBody)
 				a.dbPeek.inlineEdVer = a.dbPeek.inlineEd.Version()
 			}

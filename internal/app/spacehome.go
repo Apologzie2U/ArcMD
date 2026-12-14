@@ -1168,6 +1168,11 @@ func (a *App) renderActionMorphOverlay(sp *space.Space, slot ui.Element, hasDocs
 							setMenuIdx(len(actions) - 1)
 						}
 					})
+					ui.Shortcut(0, ui.KeyEnter, func() {
+						if !a.modalBlocksSidebarKeys() && !c.FocusTakesText() && len(actions) > 0 {
+							a.setMorphView(homeMorphComposer, actions[menuIdx.Peek()].id)
+						}
+					})
 					for idx, act := range actions {
 						ui.Shortcut(0, act.key, func() {
 							if c.Modifiers() == 0 && !a.modalBlocksSidebarKeys() && !c.FocusTakesText() {
@@ -1192,10 +1197,18 @@ func (a *App) renderActionMorphOverlay(sp *space.Space, slot ui.Element, hasDocs
 					})
 
 					listBox := ui.Column().Key("morph-menu-list").Style(style.Gap(2)).Role(ui.RoleMenu).Label(i18n.T("快捷新建动作"))
-					hlY := ui.Spring(func() float32 { return float32(menuIdx.Get()) * 54 }, ui.SpringOptions{Duration: 110 * time.Millisecond, Bounce: 0})
-					ui.Effect(func() { hlY.Get(); listBox.Repaint() })
+					hlTarget := func() float32 { return float32(menuIdx.Get()) * 54 }
+					var hlY func() float32
+					if a.reduceMotion {
+						hlY = func() float32 { return float32(menuIdx.Peek()) * 54 }
+						ui.Effect(func() { menuIdx.Get(); listBox.Repaint() })
+					} else {
+						hlSpring := ui.Spring(hlTarget, ui.SpringOptions{Duration: 110 * time.Millisecond, Bounce: 0})
+						hlY = hlSpring.Peek
+						ui.Effect(func() { hlSpring.Get(); listBox.Repaint() })
+					}
 					listBox.Draw(func(p *ui.Painter, r ui.Rect) {
-						pill := ui.Rect{X: r.X, Y: r.Y + hlY.Peek(), W: r.W, H: 52}
+						pill := ui.Rect{X: r.X, Y: r.Y + hlY(), W: r.W, H: 52}
 						p.Fill(pill, pal.subtleBg, 13)
 					})
 					listBox.Children(func() {
@@ -1206,6 +1219,11 @@ func (a *App) renderActionMorphOverlay(sp *space.Space, slot ui.Element, hasDocs
 							row := ui.Row().Key(fmt.Sprintf("morph-act-%d", item.id)).Style(style.Height(52), style.Padding(0, 10), style.Radius(13), style.Gap(11), style.Align(style.Center), style.Cursor(style.CursorPointer)).Focusable().Role(ui.RoleMenuItem).Label(item.label)
 							row.OnHover(func(in bool) {
 								if in {
+									setMenuIdx(i)
+								}
+							})
+							row.OnFocus(func(focused bool) {
+								if focused {
 									setMenuIdx(i)
 								}
 							})

@@ -36,8 +36,21 @@ func PagePropertiesView(
 	folded := ui.NewSignal(collapsed != nil && *collapsed)
 	expanded := func() bool { return !folded.Get() }
 
+	var lastRev uint64 = initial
+	revKey := func() uint64 {
+		cur := revision.Get()
+		busy := (st.Editing.Get() && st.EditRecordID.Get() == recordID) ||
+			(st.EditPopoverOpen.Get() && st.ActivePopoverRecordID.Get() == recordID) ||
+			st.AddPropOpen.Get()
+		if busy {
+			return lastRev
+		}
+		lastRev = cur
+		return cur
+	}
+
 	ui.Column().Key("page-props:"+recordID).Style(s.Padding(8, 16, 4, 16), s.Gap(4)).Children(func() {
-		ui.DynamicOn(revision.Get, func(uint64) {
+		ui.DynamicOn(revKey, func(uint64) {
 			db := store.SchemaSnapshot()
 			rec := store.Record(recordID)
 			if db == nil || rec == nil {
@@ -103,8 +116,8 @@ func PagePropertiesView(
 						})
 					}
 				})
-				ui.Box().Style(s.Height(1), s.Background(pal.Border))
 			})
+			ui.Box().Style(s.Height(1), s.Background(pal.Border))
 		})
 	})
 }

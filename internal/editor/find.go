@@ -486,7 +486,7 @@ func (e *Editor) paintMatches(p *ui.Painter, bounds ui.Rect) {
 				if isCurrent {
 					color = e.page.FindCurrent
 				}
-				for _, rect := range r.layout.SelectionRects(local) {
+				for _, rect := range r.layout.HighlightRects(local) {
 					rect.X += bounds.X + r.x + dx - sx
 					rect.Y += bounds.Y + r.y + dy - sy
 					p.Fill(rect, color, 2.5)

@@ -282,11 +282,12 @@ func (l *TextLayout) HighlightRects(ranges ...ui.TextInputRange) []ui.Rect {
 			}
 			return pieces[a].X < pieces[b].X
 		})
+		rangeBase := len(out)
 		for _, rc := range pieces {
 			if rc.W <= 0 {
 				continue
 			}
-			if n := len(out); n > 0 && out[n-1].Y == rc.Y && out[n-1].H == rc.H && out[n-1].X+out[n-1].W >= rc.X-0.5 {
+			if n := len(out); n > rangeBase && out[n-1].Y == rc.Y && out[n-1].H == rc.H && out[n-1].X+out[n-1].W >= rc.X-0.5 {
 				right := max(out[n-1].X+out[n-1].W, rc.X+rc.W)
 				out[n-1].X = min(out[n-1].X, rc.X)
 				out[n-1].W = right - out[n-1].X

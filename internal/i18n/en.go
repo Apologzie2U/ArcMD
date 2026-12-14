@@ -18,6 +18,7 @@ var en = map[string]string{
 	"本地字体":      "Local fonts",
 	"导入字体":      "Import fonts",
 	"导入字体…":     "Import fonts…",
+	"正在导入…":     "Importing…",
 	"字体文件":      "Font files",
 	"导入 TTF、OTF 或字体集合，选用后立即生效。": "Import TTF, OTF or font collections; choose a font to apply it immediately.",
 	"移除字体：%s":            "Remove font: %s",

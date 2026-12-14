@@ -133,7 +133,7 @@ func (e *Editor) layoutNoteSection(r *row, options Options, gap float32) float32
 		section, loadErr = e.loadNoteSection(ref)
 	}
 	message := e.noteSectionState(ref, &section, loadErr)
-	layout := fmt.Sprintf("%.3f/%.3f/%.3f/%.3f/%s/%s/%d", r.rect.W, options.FontSize, options.LineHeight, options.Zoom, options.FontFamily, options.CodeFontFamily, options.FontRevision)
+	layout := fmt.Sprintf("%.3f/%.3f/%.3f/%.3f/%s/%s/%d/%t/%t", r.rect.W, options.FontSize, options.LineHeight, options.Zoom, options.FontFamily, options.CodeFontFamily, options.FontRevision, options.PDFBodyFont, options.PDFCodeFont)
 	cacheKey := ref + "\x00" + layout
 	cached := e.noteSections[cacheKey]
 	if cached == nil || cached.revision != section.Revision || cached.key != section.Key || cached.err != message {
@@ -160,6 +160,8 @@ func (e *Editor) layoutNoteSection(r *row, options Options, gap float32) float32
 		childOptions.FontSize, childOptions.LineHeight, childOptions.FontFamily, childOptions.Zoom = options.FontSize, options.LineHeight, options.FontFamily, options.Zoom
 		childOptions.CodeFontFamily = options.CodeFontFamily
 		childOptions.FontRevision = options.FontRevision
+		childOptions.PDFBodyFont = options.PDFBodyFont
+		childOptions.PDFCodeFont = options.PDFCodeFont
 		childOptions.FullWidth, childOptions.HideFrontmatter = true, true
 		child.loadNoteSection = childOptions.LoadNoteSection
 		child.loadWhiteboard, child.loadPDF, child.loadBook = childOptions.LoadWhiteboard, childOptions.LoadPDF, childOptions.LoadBook

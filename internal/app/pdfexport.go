@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/Ciao1019/ArcMD/internal/bookdoc"
@@ -38,6 +39,8 @@ type pdfExport struct {
 	open, printing, busy, cancelled bool
 	fontsReady                      bool
 	fontFamily, codeFontFamily      string
+	bodyFamily, codeFamily          string
+	fontSize, lineHeight            float32
 }
 
 func (a *App) exportPDF() { a.startPDF(false) }
@@ -91,7 +94,9 @@ func (a *App) startPDF(printing bool) {
 	editor.RegisterMathPDFFonts(w)
 	a.pdfExport = &pdfExport{source: source, outputRoot: root, outputDir: outDir, title: d.title(),
 		ed: editor.FromDocument(d.committedForRead()), file: file, writer: w,
-		open: true, printing: printing, fontFamily: a.prefs.FontFamily, codeFontFamily: a.prefs.CodeFontFamily}
+		open: true, printing: printing, fontFamily: a.prefs.FontFamily, codeFontFamily: a.prefs.CodeFontFamily,
+		bodyFamily: a.prefs.BodyFamily(), codeFamily: a.prefs.CodeFamily(),
+		fontSize: a.prefs.ReadingSize(), lineHeight: a.prefs.ReadingLine()}
 	a.modelChanged()
 }
 
@@ -157,7 +162,7 @@ func (a *App) advancePDF(c *ui.Context, job *pdfExport) {
 	}
 	if !job.fontsReady {
 		job.busy = true
-		assets := a.fonts.assets
+		assets := slices.Clone(a.fonts.assets)
 		body, code := job.fontFamily, job.codeFontFamily
 		var families []string
 		for _, name := range []string{body, code} {
@@ -216,10 +221,10 @@ func (a *App) advancePDF(c *ui.Context, job *pdfExport) {
 			Width:           paperWidth,
 			Theme:           documentTheme(false),
 			Page:            pageStyle(false),
-			FontSize:        a.prefs.ReadingSize(),
-			LineHeight:      a.prefs.ReadingLine(),
-			FontFamily:      a.prefs.BodyFamily(),
-			CodeFontFamily:  a.prefs.CodeFamily(),
+			FontSize:        job.fontSize,
+			LineHeight:      job.lineHeight,
+			FontFamily:      job.bodyFamily,
+			CodeFontFamily:  job.codeFamily,
 			PDFBodyFont:     job.fontFamily != "",
 			PDFCodeFont:     job.codeFontFamily != "",
 			LoadImage:       func(url string) editor.ImageResource { return a.pdfImageResource(job.source, url) },

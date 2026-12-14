@@ -1633,4 +1633,18 @@ func TestSpaceHomeShortcutsDoNotSwallowTyping(t *testing.T) {
 	if a.home.footprintOpen {
 		t.Fatal("Escape did not close Space Home footprint panel")
 	}
+
+	// 7. Arrow navigation + Enter in homeMorphMenu confirms the highlighted action.
+	a.setMorphView(homeMorphMenu, homeActNote)
+	a.home.morphMenuIdx = 0
+	a.modelChanged()
+	tt.Frame()
+	tt.Key(0, ui.KeyDown)
+	tt.Frame()
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if a.home.morphView != homeMorphComposer || a.home.morphAction != homeActDoc {
+		t.Fatalf("Enter in homeMorphMenu did not open highlighted action: view=%v action=%v",
+			a.home.morphView, a.home.morphAction)
+	}
 }

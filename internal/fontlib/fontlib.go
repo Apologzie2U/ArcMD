@@ -100,6 +100,10 @@ func Inspect(data []byte) (Asset, error) {
 			return Asset{}, errors.New("font has no usable family name")
 		}
 		subfamily, _ := parsed.Name(&buffer, sfnt.NameIDSubfamily)
+		subfamily = strings.TrimSpace(subfamily)
+		if len(subfamily) > 128 || strings.ContainsFunc(subfamily, unicode.IsControl) {
+			subfamily = ""
+		}
 		face := Face{Family: family, Style: subfamily, Index: i,
 			Bold:   description.Aspect.Weight >= font.WeightSemibold,
 			Italic: description.Aspect.Style != font.StyleNormal}

@@ -555,7 +555,7 @@ func extractFrontmatterSearchText(fm *database.FrontmatterDoc) string {
 				switch key {
 				case "icon", "cover", "coverY", "goal":
 					skipKey = true
-				case model.HeadingNumberingKey:
+				case model.HeadingNumberingKey, model.ListNumberingKey:
 					_, skipKey = fm.Bool(key)
 				default:
 					skipKey = false

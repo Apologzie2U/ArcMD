@@ -474,14 +474,20 @@ func (e *Editor) tableSpan(b *document.Block, pageW, bodyW float32) (x, w float3
 	} else if !cw.allEmpty {
 		baseMin := min(float32(52), bodyW/float32(cw.cols))
 		sumNat, sumMathMin := float32(0), float32(0)
+		hasMath := false
 		for i := range cw.cols {
 			sumNat += cw.nat[i]
+			if cw.mathNeed[i] > 0 {
+				hasMath = true
+			}
 			sumMathMin += max(baseMin, cw.mathNeed[i])
 		}
 		// Keep ordinary 1-4 column prose tables aligned to bodyW; only expand
 		// past the prose column for 5+ column tables or unbreakable wide math.
-		if cw.cols >= 5 || sumMathMin > bodyW {
+		if cw.cols >= 5 {
 			wantW = max(wantW, sumNat)
+		} else if hasMath && sumMathMin > bodyW {
+			wantW = max(wantW, sumMathMin)
 		}
 	}
 	tw := min(availW, wantW)
@@ -728,8 +734,9 @@ func (e *Editor) blockMetrics(b *document.Block, w float32, header bool) blockMe
 		m.left = (24 + float32(b.Indent)*24) * z
 		m.bottom = 8 * z
 		if number, ok := e.layoutInputs.listNumbers[b.ID]; ok {
-			// Deep lists need room for a marker wider than the usual gutter.
-			extra := max(0, float32(len(number.label(number.ordinal)))*10+8-24) * z
+			// Deep lists need room for a marker wider than the usual gutter;
+			// keep single-digit top-level markers ("1."-"9.") aligned to 24*z.
+			extra := max(0, float32(len(number.label(number.ordinal)))*8+6-24) * z
 			m.left += min(extra, max(0, w-m.left-24*z))
 		}
 	case "toggle":

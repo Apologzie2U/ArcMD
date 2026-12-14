@@ -492,6 +492,24 @@ func (e *Editor) pasteSelection(read func() string) {
 // such as %2F and %26 intact so the label still shows URL boundaries.
 var escapedURLRune = regexp.MustCompile(`(?i)%[c-f][0-9a-f](?:%[89ab][0-9a-f]){1,3}`)
 
+func safeDecodedURLRune(r rune) bool {
+	if !unicode.IsPrint(r) || r == utf8.RuneError {
+		return false
+	}
+	if unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Mc, r) || unicode.Is(unicode.Me, r) {
+		return false
+	}
+	switch r {
+	case 0x034F, 0x115F, 0x1160, 0x2800, 0x3164, 0xFFA0, // invisible filler / blank glyphs
+		0x2044, 0x2215, 0xFF0F, 0xFF20, 0xFF1F, 0xFF03: // URL separator homoglyphs (⁄ ∕ ／ ＠ ？ ＃)
+		return false
+	}
+	if (r >= 0xFE00 && r <= 0xFE0F) || (r >= 0xE0100 && r <= 0xE01EF) {
+		return false
+	}
+	return true
+}
+
 func pastedURLLabel(text string) string {
 	if !strings.Contains(text, "%") || (!strings.HasPrefix(text, "https://") && !strings.HasPrefix(text, "http://")) {
 		return text
@@ -503,14 +521,26 @@ func pastedURLLabel(text string) string {
 	if err != nil || u.Hostname() == "" || u.User != nil {
 		return text
 	}
-	return escapedURLRune.ReplaceAllStringFunc(text, func(s string) string {
+	// Never percent-decode the scheme/authority (hostname) to prevent visual host spoofing.
+	schemeEnd := strings.Index(text, "://") + 3
+	suffixRel := strings.IndexAny(text[schemeEnd:], "/?#")
+	if suffixRel < 0 {
+		return text
+	}
+	authority := text[:schemeEnd+suffixRel]
+	if strings.Contains(authority, "%") {
+		return text
+	}
+	suffix := text[schemeEnd+suffixRel:]
+	decodedSuffix := escapedURLRune.ReplaceAllStringFunc(suffix, func(s string) string {
 		decoded, err := url.PathUnescape(s)
 		r, size := utf8.DecodeRuneInString(decoded)
-		if err != nil || size != len(decoded) || !unicode.IsPrint(r) || r == utf8.RuneError {
+		if err != nil || size != len(decoded) || !safeDecodedURLRune(r) {
 			return s
 		}
 		return decoded
 	})
+	return authority + decodedSuffix
 }
 
 // Some editors offer both Markdown and an HTML code block displaying its

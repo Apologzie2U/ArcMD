@@ -1136,6 +1136,9 @@ func (a *App) ctlDatabaseRecords(raw []byte) (any, error) {
 				if a.dbPeek.open && a.dbPeek.recordID == updated.ID &&
 					(a.dbPeek.dbDoc == nil || a.dbPeek.dbDoc == liveDoc || (a.dbPeek.dbDoc.space == sp && a.dbPeek.dbDoc.rel == dbRel)) {
 					a.dbPeek.inlineBody = *p.Body
+					if a.dbPeek.inlineEd != nil {
+						a.dbPeek.inlineEd.ClearImages()
+					}
 					a.dbPeek.inlineEd = nil
 					a.dbPeek.inlineTargetID = ""
 					a.modelChanged()
@@ -1364,6 +1367,8 @@ func buildDBProperty(existing []database.Property, in dbPropertyInput, seq int) 
 		key = sanitizePropKey(name, seq, existing)
 	} else if key == model.HeadingNumberingKey {
 		return database.Property{}, fmt.Errorf("database property key %q is reserved for heading numbering", key)
+	} else if key == model.ListNumberingKey {
+		return database.Property{}, fmt.Errorf("database property key %q is reserved for list numbering", key)
 	}
 	prop := database.Property{
 		ID:          id,
@@ -1468,7 +1473,14 @@ func normalizeSelectOptions(pType database.PropertyType, opts []database.SelectO
 }
 
 func sanitizePropKey(name string, seq int, existing []database.Property) string {
-	used := map[string]bool{"icon": true, "cover": true, "covery": true, "goal": true, model.HeadingNumberingKey: true}
+	used := map[string]bool{
+		"icon":                    true,
+		"cover":                   true,
+		"covery":                  true,
+		"goal":                    true,
+		model.HeadingNumberingKey: true,
+		model.ListNumberingKey:    true,
+	}
 	for _, p := range existing {
 		used[strings.ToLower(p.Key)] = true
 	}
