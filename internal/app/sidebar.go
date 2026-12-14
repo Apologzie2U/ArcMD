@@ -1576,7 +1576,7 @@ func (a *App) nodeRow(sp *space.Space, n *vault.Node, depth int, parent string, 
 						}
 						closed = true
 					})
-				case chosen && a.doc.dirty():
+				case chosen && a.doc.hasUnsavedChanges():
 					ui.Box().Style(style.Width(6), style.Height(6)).Style(style.Radius(3), style.Background(style.Palette.Accent)).Tooltip(i18n.T("已修改"))
 				case missing:
 					ui.Icon(iconAlert).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted.Alpha(0.75)), style.NoShrink(true))

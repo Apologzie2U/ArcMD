@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Ciao1019/ArcMD/internal/comments"
 	"github.com/Ciao1019/ArcMD/internal/dbview"
 	"github.com/Ciao1019/ArcMD/internal/editor"
 	"github.com/Ciao1019/ArcMD/internal/i18n"
@@ -760,12 +761,19 @@ func (a *App) trashGroup(group []string) {
 		if err != nil {
 			continue
 		}
-		kept, ok := a.keepDeleted(sp.ID, sp.Name, sp.Root, rel)
+		kept, ok, commentArchID, kErr := a.keepDeletedChecked(sp.ID, sp.Name, sp.Root, rel)
+		if kErr != nil {
+			a.notify("将 %s 移到废纸篓失败。%v", path.Base(rel), kErr)
+			continue
+		}
 		a.releasePDFHandles(sp, rel)
 		if err := a.trashDocOrItem(sp, rel, p); err != nil {
 			a.reopenResidentPDFs(sp, rel)
 			if ok {
 				a.bin.Forget(kept)
+			}
+			if !sp.IsExternal() && commentArchID != "" {
+				comments.DiscardTrashBackup(sp.Root, commentArchID)
 			}
 			a.notify("将 %s 移到废纸篓失败。%v", path.Base(rel), err)
 			continue

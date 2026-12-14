@@ -57,7 +57,7 @@ func (a *App) discardEdits(d *document) {
 }
 
 func (a *App) discardCurrentEdits() {
-	if a.doc == nil || !a.doc.dirty() {
+	if a.doc == nil || !a.doc.hasUnsavedChanges() {
 		return
 	}
 	a.discardEdits(a.doc)
@@ -88,7 +88,7 @@ func (a *App) confirmLeaveDocs(docs []*document, proceed func()) bool {
 	var dirty []*document
 	seen := make(map[*document]bool, len(docs))
 	for _, d := range docs {
-		if d != nil && !seen[d] && d.loadErr == nil && d.dirty() {
+		if d != nil && !seen[d] && d.loadErr == nil && d.hasUnsavedChanges() {
 			seen[d] = true
 			dirty = append(dirty, d)
 		}
@@ -123,7 +123,7 @@ func (a *App) confirmNavigation(proceed func()) bool {
 // place would retire it from memory (unpinned and not held by a split group).
 func (a *App) leavingCurrentDoc() []*document {
 	d := a.doc
-	if d == nil || d.loadErr != nil || !d.dirty() {
+	if d == nil || d.loadErr != nil || !d.hasUnsavedChanges() {
 		return nil
 	}
 	if inPins(d.space, d.rel) {

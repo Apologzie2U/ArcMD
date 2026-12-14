@@ -22,20 +22,30 @@ func (e *Engine) TextChangeSince(revision uint64) (TextChange, bool) {
 // Text-only history owns a copy of the affected runs. Structural transactions
 // retain full snapshots; neither representation aliases mutable document data.
 type historyEntry struct {
-	state     Snapshot
-	blockID   string
-	runs      []Run
-	comments  []InlineComment
-	rawSpacer bool
+	txID         uint64
+	state        Snapshot
+	blockID      string
+	runs         []Run
+	comments     []InlineComment
+	rawSpacer    bool
+	hasEditRange bool
+	editStart    int
+	editEnd      int
+	insertLen    int
 }
 
-func (e *Engine) recordUndo(entry historyEntry) {
+func (e *Engine) recordUndo(entry historyEntry) uint64 {
+	if entry.txID == 0 {
+		e.nextHistoryID++
+		entry.txID = e.nextHistoryID
+	}
 	e.undo = append(e.undo, entry)
 	if len(e.undo) > 200 {
 		e.undo[0] = historyEntry{}
 		e.undo = e.undo[1:]
 	}
 	e.redo = nil
+	return entry.txID
 }
 
 func (e *Engine) captureHistory(id string) historyEntry {
@@ -53,12 +63,12 @@ func (e *Engine) captureHistory(id string) historyEntry {
 	return historyEntry{state: e.Capture()}
 }
 
-func (e *Engine) restoreHistory(entry historyEntry) {
+func (e *Engine) restoreHistory(entry historyEntry) (leafID, beforeText, afterText string) {
 	if entry.blockID == "" {
 		folded := e.folds()
-		e.Restore(entry.state)
+		e.restoreSnapshot(entry.state)
 		e.keepFolds(folded)
-		return
+		return "", "", ""
 	}
 	// Undoing later structural entries has already restored this block.
 	e.ensureIndex()
@@ -72,8 +82,10 @@ func (e *Engine) restoreHistory(entry historyEntry) {
 	leaf.Block.Runs = slices.Clone(entry.runs)
 	leaf.Block.Comments = slices.Clone(entry.comments)
 	leaf.Block.RawSpacer = entry.rawSpacer
-	e.publishTextChange(i, before, leaf.Block.Text())
+	after := leaf.Block.Text()
+	e.publishTextChange(i, before, after)
 	e.Anchor, e.Caret, e.Typing, e.Explicit = entry.state.Anchor, entry.state.Caret, entry.state.Typing, entry.state.Explicit
+	return leaf.Block.ID, before, after
 }
 
 // LeafState captures the mutable state of a single leaf block and selection so
@@ -137,11 +149,15 @@ func (e *Engine) replaceTextWithOptions(a, z int, text string, committed, allowA
 	var entry historyEntry
 	if committed {
 		entry = historyEntry{
-			state:     Snapshot{Anchor: e.Anchor, Caret: e.Caret, Typing: e.Typing, Explicit: e.Explicit},
-			blockID:   b.ID,
-			runs:      slices.Clone(b.Runs),
-			comments:  slices.Clone(b.Comments),
-			rawSpacer: b.RawSpacer,
+			state:        Snapshot{Anchor: e.Anchor, Caret: e.Caret, Typing: e.Typing, Explicit: e.Explicit},
+			blockID:      b.ID,
+			runs:         slices.Clone(b.Runs),
+			comments:     slices.Clone(b.Comments),
+			rawSpacer:    b.RawSpacer,
+			hasEditRange: true,
+			editStart:    a - first.Start,
+			editEnd:      z - first.Start,
+			insertLen:    Len(text),
 		}
 	}
 	e.Anchor, e.Caret = a+Len(text), a+Len(text)
@@ -150,15 +166,35 @@ func (e *Engine) replaceTextWithOptions(a, z int, text string, committed, allowA
 		return true
 	}
 	e.notifyBeforeLeafChange(b.ID, b.Runs)
+	beforeRev, beforeVer := e.revision, e.version
 	i := e.leafIDs[first.Block.ID]
 	b.Runs = runs
 	b.Comments = nextComments
 	b.RawSpacer = nextRawSpacer
+	var histID uint64
+	kind := TxPreview
 	if committed {
-		e.recordUndo(entry)
+		histID = e.recordUndo(entry)
 		e.version++
+		kind = TxCommit
 	}
-	e.publishTextChange(i, before, b.Text())
+	after := b.Text()
+	e.publishTextChange(i, before, after)
+	e.emitTx(TxEvent{
+		HistoryID:      histID,
+		Kind:           kind,
+		BeforeRevision: beforeRev,
+		AfterRevision:  e.revision,
+		BeforeVersion:  beforeVer,
+		AfterVersion:   e.version,
+		LeafID:         b.ID,
+		BeforeText:     before,
+		AfterText:      after,
+		HasEditRange:   true,
+		EditStart:      a - first.Start,
+		EditEnd:        z - first.Start,
+		InsertLen:      Len(text),
+	})
 	return true
 }
 
@@ -195,18 +231,29 @@ func (e *Engine) PreviewLeafReplace(a, z int, text string) bool {
 	if e.ReadOnly {
 		return true
 	}
+	if e.preeditLeafID == "" {
+		lo, hi := min(a, z), max(a, z)
+		leaf := e.LeafAt(max(0, lo))
+		if leaf.Block != nil && lo >= leaf.Start && hi <= leaf.End {
+			e.preeditLeafID = leaf.Block.ID
+			e.preeditStart = lo - leaf.Start
+			e.preeditEnd = hi - leaf.Start
+		}
+	}
 	return e.replaceTextWithOptions(a, z, text, false, false)
 }
 
 // RestoreLeaf restores a single leaf captured by CaptureLeaf without cloning the
 // rest of the document and publishes a text change for incremental relayout.
 func (e *Engine) RestoreLeaf(s LeafState) bool {
+	e.preeditLeafID = ""
 	e.ensureIndex()
 	i, ok := e.leafIDs[s.BlockID]
 	if !ok {
 		return false
 	}
 	leaf := e.leafAtIndex(i)
+	beforeRev, beforeVer := e.revision, e.version
 	e.notifyBeforeLeafChange(leaf.Block.ID, leaf.Block.Runs)
 	before := leaf.Block.Text()
 	leaf.Block.Runs = slices.Clone(s.Runs)
@@ -214,7 +261,18 @@ func (e *Engine) RestoreLeaf(s LeafState) bool {
 	leaf.Block.RawSpacer = s.RawSpacer
 	e.Anchor, e.Caret = s.Anchor, s.Caret
 	e.Typing, e.Explicit = s.Typing, s.Explicit
-	e.publishTextChange(i, before, leaf.Block.Text())
+	after := leaf.Block.Text()
+	e.publishTextChange(i, before, after)
+	e.emitTx(TxEvent{
+		Kind:           TxCancel,
+		BeforeRevision: beforeRev,
+		AfterRevision:  e.revision,
+		BeforeVersion:  beforeVer,
+		AfterVersion:   e.version,
+		LeafID:         leaf.Block.ID,
+		BeforeText:     before,
+		AfterText:      after,
+	})
 	return true
 }
 
@@ -263,20 +321,34 @@ func (e *Engine) CommitLeaf(s LeafState, a, z int, text string) bool {
 	e.Anchor, e.Caret = a+Len(text), a+Len(text)
 	e.applyTypingAfterReplace(text, style, false)
 
+	beforeRev, beforeVer := e.revision, e.version
 	netChanged := !slices.Equal(s.Runs, runs) || !slices.Equal(s.Comments, nextComments) || s.RawSpacer != nextRawSpacer
 	previewChanged := !slices.Equal(b.Runs, runs) || !slices.Equal(b.Comments, nextComments) || b.RawSpacer != nextRawSpacer
 	if netChanged || previewChanged {
 		e.notifyBeforeLeafChange(s.BlockID, s.Runs)
 	}
+	commitStart := a - leaf.Start
+	commitEnd := z - leaf.Start
+	if e.preeditLeafID == s.BlockID {
+		commitStart = e.preeditStart
+		commitEnd = e.preeditEnd
+	}
+	e.preeditLeafID = ""
+
+	var histID uint64
 	if netChanged {
 		entry := historyEntry{
-			state:     Snapshot{Anchor: s.Anchor, Caret: s.Caret, Typing: s.Typing, Explicit: s.Explicit},
-			blockID:   s.BlockID,
-			runs:      slices.Clone(s.Runs),
-			comments:  slices.Clone(s.Comments),
-			rawSpacer: s.RawSpacer,
+			state:        Snapshot{Anchor: s.Anchor, Caret: s.Caret, Typing: s.Typing, Explicit: s.Explicit},
+			blockID:      s.BlockID,
+			runs:         slices.Clone(s.Runs),
+			comments:     slices.Clone(s.Comments),
+			rawSpacer:    s.RawSpacer,
+			hasEditRange: true,
+			editStart:    commitStart,
+			editEnd:      commitEnd,
+			insertLen:    Len(text),
 		}
-		e.recordUndo(entry)
+		histID = e.recordUndo(entry)
 		e.version++
 	}
 	if previewChanged {
@@ -287,7 +359,28 @@ func (e *Engine) CommitLeaf(s LeafState, a, z int, text string) bool {
 	if previewChanged || netChanged {
 		// Even when UnmarkText commits identical preview text (netChanged && !previewChanged),
 		// publish a revision bump so caches watching Composing()/dirty() exit preedit cleanly.
-		e.publishTextChange(i, before, b.Text())
+		after := b.Text()
+		e.publishTextChange(i, before, after)
+		kind := TxCancel
+		if netChanged {
+			kind = TxCommit
+		}
+		sBefore := blockText(s.Runs)
+		e.emitTx(TxEvent{
+			HistoryID:      histID,
+			Kind:           kind,
+			BeforeRevision: beforeRev,
+			AfterRevision:  e.revision,
+			BeforeVersion:  beforeVer,
+			AfterVersion:   e.version,
+			LeafID:         b.ID,
+			BeforeText:     sBefore,
+			AfterText:      after,
+			HasEditRange:   netChanged,
+			EditStart:      commitStart,
+			EditEnd:        commitEnd,
+			InsertLen:      Len(text),
+		})
 	}
 	return true
 }
@@ -311,6 +404,7 @@ func (e *Engine) ReplaceBlockRuns(id string, runs []Run, anchor, caret int, typi
 	nextComments := shiftCommentsByDiff(b.Comments, before, after)
 	nextRawSpacer := b.RawSpacer && !runsHasText(next) && !slices.ContainsFunc(next, Run.IsImage) && len(nextComments) == 0
 	if !slices.Equal(b.Runs, next) || b.RawSpacer != nextRawSpacer {
+		beforeRev, beforeVer := e.revision, e.version
 		e.notifyBeforeLeafChange(id, b.Runs)
 		entry := historyEntry{
 			state:     Snapshot{Anchor: e.Anchor, Caret: e.Caret, Typing: e.Typing, Explicit: e.Explicit},
@@ -322,9 +416,20 @@ func (e *Engine) ReplaceBlockRuns(id string, runs []Run, anchor, caret int, typi
 		b.Runs = next
 		b.Comments = nextComments
 		b.RawSpacer = nextRawSpacer
-		e.recordUndo(entry)
+		histID := e.recordUndo(entry)
 		e.version++
 		e.publishTextChange(i, before, after)
+		e.emitTx(TxEvent{
+			HistoryID:      histID,
+			Kind:           TxCommit,
+			BeforeRevision: beforeRev,
+			AfterRevision:  e.revision,
+			BeforeVersion:  beforeVer,
+			AfterVersion:   e.version,
+			LeafID:         id,
+			BeforeText:     before,
+			AfterText:      after,
+		})
 	}
 	e.Anchor, e.Caret = anchor, caret
 	e.Typing, e.Explicit = typing, explicit
@@ -351,6 +456,7 @@ func (e *Engine) ReplaceBlockRunsAndComments(id string, runs []Run, comments []I
 	}
 	nextRawSpacer := b.RawSpacer && !runsHasText(next) && !slices.ContainsFunc(next, Run.IsImage) && len(nextComments) == 0
 	if !slices.Equal(b.Runs, next) || !slices.Equal(b.Comments, nextComments) || b.RawSpacer != nextRawSpacer {
+		beforeRev, beforeVer := e.revision, e.version
 		e.notifyBeforeChange()
 		before := b.Text()
 		after := blockText(next)
@@ -364,9 +470,20 @@ func (e *Engine) ReplaceBlockRunsAndComments(id string, runs []Run, comments []I
 		b.Runs = next
 		b.Comments = nextComments
 		b.RawSpacer = nextRawSpacer
-		e.recordUndo(entry)
+		histID := e.recordUndo(entry)
 		e.version++
 		e.publishTextChange(i, before, after)
+		e.emitTx(TxEvent{
+			HistoryID:      histID,
+			Kind:           TxCommit,
+			BeforeRevision: beforeRev,
+			AfterRevision:  e.revision,
+			BeforeVersion:  beforeVer,
+			AfterVersion:   e.version,
+			LeafID:         id,
+			BeforeText:     before,
+			AfterText:      after,
+		})
 	}
 	e.Anchor, e.Caret = anchor, caret
 	e.Typing, e.Explicit = typing, explicit

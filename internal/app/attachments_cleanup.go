@@ -460,7 +460,7 @@ func (a *App) runAttachmentCleanup() {
 		if !it.selected {
 			continue
 		}
-		kept, ok := a.keepDeleted(sp.ID, sp.Name, sp.Root, it.rel)
+		kept, ok := a.keepDeletedAsset(sp.ID, sp.Name, sp.Root, it.rel)
 		if err := a.trashItem(it.full); err != nil {
 			if ok {
 				a.bin.Forget(kept)

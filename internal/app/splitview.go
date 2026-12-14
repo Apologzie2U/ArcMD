@@ -177,7 +177,7 @@ func (a *App) splitPaneView(s *splitGroup, pane *splitPane, index int, width fun
 			}
 			if d != nil {
 				k.rel = d.rel
-				k.dirty = d.dirty()
+				k.dirty = d.hasUnsavedChanges()
 				k.saveErr = d.saveErr != nil
 				k.conflict = d.conflict
 				k.missing = d.missing
@@ -243,7 +243,7 @@ func (a *App) paneToolbar(s *splitGroup, pane *splitPane, index int, width, capt
 				}
 			}
 			ui.Text(name).Style(style.FontSize(12), style.SingleLine(true), style.Grow(1), style.MinWidth(0), style.TextColor(style.Palette.TextMuted))
-			if d != nil && (d.dirty() || d.saveErr != nil || d.conflict || d.missing) {
+			if d != nil && (d.hasUnsavedChanges() || d.saveErr != nil || d.conflict || d.missing) {
 				label := i18n.T("已修改")
 				if d.saveErr != nil {
 					label = i18n.T("保存失败")

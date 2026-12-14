@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Ciao1019/ArcMD/internal/comments"
 	"github.com/Ciao1019/ArcMD/internal/database"
 	model "github.com/Ciao1019/ArcMD/internal/document"
 	"github.com/Ciao1019/ArcMD/internal/editor"
@@ -1607,8 +1608,12 @@ func (a *App) ctlDocOrganize(raw []byte) (any, error) {
 			return nil, mvErr
 		}
 		if copied {
-			if origFull, rErr := resolveFile(sp, rel); rErr == nil {
-				_ = a.trashDocOrItem(sp, rel, origFull)
+			origFull, cleanupErr := resolveFile(sp, rel)
+			if cleanupErr == nil {
+				cleanupErr = a.trashDocOrItem(sp, rel, origFull)
+			}
+			if cleanupErr != nil {
+				return nil, fmt.Errorf("copied to %q but could not trash the original: %w", to, cleanupErr)
 			}
 		}
 		if sp.ID == dst.ID {
@@ -1763,11 +1768,16 @@ func (a *App) ctlDocDelete(raw []byte) (any, error) {
 		if sp == nil {
 			return nil, fmt.Errorf("original Space %q is no longer registered in ArcMD", chosen.SpaceName)
 		}
-		restoredRel, err := a.bin.Restore(*chosen, sp.Root)
+		restoredRel, err := a.restoreTrashItem(sp, *chosen)
+		if restoredRel != "" {
+			a.noteExternalWrite(sp, restoredRel)
+		}
 		if err != nil {
+			if restoredRel != "" {
+				return nil, fmt.Errorf("restored %q, retry restore to finish comments: %w", restoredRel, err)
+			}
 			return nil, err
 		}
-		a.noteExternalWrite(sp, restoredRel)
 		if a.library.open {
 			a.loadLibrary()
 		}
@@ -1812,12 +1822,18 @@ func (a *App) safeTrashInSpace(sp *space.Space, rel string) (map[string]any, err
 	if a.isLiveWindow() && !a.flush() {
 		return nil, errors.New(i18n.T("请先保存文档并解决文件冲突"))
 	}
-	kept, backedUp := a.keepDeleted(sp.ID, sp.Name, sp.Root, rel)
+	kept, backedUp, commentArchID, kErr := a.keepDeletedChecked(sp.ID, sp.Name, sp.Root, rel)
+	if kErr != nil {
+		return nil, kErr
+	}
 	a.releasePDFHandles(sp, rel)
 	if err := a.trashDocOrItem(sp, rel, full); err != nil {
 		a.reopenResidentPDFs(sp, rel)
 		if backedUp {
 			_ = a.bin.Forget(kept)
+		}
+		if !sp.IsExternal() && commentArchID != "" {
+			comments.DiscardTrashBackup(sp.Root, commentArchID)
 		}
 		return nil, err
 	}

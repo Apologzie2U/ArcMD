@@ -619,6 +619,9 @@ func (e *Editor) bodyContextMenu(surface ui.Element, o Options, read func() stri
 			}
 		}
 
+		// Anchor horizontally so the menu can use the full window height
+		// even when the selection is near the vertical midpoint.
+		panel.Style(s.Overflow(s.Scroll))
 		mainPill := NewGlassMenuPanel(panel, contextMenuRadius)
 		styleGlassMenuPanel(panel, contextMenuWidth, pal, func(p *ui.Painter, r ui.Rect) { mainPill.Paint(p, r, pal.highlight) })
 		curPill := mainPill
@@ -986,6 +989,14 @@ func (e *Editor) bodyContextMenu(surface ui.Element, o Options, read func() stri
 			glassMenuSeparator(pal)
 		}
 
+		if e.onCommentSelection != nil && e.CanCommentSelection() {
+			commentRow, _ := menuRow(m.Item(), iconMessageSquareText, s.Color{}, i18n.T("添加批注"), (Combo{Mods: ui.Cmd | ui.Alt, Key: ui.KeyC}).Label(), false, false)
+			commentRow.OnClick(func() {
+				e.TriggerCommentSelection()
+			})
+			glassMenuSeparator(pal)
+		}
+
 		// Clipboard actions.
 		if !e.ReadOnly {
 			cut, _ := menuRow(m.Item(), iconScissors, s.Color{}, i18n.T("剪切"), (Combo{Mods: ui.Cmd, Key: ui.KeyX}).Label(), !hasSelection, false)
@@ -1216,5 +1227,5 @@ func (e *Editor) bodyContextMenu(surface ui.Element, o Options, read func() stri
 			}
 			e.Focus()
 		})
-	})
+	}, ui.Placement{Side: ui.SideRight})
 }

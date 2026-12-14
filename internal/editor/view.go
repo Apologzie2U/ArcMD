@@ -371,6 +371,14 @@ type Editor struct {
 	codeScrollX                 map[string]float32
 	codeBarDrag                 string
 	codeBarGrab                 float32
+	comments                    []CommentSpan
+	commentHoverID              string
+	commentHoverBadge           string
+	commentBadges               []commentBadgeHit
+	onCommentSelection          func(CommentSelection)
+	onCommentClick              func(string, ui.Rect)
+	onCommentBlockClick         func(string, ui.Rect)
+	onCommentHover              func(string)
 	codeMaxHeight               float32
 	imageMaxHeight              float32
 	codeExpanded                map[string]bool
@@ -967,6 +975,12 @@ type Options struct {
 	RelatedCards     func() []RelatedCardItem
 	OpenRelatedCard  func(item RelatedCardItem)
 	CardGeneration   uint64
+	// Comments overlay, margin badges, and selection trigger callbacks.
+	Comments            []CommentSpan
+	OnCommentSelection  func(CommentSelection)
+	OnCommentClick      func(threadID string, anchor ui.Rect)
+	OnCommentBlockClick func(blockID string, anchor ui.Rect)
+	OnCommentHover      func(threadID string)
 }
 
 func New(markdown string) *Editor { return FromOwnedDocument(ImportMarkdown(markdown)) }
@@ -1240,6 +1254,11 @@ func View(e *Editor, o Options) ui.Element {
 		e.header.pickCover = o.PickCover
 		e.bookmarks.marks, e.bookmarks.toggle, e.bookmarks.label, e.bookmarks.key = o.Bookmarks, o.ToggleBookmark, o.LabelBookmark, o.BookmarkKey
 		e.reserved = o.Reserved
+		e.comments = slices.Clone(o.Comments)
+		e.onCommentSelection = o.OnCommentSelection
+		e.onCommentClick = o.OnCommentClick
+		e.onCommentBlockClick = o.OnCommentBlockClick
+		e.onCommentHover = o.OnCommentHover
 
 		if cb := o.SetOutline; cb != nil {
 			o.SetOutline = func(open bool) { mount.options.Outline = open; cb(open) }
@@ -1387,6 +1406,21 @@ func View(e *Editor, o Options) ui.Element {
 					_, hoveredEndParagraph := e.hoveredEndParagraph()
 					_, hoveredFold := e.foldControlAt(px, py)
 					hoveredToggle := hoveredFold || e.hoveredToggleSummary(px, py)
+					hoveredCommentBadge, _, hasCommentBadge := "", ui.Rect{}, false
+					hoveredCommentID := ""
+					if inside {
+						hoveredCommentBadge, _, hasCommentBadge = e.commentBadgeAt(px, py)
+						if !hasCommentBadge {
+							hoveredCommentID, _ = e.commentAtPoint(px, py)
+						}
+					}
+					prevBadge := e.commentHoverBadge
+					prevCommentHover := e.commentHoverID
+					e.commentHoverBadge = hoveredCommentBadge
+					e.commentHoverID = hoveredCommentID
+					if prevCommentHover != hoveredCommentID && e.onCommentHover != nil {
+						e.onCommentHover(hoveredCommentID)
+					}
 					cursor := s.CursorText
 					switch {
 					case e.dragging:
@@ -1395,6 +1429,8 @@ func View(e *Editor, o Options) ui.Element {
 						cursor = s.CursorResizeEW
 					case e.dragID != "" || e.tableDrag.holding || e.tableColDrag.holding || e.blocks.marquee || e.codeBarDrag != "" || e.codeVBarDrag != "":
 						cursor = s.CursorDefault
+					case hasCommentBadge:
+						cursor = s.CursorPointer
 					case hoveredDirectLink || hoveredToggle:
 						cursor = s.CursorPointer
 					case !e.ReadOnly && e.hoveredNumberedMarker() != nil:
@@ -1423,6 +1459,8 @@ func View(e *Editor, o Options) ui.Element {
 					curCoverHover := !e.ReadOnly && !e.header.moving && e.hovered(e.header.coverRect, 0)
 					return prevHeaderShown != curHeaderShown ||
 						prevCoverHover != curCoverHover ||
+						prevBadge != hoveredCommentBadge ||
+						prevCommentHover != hoveredCommentID ||
 						(e.bookmarks.toggle != nil && prevBookmark != e.hoveredBookmarkID()) ||
 						(o.PreviewWiki != nil && (e.wikiHover.open || e.wikiHover.name != "" || (inside && e.wikiAtPoint(px, py) != "")))
 				}
@@ -3047,6 +3085,7 @@ func (e *Editor) paint(p *ui.Painter, bounds ui.Rect, t *ui.Theme, caret bool) {
 					return
 				}
 				e.paintAnnotations(p, shiftedBounds, r, true)
+				e.paintRowComments(p, bounds, r, dx, dy, scrollX, scrollY)
 				textColor := t.Text
 				if r.quoteItem != nil || r.leaf.Block.Kind == "image" && e.imageCaptionID != r.leaf.Block.ID {
 					textColor = e.page.Caption
@@ -3124,6 +3163,7 @@ func (e *Editor) paint(p *ui.Painter, bounds ui.Rect, t *ui.Theme, caret bool) {
 	paintRowPass(false)
 	if !e.printing {
 		e.paintCodeCardOverlays(p, bounds, t, plan, false)
+		e.paintCommentBadges(p, bounds)
 	}
 	if plan.active && !e.printing {
 		card := ui.Rect{

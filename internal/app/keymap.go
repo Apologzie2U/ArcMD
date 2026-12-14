@@ -77,6 +77,7 @@ var bindings = []binding{
 	{id: "prev-bookmark", label: "上一个书签", defaults: []editor.Combo{combo(ctrlCmd(), ui.KeyUp)}},
 	{id: "next-bookmark", label: "下一个书签", defaults: []editor.Combo{combo(ctrlCmd(), ui.KeyDown)}},
 	{id: "ask", label: "问答", defaults: []editor.Combo{combo(ui.Cmd, ui.KeyJ)}},
+	{id: "comments", label: "批注栏"},
 	{id: "history", label: "版本历史", defaults: []editor.Combo{combo(ui.Cmd|ui.Alt, ui.KeyY)}},
 	{id: "export-pdf", label: "导出 PDF", defaults: []editor.Combo{combo(ui.Cmd|ui.Shift, ui.KeyE)}},
 	{id: "bold", label: "粗体", editor: true},
@@ -435,7 +436,7 @@ func shortcutGroupOf(b binding) string {
 	case "sidebar", "focus", "source", "outline", "mindmap", "minimap", "full-width",
 		"zoom-in", "zoom-out", "zoom-reset",
 		"split-add", "split-close", "split-next",
-		"bookmark", "bookmarks", "prev-bookmark", "next-bookmark":
+		"bookmark", "bookmarks", "prev-bookmark", "next-bookmark", "comments":
 		return "view"
 	default:
 		return "general"

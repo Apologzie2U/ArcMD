@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Ciao1019/ArcMD/internal/comments"
 	model "github.com/Ciao1019/ArcMD/internal/document"
 	"github.com/Ciao1019/ArcMD/internal/editor"
 	"github.com/Ciao1019/ArcMD/internal/fsutil"
@@ -195,6 +196,34 @@ func (a *App) moveWithResources(src *space.Space, rel string, dst *space.Space, 
 				return to, copied, err
 			}
 			rewritten = append(rewritten, d)
+		}
+	}
+	// Publish discussions before the move becomes visible to the app. Only
+	// unwind files that this operation created, even on a partial folder move.
+	if !src.IsExternal() && src.ID != dst.ID {
+		var transferred []string
+		defer func() {
+			if err == nil {
+				return
+			}
+			for _, from := range transferred {
+				target := to + from[len(rel):]
+				if copied {
+					err = errors.Join(err, comments.DeleteDoc(dst.Root, target))
+				} else {
+					err = errors.Join(err, comments.RenameDoc(dst.Root, target, src.Root, from))
+				}
+			}
+		}()
+		for _, doc := range docs {
+			target := to + doc.rel[len(rel):]
+			created, transferErr := comments.TransferDoc(src.Root, doc.rel, dst.Root, target, copied)
+			if transferErr != nil {
+				return to, copied, transferErr
+			}
+			if created {
+				transferred = append(transferred, doc.rel)
+			}
 		}
 	}
 	err = history.CopyTo(a.historyRoot(src), rel, a.historyRoot(dst), to, func(name, text string) (string, error) {

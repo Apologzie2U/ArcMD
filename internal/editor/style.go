@@ -46,6 +46,8 @@ type Page struct {
 	Danger, DangerCell                           s.Color
 	// FindMatch marks a find match; FindCurrent the current one.
 	FindMatch, FindCurrent s.Color
+	// Comment holds Plate-style inline comment highlight and margin badge tokens.
+	Comment CommentStyle
 	// OnMarker is drawn on Marker, as a pin's plus.
 	OnMarker s.Color
 	// Popover is the fill of menus and floating bars.
@@ -152,6 +154,19 @@ type Callout struct {
 	Fill, Border, Icon s.Color
 }
 
+// CommentStyle holds the Plate-inspired highlight, underline, and block-end
+// badge tokens for inline comments.
+type CommentStyle struct {
+	Fill, Underline             s.Color
+	ActiveFill, ActiveUnderline s.Color
+	OverlapFill, OverlapActive  s.Color
+	DraftFill, DraftUnderline   s.Color
+	ResolvedFill, ResolvedLine  s.Color
+	BadgeFill, BadgeHover       s.Color
+	BadgeActive, BadgeInk       s.Color
+	BadgeActiveInk              s.Color
+}
+
 // pageOf fills a Page from the theme where the host left it empty.
 func pageOf(p Page, t *ui.Theme) Page {
 	zero := s.Color{}
@@ -190,6 +205,42 @@ func pageOf(p Page, t *ui.Theme) Page {
 	set(&p.OnMarker, t.Background)
 	set(&p.FindMatch, t.Warning.Alpha(.25))
 	set(&p.FindCurrent, t.Warning.Alpha(.6))
+	if t.Dark {
+		amber := s.Hex("#FBBF24")
+		set(&p.Comment.Fill, amber.Alpha(.14))
+		set(&p.Comment.Underline, amber.Alpha(.45))
+		set(&p.Comment.ActiveFill, amber.Alpha(.26))
+		set(&p.Comment.ActiveUnderline, amber.Alpha(.95))
+		set(&p.Comment.OverlapFill, amber.Alpha(.24))
+		set(&p.Comment.OverlapActive, amber.Alpha(.38))
+		set(&p.Comment.DraftFill, amber.Alpha(.24))
+		set(&p.Comment.DraftUnderline, amber.Alpha(.90))
+		set(&p.Comment.ResolvedFill, t.Text.Alpha(.07))
+		set(&p.Comment.ResolvedLine, t.Text.Alpha(.20))
+		set(&p.Comment.BadgeFill, t.Text.Alpha(.08))
+		set(&p.Comment.BadgeHover, t.Text.Alpha(.14))
+		set(&p.Comment.BadgeActive, amber.Alpha(.20))
+		set(&p.Comment.BadgeInk, t.Text.Alpha(.62))
+		set(&p.Comment.BadgeActiveInk, s.Hex("#FCD34D"))
+	} else {
+		amber := s.Hex("#F59E0B")
+		amberLine := s.Hex("#D97706")
+		set(&p.Comment.Fill, amber.Alpha(.13))
+		set(&p.Comment.Underline, amberLine.Alpha(.42))
+		set(&p.Comment.ActiveFill, amber.Alpha(.25))
+		set(&p.Comment.ActiveUnderline, amberLine.Alpha(.92))
+		set(&p.Comment.OverlapFill, amber.Alpha(.24))
+		set(&p.Comment.OverlapActive, amber.Alpha(.36))
+		set(&p.Comment.DraftFill, amber.Alpha(.22))
+		set(&p.Comment.DraftUnderline, amberLine.Alpha(.85))
+		set(&p.Comment.ResolvedFill, t.Text.Alpha(.06))
+		set(&p.Comment.ResolvedLine, t.Text.Alpha(.18))
+		set(&p.Comment.BadgeFill, t.Text.Alpha(.05))
+		set(&p.Comment.BadgeHover, t.Text.Alpha(.10))
+		set(&p.Comment.BadgeActive, amber.Alpha(.16))
+		set(&p.Comment.BadgeInk, t.Text.Alpha(.55))
+		set(&p.Comment.BadgeActiveInk, s.Hex("#B45309"))
+	}
 	set(&p.TagFill, t.Accent.Alpha(.1))
 	if p.Tags == ([TagPaletteSize]TagBadge{}) {
 		fb := TagBadge{Fill: p.TagFill, HoverFill: t.Accent.Alpha(.16), Text: t.Accent, Dot: t.Accent}

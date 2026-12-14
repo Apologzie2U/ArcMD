@@ -465,7 +465,7 @@ func (a *App) actions() []action {
 	cmd(autosave, "", a.toggleAutosave)
 	if a.doc != nil && a.doc.loadErr == nil {
 		cmd(i18n.T("立即保存"), a.keyLabel("save"), a.saveNow)
-		if a.prefs.NoAutosave && a.doc.dirty() {
+		if a.prefs.NoAutosave && a.doc.hasUnsavedChanges() {
 			danger(i18n.T("放弃未保存的修改"), "", a.discardCurrentEdits)
 		}
 	}
@@ -536,6 +536,23 @@ func (a *App) actions() []action {
 	cmd(i18n.T("浏览器剪藏设置…"), "", func() { a.openSettings(tabAI) })
 	cmd(i18n.T("安装浏览器剪藏连接"), "", a.installClipperHostAction)
 	cmd(i18n.T("书签…"), a.keyLabel("bookmarks"), a.openBookmarks)
+	if sp := a.state.ActiveSpace(); sp != nil && !sp.IsExternal() {
+		cmd(i18n.T("重试恢复评论"), "", a.retryPendingCommentRestores)
+	}
+	if a.doc != nil && a.doc.supportsComments() {
+		cmd(i18n.T("显示/隐藏批注栏"), a.keyLabel("comments"), a.toggleCommentsPanel)
+		if a.canStartComment(a.doc) && a.doc.ed.CanCommentSelection() {
+			cmd(i18n.T("为选中文本添加批注"), "Cmd+Alt+C", func() {
+				a.doc.ed.TriggerCommentSelection()
+			})
+		}
+		if a.doc.comments != nil && a.doc.comments.HasPending() {
+			cmd(i18n.T("重试恢复未保存批注"), "", func() {
+				a.flushCurrent()
+				a.modelChanged()
+			})
+		}
+	}
 	cmd(i18n.T("知识卡片库…"), "", a.openCardsLibrary)
 	cmd(i18n.T("新建知识卡片…"), "", a.openNewCardModal)
 	cmd(i18n.T("按标签浏览"), "#", func() { a.openPalette(); a.palette.query = "#" })

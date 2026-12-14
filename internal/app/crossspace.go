@@ -127,7 +127,7 @@ func (a *App) moveAcross(fromID, rel, toID, dir string) string {
 		return ""
 	}
 	if copied {
-		// Another disk: the copy is there; the original goes to the trash.
+		// Another disk: the copy (including comments) is there; the original goes to the trash.
 		if p, err := resolveFile(src, rel); err == nil {
 			if err := a.trashDocOrItem(src, rel, p); err != nil {
 				a.notify("已复制 %s 到「%s」，但未能将原件移到废纸篓。%v", path.Base(rel), dst.Name, err)

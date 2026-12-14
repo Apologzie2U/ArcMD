@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/Ciao1019/ArcMD/internal/comments"
 	"github.com/Ciao1019/ArcMD/internal/i18n"
 	"github.com/Ciao1019/ArcMD/internal/vault"
 	"github.com/egoist/mygo"
@@ -87,10 +88,16 @@ func (p *phoneUI) trashDocument() {
 		p.notify("将 %s 移到废纸篓失败。%v", at.rel, err)
 		return
 	}
-	if err = os.Remove(full); err != nil {
+	if err = comments.BackupTrash(sp.Root, at.rel, it.ID); err == nil {
+		err = os.Remove(full)
+	}
+	if err != nil {
 		p.bin.Forget(it)
 		p.notify("将 %s 移到废纸篓失败。%v", at.rel, err)
 		return
+	}
+	if err := comments.DeleteDoc(sp.Root, at.rel); err != nil {
+		p.notify("清理「%s」的评论存储失败：%v", at.rel, err)
 	}
 	p.forgetRemovedFile(sp, at.rel)
 	p.invalidateConflictsCache()

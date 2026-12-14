@@ -646,6 +646,12 @@ func (a *App) moreMenu() {
 				a.printDoc()
 			})
 		}
+		if !noDoc && a.doc.supportsComments() {
+			cmtRow := actionRow(m.Item(), iconMessageSquareText, i18n.T("批注…"), a.firstKey("comments"), false, false)
+			cmtRow.OnClick(func() {
+				a.toggleCommentsPanel()
+			})
+		}
 		{
 			revealRow := actionRow(m.Item(), iconFolderOpen, i18n.RevealDocumentInFileManager(), "", noDoc, false)
 			revealRow.OnClick(func() {

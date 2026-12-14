@@ -656,11 +656,19 @@ func (a *App) toggleQA() {
 		a.peekLeave = time.Time{}
 		a.qa.open = true
 		a.qa.focusInput = true
+		if a.doc != nil {
+			a.doc.commentsOpen = false
+			a.doc.commentsPopoverOpen = false
+		}
 		a.modelChanged()
 		return
 	}
 	a.qa.open = !a.qa.open
 	a.qa.focusInput = a.qa.open
+	if a.qa.open && a.doc != nil {
+		a.doc.commentsOpen = false
+		a.doc.commentsPopoverOpen = false
+	}
 	a.modelChanged()
 }
 

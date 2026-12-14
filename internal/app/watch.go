@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 
 	"github.com/Ciao1019/ArcMD/internal/cards"
+	"github.com/Ciao1019/ArcMD/internal/comments"
 	"github.com/Ciao1019/ArcMD/internal/i18n"
 	"github.com/Ciao1019/ArcMD/internal/space"
 	"github.com/Ciao1019/ArcMD/internal/vault"
@@ -58,7 +59,21 @@ func (a *App) watchFolder(root string, changed func([]mygo.FileEvent)) func() {
 			// The same folders vault.List leaves out, so that a busy .git
 			// does not wake the window.
 			Ignore: func(p string, isDir bool) bool {
-				name := path.Base(p)
+				slash := filepath.ToSlash(p)
+				name := path.Base(slash)
+				if name == ".arcmd" || strings.HasSuffix(slash, "/.arcmd") {
+					return false
+				}
+				if strings.Contains(slash, "/.arcmd/history") || strings.HasPrefix(slash, ".arcmd/history") ||
+					strings.Contains(slash, "/.arcmd/templates") || strings.HasPrefix(slash, ".arcmd/templates") {
+					return true
+				}
+				if strings.Contains(slash, "/.arcmd/comments") || strings.HasPrefix(slash, ".arcmd/comments") {
+					if isDir {
+						return name == "trash"
+					}
+					return filepath.Ext(name) != ".json"
+				}
 				return strings.HasPrefix(name, ".") || isDir && name == "node_modules"
 			},
 		})
@@ -208,9 +223,24 @@ func (a *App) filesChanged(id string, events []mygo.FileEvent) {
 	var treeNodes []*vault.Node
 	treeLoaded := false
 	cardsTouched := false
+	var touchedCommentSidecars map[string]bool
 	for _, e := range events {
 		if e.Path == "." || within(e.Path, cards.DirName) || within(e.OldPath, cards.DirName) {
 			cardsTouched = true
+		}
+		ep := filepath.ToSlash(e.Path)
+		op := filepath.ToSlash(e.OldPath)
+		if (strings.HasPrefix(ep, ".arcmd/comments/") && filepath.Ext(ep) == ".json" && !strings.HasPrefix(ep, ".arcmd/comments/trash/")) ||
+			(strings.HasPrefix(op, ".arcmd/comments/") && filepath.Ext(op) == ".json" && !strings.HasPrefix(op, ".arcmd/comments/trash/")) {
+			if touchedCommentSidecars == nil {
+				touchedCommentSidecars = make(map[string]bool)
+			}
+			if ep != "" {
+				touchedCommentSidecars[filepath.Base(ep)] = true
+			}
+			if op != "" {
+				touchedCommentSidecars[filepath.Base(op)] = true
+			}
 		}
 		if e.Path == "." || vault.IsDocument(e.Path) || vault.IsDocument(e.OldPath) || e.Op != mygo.FileWrite {
 			a.home.indexDirty = true
@@ -234,6 +264,15 @@ func (a *App) filesChanged(id string, events []mygo.FileEvent) {
 		}
 		if e.Op == mygo.FileRename && e.OldPath != "" && !strings.HasPrefix(path.Base(e.OldPath), ".") {
 			a.moved(sp, e.OldPath, e.Path)
+		}
+		if e.Op == mygo.FileRemove && !sp.IsExternal() && vault.IsDocument(e.Path) && a.residentDocument(sp.ID, e.Path) == nil {
+			if full, err := vault.Resolve(sp.Root, e.Path); err == nil {
+				if _, err := os.Lstat(full); errors.Is(err, os.ErrNotExist) {
+					if err := comments.ArchiveMissing(sp.Root, e.Path); err != nil {
+						a.notify("清理「%s」的评论存储失败：%v", path.Base(e.Path), err)
+					}
+				}
+			}
 		}
 		if e.Op == mygo.FileRemove && attachmentFolder(sp) != "" && within(sp.AttachmentsDir, e.Path) {
 			if folder, ok := folderPath(sp.Root, sp.AttachmentsDir); ok {
@@ -267,6 +306,16 @@ func (a *App) filesChanged(id string, events []mygo.FileEvent) {
 	if len(events) > 0 {
 		a.invalidatePageDBCache(id)
 		a.refreshOpenDatabases(id)
+	}
+	if len(touchedCommentSidecars) > 0 {
+		for _, d := range docs {
+			if d.space == sp && d.supportsComments() {
+				base := filepath.Base(comments.SidecarPath(sp.Root, d.rel))
+				if touchedCommentSidecars[base] {
+					a.reloadDocCommentsFromDisk(d)
+				}
+			}
+		}
 	}
 
 }
@@ -312,7 +361,7 @@ func (a *App) checkDisk() {
 		if !errors.Is(err, os.ErrNotExist) && !(d.space.IsExternal() && vault.Files(d.space.ExternalFiles).Missing(d.rel)) {
 			return
 		}
-		if d.loadErr != nil || !d.dirty() {
+		if d.loadErr != nil || !d.hasUnsavedChanges() {
 			a.closeMissing()
 			return
 		}
@@ -324,7 +373,7 @@ func (a *App) checkDisk() {
 		d.conflict = false
 		return
 	}
-	if d.loadErr != nil || !d.dirty() {
+	if d.loadErr != nil || !d.hasUnsavedChanges() {
 		a.replaceDoc(text)
 		return
 	}
@@ -370,6 +419,13 @@ func (a *App) replaceDoc(text string) {
 // closeMissing closes the open document whose file is gone.
 func (a *App) closeMissing() {
 	d := a.doc
+	if d.supportsComments() {
+		if err := comments.ArchiveMissing(d.space.Root, d.rel); err != nil {
+			d.missing = true
+			a.notify("清理「%s」的评论存储失败：%v", d.title(), err)
+			return
+		}
+	}
 	a.replaceReferences(d, nil)
 	a.forgetCopied(d.space.ID, d.rel)
 	a.state.Forget(d.space.ID, d.rel)

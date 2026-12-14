@@ -93,8 +93,10 @@ func (a *App) syncOpen() {
 	for p, d := range a.openDocs {
 		sp := a.state.Get(p.space)
 		if sp == nil || !inPins(sp, p.rel) || d.space != sp || d.rel != p.rel {
-			if d != a.doc && d.dirty() && a.autosaveEnabled() {
-				_ = d.save() // never drop an edit, though kept ones are saved
+			if d != a.doc && d.hasUnsavedChanges() {
+				if !a.autosaveEnabled() || d.saveErr != nil || d.save() != nil {
+					continue
+				}
 			}
 			delete(a.openDocs, p)
 			evicted = append(evicted, d)
@@ -116,7 +118,7 @@ func (a *App) keptDoc(sp *space.Space, rel, text string) *document {
 	if d == nil {
 		return nil
 	}
-	if d.diskText != text || d.loadErr != nil {
+	if d.diskText != text && !d.hasUnsavedChanges() || d.loadErr != nil {
 		delete(a.openDocs, p)
 		d.close()
 		return nil
@@ -170,7 +172,7 @@ func (a *App) closeOpen(sp *space.Space, rel string) {
 	if !a.isShown(sp, rel) {
 		closed := a.openDocs[p]
 		if a.autosaveEnabled() {
-			if closed != nil && closed.dirty() {
+			if closed != nil && closed.hasUnsavedChanges() {
 				if err := closed.save(); err != nil {
 					a.notify("保存 %s 失败。%v", closed.title(), err)
 					return

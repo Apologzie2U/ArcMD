@@ -150,6 +150,13 @@ func (e *Editor) input(ev canvasinput.Event, read func() string, write func(stri
 			return false
 		}
 		if left, right := e.contentSpanAt(ev.Y); ev.X < left || ev.X > right {
+			if e.onCommentBlockClick != nil {
+				if blockID, anchor, ok := e.commentBadgeAt(ev.X, ev.Y); ok {
+					e.blurStage = blurIdle
+					e.onCommentBlockClick(blockID, anchor)
+					return true
+				}
+			}
 			if e.clickNumberedMarker(ev.X, ev.Y) {
 				e.blurStage = blurIdle
 				return true
@@ -285,6 +292,12 @@ func (e *Editor) input(ev canvasinput.Event, read func() string, write func(stri
 			e.pendingToggleID = ""
 			if e.Anchor == e.Caret {
 				e.toggleFold(id)
+				return true
+			}
+		}
+		if e.Anchor == e.Caret && e.onCommentClick != nil {
+			if id, anchor := e.commentAtPoint(ev.X, ev.Y); id != "" {
+				e.onCommentClick(id, anchor)
 			}
 		}
 		return true
@@ -578,6 +591,11 @@ func (e *Editor) key(ev canvasinput.Event, read func() string, write func(string
 		}
 		if mods == ui.Cmd|ui.Shift && key == ui.KeyV {
 			return e.command("pasteAndMatchStyle", read, write)
+		}
+		if mods == ui.Cmd|ui.Alt && key == ui.KeyC {
+			if e.TriggerCommentSelection() {
+				return true
+			}
 		}
 		if mods == ui.Cmd {
 			if name, ok := commands[key]; ok {

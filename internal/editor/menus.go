@@ -1321,8 +1321,10 @@ func (e *Editor) selectionBar(surface ui.Element) {
 	c := ui.Current()
 	sel := e.Selection().Range
 	menuWasOpen := e.selMenuOpen()
+	canFormat := e.canInlineFormat()
+	canComment := e.onCommentSelection != nil && e.CanCommentSelection()
 	// TeX source has no rich-text marks, and the bar can cover its popover.
-	if (!e.focused && !menuWasOpen) || sel.Start == sel.End || e.dragging || e.inlineEditing != "" || e.slashOpen || e.mark != nil || e.menuOpen || e.linkOpen || e.ctxMenuOpen || !e.canInlineFormat() {
+	if (!e.focused && !menuWasOpen) || sel.Start == sel.End || e.dragging || e.inlineEditing != "" || e.slashOpen || e.mark != nil || e.menuOpen || e.linkOpen || e.ctxMenuOpen || (!canFormat && !canComment) {
 		e.selTurnOpen, e.selAlignOpen = false, false
 		e.annotatePanel = false
 		return
@@ -1340,8 +1342,15 @@ func (e *Editor) selectionBar(surface ui.Element) {
 	last, _, _ := e.BoundsForRange(ui.TextInputRange{Start: sel.End, End: sel.End})
 	bounds := surface.Bounds()
 	width, height := float32(422), float32(42)
-	if e.createCard != nil {
-		width += 30
+	if !canFormat {
+		width = 40
+	} else {
+		if e.createCard != nil {
+			width += 30
+		}
+		if canComment {
+			width += 32
+		}
 	}
 
 	windowW, windowH := c.Size().Peek().Width, c.Size().Peek().Height
@@ -1372,7 +1381,16 @@ func (e *Editor) selectionBar(surface ui.Element) {
 	themedOverlay(func() {
 		bar := ui.Row().Key("selection-bar").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(x), mygostyle.Top(selectionTop), mygostyle.Height(height), mygostyle.Padding(0, 8, 0, 8), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center))
 
+		commentTip := fmt.Sprintf("%s (%s)", i18n.T("添加批注"), (Combo{Mods: ui.Cmd | ui.Alt, Key: ui.KeyC}).Label())
 		e.popover(bar).Children(func() {
+			if !canFormat {
+				if canComment {
+					markButton(e.page, "float:comment", iconMessageSquareText, commentTip, false).OnClick(func() {
+						e.TriggerCommentSelection()
+					})
+				}
+				return
+			}
 			drop := func(key, tip string, icon *ui.SVG, open *bool, build func(m *PopupMenu)) {
 				was := *open
 				shown := ui.NewSignal(was)
@@ -1455,6 +1473,11 @@ func (e *Editor) selectionBar(surface ui.Element) {
 				cardBtn.OnClick(func() {
 					body, blockID := e.CardSelectionMarkdown()
 					e.createCard(body, "", blockID)
+				})
+			}
+			if canComment {
+				markButton(e.page, "float:comment", iconMessageSquareText, commentTip, false).OnClick(func() {
+					e.TriggerCommentSelection()
 				})
 			}
 		})

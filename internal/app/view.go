@@ -190,6 +190,42 @@ func (a *App) windowContents(c *ui.Context, lookRev *ui.Signal[uint64]) {
 			a.petView()
 		}
 	})
+	type commentPopKey struct {
+		open, composing bool
+		doc             *document
+		size            ui.Size
+		threadID        string
+		blockID         string
+		editThreadID    string
+		editReplyID     string
+		anchor          ui.Rect
+		gen             uint64
+		paperDark       bool
+	}
+	ui.DynamicOn(func() commentPopKey {
+		a.watchModel()
+		d := a.doc
+		if d == nil || !d.supportsComments() || !d.commentsPopoverOpen || d.commentsOpen {
+			return commentPopKey{}
+		}
+		return commentPopKey{
+			open:         true,
+			composing:    d.commentsComposing,
+			doc:          d,
+			size:         c.Size().Get(),
+			threadID:     d.commentsPopoverThreadID,
+			blockID:      d.commentsPopoverBlockID,
+			editThreadID: d.commentsEditingThreadID,
+			editReplyID:  d.commentsEditingReplyID,
+			anchor:       d.commentsPopoverAnchor,
+			gen:          a.commentsOverlayGen(d),
+			paperDark:    a.paperDark,
+		}
+	}, func(k commentPopKey) {
+		if k.open && a.doc == k.doc {
+			a.commentFloatingPopover(a.doc)
+		}
+	})
 	a.dragOverlayView()
 	a.fileDropOverlayView()
 	a.previewView()
@@ -443,6 +479,7 @@ func (a *App) shortcuts() {
 		a.commandShortcut("space-home", func() { a.openSpaceHome() })
 		a.commandShortcut("library", func() { a.toggleLibrary() })
 		a.commandShortcut("outline", func() { a.toggleOutline() })
+		a.commandShortcut("comments", func() { a.toggleCommentsPanel() })
 		a.commandShortcut("mindmap", func() { a.toggleActiveDocumentMap() })
 		a.commandShortcut("minimap", func() { a.toggleMinimap() })
 		a.commandShortcut("full-width", func() { a.toggleFullWidth() })
@@ -568,17 +605,56 @@ func (a *App) peekSidebar() {
 // main is the toolbar over the card holding the open document.
 func (a *App) main(docked float32) { a.mainWithDock(func() float32 { return docked }) }
 
+const (
+	rightPanelNone uint8 = iota
+	rightPanelQA
+	rightPanelComments
+)
+
+func (a *App) rightPanelKind() uint8 {
+	if a.spaceForm.open && a.spaceForm.id == "" {
+		return rightPanelNone
+	}
+	if a.qa.open && a.state.ActiveSpace() != nil {
+		return rightPanelQA
+	}
+	if a.doc != nil && a.doc.commentsOpen && a.doc.supportsComments() {
+		return rightPanelComments
+	}
+	return rightPanelNone
+}
+
 func (a *App) mainWithDock(dock func() float32) {
 	c := ui.Current()
 	main := ui.Row().Key("main").Style(style.Grow(1), style.MinWidth(0), style.Align(style.Stretch))
-	isOpen := func() bool {
+	kind := func() uint8 {
 		a.watchModel()
-		return a.qa.open && a.state.ActiveSpace() != nil && (!a.spaceForm.open || a.spaceForm.id != "")
+		k := a.rightPanelKind()
+		if k != rightPanelNone {
+			a.lastRightPanel = k
+		}
+		return k
 	}
+	isOpen := func() bool { return kind() != rightPanelNone }
 	progress := ui.AnimateTo(func() float32 { return b2f(isOpen()) }, ui.Animation{Duration: slide, Ease: ui.EaseOut})
-	target := func() float32 { a.watchModel(); return a.qaTargetWidth(c.Size().Get().Width, dock()) }
+	activeKind := func() uint8 {
+		if k := kind(); k != rightPanelNone {
+			return k
+		}
+		return a.lastRightPanel
+	}
+	target := func() float32 {
+		a.watchModel()
+		if activeKind() == rightPanelComments {
+			return a.commentsPanelTargetWidth(c.Size().Get().Width, dock())
+		}
+		return a.qaTargetWidth(c.Size().Get().Width, dock())
+	}
 	panel := func() float32 { return target() * progress.Get() }
-	ui.Watch(panel, func(w, _ float32) { a.qa.shown = w })
+	ui.Watch(panel, func(w, _ float32) {
+		a.qa.shown = w
+		a.rightPanelShown = w
+	})
 	ui.Watch(func() bool { a.watchModel(); return a.qa.dragging || !progress.Settled() }, func(resizing, _ bool) { a.qa.resizing = resizing })
 	left := func() float32 {
 		if dock() > .5 {
@@ -608,9 +684,16 @@ func (a *App) mainWithDock(dock func() float32) {
 					}
 					cw := cardWidth()
 					pw := panel()
+					commentsOpen := false
+					commentsCount := 0
+					if a.doc != nil && a.doc.supportsComments() {
+						commentsOpen = a.doc.commentsOpen
+						commentsCount, _ = a.commentCounts(a.doc)
+					}
 					return toolbarState{
 						rel: rel, presentation: a.pagePresentation(a.doc), doc: a.doc, library: a.library.open,
 						folded: a.folded(), news: a.updates.whatsNewOpen, zoom: a.pageZoom(), qa: a.qa.open,
+						commentsOpen: commentsOpen, commentsCount: commentsCount,
 						width: int(cw), panel: int(pw + 0.5), caption: a.captionWidth(), bar: c.TitleBar().Get(),
 						dark: a.look.Dark, darkness: int(a.look.darkness*100 + 0.5),
 					}
@@ -652,18 +735,39 @@ func (a *App) mainWithDock(dock func() float32) {
 				})
 			})
 		})
-		ui.DynamicOn(func() *qaSession {
+		type rightDockState struct {
+			kind   uint8
+			qaSess *qaSession
+			doc    *document
+		}
+		ui.DynamicOn(func() rightDockState {
 			a.watchModel()
-			if sp := a.state.ActiveSpace(); sp != nil && progress.Get() >= 0.001 {
-				return a.qaSession(sp.ID)
+			if progress.Get() < 0.001 {
+				return rightDockState{}
 			}
-			return nil
-		}, func(session *qaSession) {
-			if session != nil {
-				a.qaPanel(target, panel)
+			k := activeKind()
+			switch k {
+			case rightPanelQA:
+				if sp := a.state.ActiveSpace(); sp != nil {
+					return rightDockState{kind: k, qaSess: a.qaSession(sp.ID)}
+				}
+			case rightPanelComments:
+				if a.doc != nil && a.doc.supportsComments() {
+					return rightDockState{kind: k, doc: a.doc}
+				}
+			}
+			return rightDockState{}
+		}, func(st rightDockState) {
+			switch st.kind {
+			case rightPanelQA:
+				if st.qaSess != nil {
+					a.qaPanel(target, panel)
+				}
+			case rightPanelComments:
+				a.commentsPanel(st.doc, target, panel)
 			}
 		})
-		a.modalView(isOpen, func() { a.qaResizeHandle(panel) })
+		a.modalView(func() bool { return kind() == rightPanelQA }, func() { a.qaResizeHandle(panel) })
 	})
 }
 
@@ -711,6 +815,8 @@ type toolbarState struct {
 	library, folded, news bool
 	zoom                  float32
 	qa                    bool
+	commentsOpen          bool
+	commentsCount         int
 	width, panel          int
 	caption               float32
 	bar                   ui.TitleBar
@@ -814,8 +920,8 @@ func (a *App) toolbar(compact bool, caption, cardWidth float32, bar ui.TitleBar)
 	// The sidebar reserves the left controls; Windows and Linux can keep
 	// their window buttons on the right, over this toolbar instead.
 	right := bar.Right
-	if a.qa.shown > 0.5 {
-		right = 0 // the question panel's header holds the window buttons' room
+	if a.rightPanelShown > 0.5 {
+		right = 0 // the right dock panel's header holds the window buttons' room
 	}
 	right += caption
 	toolbar := ui.Row().Key("toolbar").Style(style.Height(max(bar.Height, 46)), style.Padding(0, right, 0, 0), style.Gap(2), style.Align(style.Center)).DragWindow()
@@ -823,9 +929,9 @@ func (a *App) toolbar(compact bool, caption, cardWidth float32, bar ui.TitleBar)
 	if customMenu {
 		a.contextMenu(toolbar, a.customToolbarContextMenu)
 	}
-	if a.qa.shown > 0.5 {
+	if a.rightPanelShown > 0.5 {
 		// A narrow document's controls must not paint or receive clicks over
-		// the question panel while it takes room beside the document.
+		// the right dock panel while it takes room beside the document.
 		toolbar.Style(style.Overflow(style.Clip))
 	}
 	toolbar.Children(func() {
@@ -877,6 +983,32 @@ func (a *App) toolbar(compact bool, caption, cardWidth float32, bar ui.TitleBar)
 		} else {
 			a.documentCornerWidth(a.doc, cardWidth)
 			modelView(a, a.cloudStatus, a.gitToolbarButton)
+			if a.doc != nil && a.doc.supportsComments() {
+				openCount, _ := a.commentCounts(a.doc)
+				cmtWrap := ui.Box().Key("comments-toolbar-btn-wrap").Style(style.Width(30), style.Height(30), style.Align(style.Center), style.Justify(style.Center))
+				cmtWrap.Children(func() {
+					cmtBtn := iconButtonWithTheme(t, "comments", iconMessageSquareText, i18n.T("批注"), a.withKey(i18n.T("显示/隐藏批注栏"), "comments"), false)
+					if a.doc.commentsOpen {
+						cmtBtn.Style(style.Background(glass(t)))
+					}
+					cmtBtn.OnClick(func() {
+						a.toggleCommentsPanel()
+					})
+					if openCount > 0 {
+						label := fmt.Sprintf("%d", openCount)
+						if openCount > 99 {
+							label = "99+"
+						}
+						ui.Box().Key("comments-toolbar-count").Style(
+							style.Position(style.Absolute), style.Top(2), style.Right(1),
+							style.MinWidth(14), style.Height(13), style.Padding(0, 3), style.Radius(7),
+							style.Background(accentFill(a.look)), style.Align(style.Center), style.Justify(style.Center),
+						).PassThrough(true).Children(func() {
+							ui.Text(label).Style(style.FontSize(8.5), style.FontWeight(700), style.TextColor(style.RGB(255, 255, 255)), style.SingleLine(true))
+						})
+					}
+				})
+			}
 		}
 		ask := iconButtonWithTheme(t, "ask", iconAsk, i18n.T("问答"), a.withKey(i18n.T("向当前空间提问"), "ask"), a.state.ActiveSpace() == nil)
 		if a.qa.open {
@@ -945,7 +1077,7 @@ func (a *App) address(reserveDrag bool) {
 			if d.saveErr != nil {
 				return errText(d.saveErr)
 			}
-			if d.dirty() {
+			if d.hasUnsavedChanges() {
 				return i18n.T("已修改")
 			}
 			return ""

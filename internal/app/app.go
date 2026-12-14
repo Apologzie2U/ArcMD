@@ -27,6 +27,7 @@ import (
 	"github.com/Ciao1019/ArcMD/internal/agentmcp"
 	"github.com/Ciao1019/ArcMD/internal/cards"
 	"github.com/Ciao1019/ArcMD/internal/clipper"
+	"github.com/Ciao1019/ArcMD/internal/comments"
 	model "github.com/Ciao1019/ArcMD/internal/document"
 	"github.com/Ciao1019/ArcMD/internal/editor"
 	"github.com/Ciao1019/ArcMD/internal/history"
@@ -227,6 +228,9 @@ type App struct {
 	home     spaceHomeState
 	// qa is the panel of questions about the space (qa.go).
 	qa qaState
+	// rightPanelShown is the animated width of whichever right-side dock (QA or comments) is visible.
+	rightPanelShown float32
+	lastRightPanel  uint8
 	// pager is the strip of spaces the sidebar pages along (spaceswitch.go),
 	// and pageTrees the folders of the spaces it shows beside the active
 	// one; now and reduceMotion are this frame's clock and the system's
@@ -474,6 +478,7 @@ func New(cfg Config) (*App, error) {
 		return nil, err
 	}
 	a.state = st
+	a.configureCommentTrash()
 	a.migrateLegacySpaces()
 	if p := a.searchCachePath(); p != "" {
 		if ix, err := search.LoadCache(p); err == nil {
@@ -1402,7 +1407,7 @@ func (a *App) showIn(sp *space.Space, rel string, shown ...func(*document)) bool
 		}
 	}
 	if resident := a.residentDocument(sp.ID, rel); resident != nil {
-		if !resident.dirty() && resident.diskText != text {
+		if !resident.hasUnsavedChanges() && resident.diskText != text {
 			replacement := a.openDoc(sp, rel, text, resident.source)
 			if resident.isPDF() && replacement.isPDF() {
 				zoom, fit := resident.pdf.ViewState()
@@ -1737,7 +1742,7 @@ func isUntitled(name string) bool {
 // by hand keeps its name. A title taken by another file is numbered.
 func (a *App) followTitle() {
 	d := a.doc
-	if d == nil || d.isWhiteboard() || d.isPDF() || d.isBook() || d.isMDZ() || d.isDatabase() || d.space.IsExternal() || d.loadErr != nil || d.conflict || d.missing || !vault.IsDocument(d.rel) || d.dirty() {
+	if d == nil || d.isWhiteboard() || d.isPDF() || d.isBook() || d.isMDZ() || d.isDatabase() || d.space.IsExternal() || d.loadErr != nil || d.conflict || d.missing || !vault.IsDocument(d.rel) || d.hasUnsavedChanges() {
 		return
 	}
 	if d.sourceModeComposing() {
@@ -1987,6 +1992,20 @@ func (a *App) movedImpl(sp *space.Space, from, to string, refreshTree, relinkSec
 		delete(sp.ExternalFiles, from)
 	}
 	_ = history.Move(a.historyRoot(sp), from, to)
+	if !sp.IsExternal() {
+		var cErr error
+		if vault.IsDocument(from) && vault.IsDocument(to) {
+			cErr = comments.RenameDoc(sp.Root, from, sp.Root, to)
+		} else {
+			cErr = comments.MoveDir(sp.Root, from, sp.Root, to)
+			if cErr == nil {
+				cErr = comments.RenameDoc(sp.Root, from, sp.Root, to)
+			}
+		}
+		if cErr != nil {
+			a.notify("迁移评论失败：%v", cErr)
+		}
+	}
 	a.state.Renamed(sp.ID, from, to)
 	a.invalidateResolvedImages()
 	a.invalidateConflictsCache()
@@ -2162,7 +2181,7 @@ func (a *App) restoreSpaceSession(sp *space.Space) {
 	// would discard its only reference if a watcher hasn't seen a deletion yet.
 	if d := session.doc; d != nil && d.hasLiveEdits() {
 		a.doc, session.doc = d, nil
-		if !d.saving && d.dirty() {
+		if !d.saving && d.hasUnsavedChanges() {
 			a.checkDisk()
 		}
 		if d.space == sp {
@@ -2264,12 +2283,19 @@ func (a *App) trash(rel string) {
 	if a.autosaveEnabled() && !a.flush() {
 		return
 	}
-	kept, ok := a.keepDeleted(sp.ID, sp.Name, sp.Root, rel)
+	kept, ok, commentArchID, kErr := a.keepDeletedChecked(sp.ID, sp.Name, sp.Root, rel)
+	if kErr != nil {
+		a.notify("将 %s 移到废纸篓失败：%v", path.Base(rel), kErr)
+		return
+	}
 	a.releasePDFHandles(sp, rel)
 	if err := a.trashDocOrItem(sp, rel, p); err != nil {
 		a.reopenResidentPDFs(sp, rel)
 		if ok {
 			a.bin.Forget(kept)
+		}
+		if !sp.IsExternal() && commentArchID != "" {
+			comments.DiscardTrashBackup(sp.Root, commentArchID)
 		}
 		a.notify("将 %s 移到废纸篓失败。%v", path.Base(rel), err)
 		return

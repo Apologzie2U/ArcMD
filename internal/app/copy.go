@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Ciao1019/ArcMD/internal/comments"
 	model "github.com/Ciao1019/ArcMD/internal/document"
 	"github.com/Ciao1019/ArcMD/internal/editor"
 	"github.com/Ciao1019/ArcMD/internal/i18n"
@@ -304,10 +305,17 @@ func (a *App) trashCopied(targets []*place) {
 			a.renaming = ""
 			a.openAfterRename = ""
 		}
-		kept, ok := a.keepDeleted(sp.ID, sp.Name, sp.Root, t.rel)
+		kept, ok, commentArchID, kErr := a.keepDeletedChecked(sp.ID, sp.Name, sp.Root, t.rel)
+		if kErr != nil {
+			a.notify("将 %s 移到废纸篓失败。%v", path.Base(t.rel), kErr)
+			continue
+		}
 		if err := a.trashDocOrItem(sp, t.rel, p); err != nil {
 			if ok {
 				a.bin.Forget(kept)
+			}
+			if !sp.IsExternal() && commentArchID != "" {
+				comments.DiscardTrashBackup(sp.Root, commentArchID)
 			}
 			a.notify("将 %s 移到废纸篓失败。%v", path.Base(t.rel), err)
 			continue
@@ -506,6 +514,11 @@ func (a *App) copyWithResources(src *space.Space, rel string, dst *space.Space, 
 		if text != d.original {
 			if err = vault.Write(dst.Root, target, text); err != nil {
 				return "", err
+			}
+		}
+		if !src.IsExternal() && !dst.IsExternal() && vault.IsDocument(d.rel) && vault.IsDocument(target) {
+			if cErr := comments.CopyDoc(src.Root, d.rel, dst.Root, target); cErr != nil {
+				a.notify("复制「%s」的评论失败：%v", path.Base(target), cErr)
 			}
 		}
 	}

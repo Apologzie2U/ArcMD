@@ -944,7 +944,9 @@ func (a *App) trashRow(it trashbin.Item, now time.Time) {
 			forget := a.trashButton("forget", iconTrash, i18n.T("从列表移除 ")+name, i18n.T("只移除 ArcMD 保留的副本，系统废纸篓中的原件不受影响"), hovered)
 			forget.OnClick(func() {
 				acted = true
-				a.bin.Forget(it)
+				if err := a.bin.Forget(it); err != nil {
+					a.notify("清理「%s」的评论存储失败：%v", it.Name(), err)
+				}
 				a.library.items, a.library.err = a.bin.List(time.Now())
 			})
 			restore := a.trashButton("restore", iconUndo, i18n.T("恢复 ")+name, i18n.T("放回原处"), hovered).Style(style.Margin(0, 0, 0, 10))
