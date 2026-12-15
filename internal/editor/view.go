@@ -405,8 +405,10 @@ type Editor struct {
 	// column is the text column's width as last laid out.
 	column float32
 	// complete is the list of emoji and mentions being typed (complete.go);
+	// calc is the inline math calculator pill under the caret (calc.go);
 	// autoSpace puts a space between Chinese and Latin text as it is typed.
 	complete         completion
+	calc             inlineCalc
 	autoSpace        bool
 	copyPlainText    bool
 	decodePastedURLs bool
@@ -1701,6 +1703,7 @@ func View(e *Editor, o Options) ui.Element {
 					e.watchSlash()
 					e.watchWiki(o.WikiSuggest, o.WikiHeadingSuggest)
 					e.watchComplete(c.Now(), o.EmojiSuggest, o.WikiSuggest)
+					e.watchCalc()
 					if e.viewport > 0 {
 						height := e.scrollContentHeight(o.Footer != nil)
 						e.outlineState.scrollMax = max(0, max(height, e.viewport)-e.viewport)
@@ -1974,7 +1977,7 @@ func View(e *Editor, o Options) ui.Element {
 	ui.DynamicOn(func() uint64 {
 		rev := layoutUpdate.Get()
 		sel := e.Selection().Range
-		hasPopup := !e.ReadOnly && (e.slashOpen || e.colorOpen || e.wiki.open || e.complete.open || e.dbPickerOpen || e.markPop.open || e.selMenuOpen() || e.tableSel.ok || e.tableDanger || e.cellFillOpen || ((e.focused || e.ctxMenuOpen) && sel.Start != sel.End))
+		hasPopup := !e.ReadOnly && (e.slashOpen || e.colorOpen || e.wiki.open || e.complete.open || e.calc.open || e.dbPickerOpen || e.markPop.open || e.selMenuOpen() || e.tableSel.ok || e.tableDanger || e.cellFillOpen || ((e.focused || e.ctxMenuOpen) && sel.Start != sel.End))
 		if !hasPopup {
 			return 0
 		}
@@ -1986,6 +1989,7 @@ func View(e *Editor, o Options) ui.Element {
 		e.popups(surface)
 		e.wikiMenu(surface)
 		e.completeMenu(surface)
+		e.calcPopover(surface)
 		e.databasePickerControl(surface, o)
 	})
 	// Keep the preview button mounted between press and release. Entering

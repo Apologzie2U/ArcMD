@@ -451,7 +451,7 @@ func (e *Editor) key(ev canvasinput.Event, read func() string, write func(string
 			return false
 		}
 	}
-	if e.slashKeys(ev) || e.wikiKeys(ev) || e.completeKeys(ev) {
+	if e.slashKeys(ev) || e.wikiKeys(ev) || e.completeKeys(ev) || e.calcKeys(ev) {
 		return true
 	}
 	if e.blockKeys(ev, write) {

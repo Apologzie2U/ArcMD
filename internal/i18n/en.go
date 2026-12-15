@@ -3316,4 +3316,10 @@ var en = map[string]string{
 	"拆分全部图片": "Split All Images",
 	"上一张":    "Previous Image",
 	"下一张":    "Next Image",
+
+	// Inline math calculator.
+	"插入计算结果":       "Insert Result",
+	"替换为结果":        "Replace with Result",
+	"替换为结果 (⇧Tab)": "Replace with Result (⇧Tab)",
+	"复制结果":         "Copy Result",
 }
