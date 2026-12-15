@@ -8,7 +8,6 @@ import (
 
 	"github.com/Ciao1019/ArcMD/internal/i18n"
 	"github.com/Ciao1019/ArcMD/internal/space"
-	"github.com/Ciao1019/ArcMD/internal/telemetry"
 	"github.com/Ciao1019/ArcMD/internal/vault"
 	"github.com/egoist/mygo/ui"
 )
@@ -194,7 +193,6 @@ func (a *App) addSplitPane() {
 	if !a.beginSplit(nil, a.addSplitPane) {
 		return
 	}
-	a.telemetryInc(telemetry.FeatWorkspaceSplit)
 	a.clearLibraryState()
 	a.syncSplit()
 	index := a.split.active + 1
@@ -221,7 +219,6 @@ func (a *App) openSplit(sp *space.Space, rel string, leading bool, vertical bool
 	if sp == nil || !vault.IsDocument(rel) {
 		return
 	}
-	a.telemetryInc(telemetry.FeatWorkspaceSplit)
 	if s := a.split; s != nil {
 		a.syncSplit()
 		for i, p := range s.panes {
@@ -564,10 +561,6 @@ func (a *App) runPaletteAction(act action) {
 		return
 	}
 	a.palette.confirm = ""
-	a.telemetryInc(telemetry.FeatWorkspacePaletteExec)
-	if act.kind == i18n.T("内容") || strings.TrimSpace(a.palette.query) != "" {
-		a.telemetryInc(telemetry.FeatWorkspaceSearchExec)
-	}
 	if act.kind == i18n.T("命令") && !act.danger && a.palette.pane == nil && !a.palette.bookmarks {
 		a.rememberCommand(act.title)
 	}

@@ -10,7 +10,6 @@ import (
 	"github.com/Ciao1019/ArcMD/internal/database"
 	"github.com/Ciao1019/ArcMD/internal/fuzzy"
 	"github.com/Ciao1019/ArcMD/internal/i18n"
-	"github.com/Ciao1019/ArcMD/internal/telemetry"
 	"github.com/Ciao1019/ArcMD/internal/vault"
 	"github.com/Ciao1019/ArcMD/internal/whiteboard"
 	uiglass "github.com/egoist/mygo/plugins/glass"
@@ -94,7 +93,6 @@ func (a *App) newDatabaseNamed(dir, title string) {
 		a.notify("新建数据库失败。%v", err)
 		return
 	}
-	a.telemetryInc(telemetry.FeatDBCreate)
 	actualTitle := vault.Title(rel)
 	if actualTitle != "" && actualTitle != db.Title {
 		db.Title = actualTitle
@@ -145,7 +143,6 @@ func (a *App) newWhiteboardNamed(dir, title string) {
 		a.notify("新建白板失败。%v", err)
 		return
 	}
-	a.telemetryInc(telemetry.FeatBoardCreate)
 	if dir != "" {
 		sp.SetExpanded(dir, true)
 		a.saveState()

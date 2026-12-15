@@ -18,7 +18,6 @@ cmd/arcmd ──▶ internal/app ──▶ internal/space       spaces and space
     │              │      └──▶ internal/fuzzy / search           command bar ranking & incremental index
     ├──▶ internal/agentmcp     stdio MCP server, SKILL.md installer & rich format guide
     ├──▶ internal/clipper      browser Web Clipper Native Messaging framing, host manifests & image validation
-    ├──▶ internal/telemetry    privacy-first local-aggregated anonymous usage stats & plaintext JSON preview
     ├──▶ internal/sysproxy     system proxy auto-detection for HTTP transports
     ▼
 github.com/egoist/mygo (mygo, ui)

@@ -13,7 +13,6 @@ import (
 	"github.com/Ciao1019/ArcMD/internal/i18n"
 	"github.com/Ciao1019/ArcMD/internal/prefs"
 	"github.com/Ciao1019/ArcMD/internal/space"
-	"github.com/Ciao1019/ArcMD/internal/telemetry"
 	"github.com/Ciao1019/ArcMD/internal/trashbin"
 )
 
@@ -142,11 +141,7 @@ func (a *App) handleControl(req ControlRequest) (any, error) {
 	case "clip.upload_asset":
 		return a.ctlClipUploadAsset(req.Params)
 	case "clip.save":
-		res, err := a.ctlClipSave(req.Params)
-		if err == nil {
-			a.telemetryInc(telemetry.FeatClipperSave)
-		}
-		return res, err
+		return a.ctlClipSave(req.Params)
 	case "daily.info":
 		return a.ctlDailyInfo(req.Params)
 	case "daily.read":

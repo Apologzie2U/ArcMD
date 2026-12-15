@@ -242,7 +242,6 @@ func (a *App) windowContents(c *ui.Context, lookRev *ui.Signal[uint64]) {
 	a.modalView(func() bool { return a.webClipModal.open }, a.webClipModalView)
 	a.updateToast()
 	a.modalView(func() bool { return a.settingsOpen }, a.settingsView)
-	a.modalView(func() bool { return a.telemetry.previewOpen }, a.telemetryPreviewView)
 	a.modalView(func() bool { return a.toolbarModal.open }, a.customToolbarView)
 	a.modalView(func() bool { return a.replace.open }, a.replaceView)
 	a.modalView(func() bool { return a.tagRename.open }, a.tagRenameView)
@@ -379,7 +378,6 @@ func (a *App) maintainWindow(c *ui.Context) {
 	a.styleConfigTick()
 	a.showNotices(c)
 	a.updateTick()
-	a.telemetryTick(c)
 	a.updateToastTick()
 }
 
@@ -407,7 +405,6 @@ func (a *App) maintainDocuments(c *ui.Context) {
 		}
 		if d.justSaved {
 			d.justSaved = false
-			a.telemetryInspectSavedDoc(d)
 			if d.space != nil {
 				a.onDocumentSaved(d.space.ID)
 				if !d.isDatabase() {

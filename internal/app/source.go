@@ -13,7 +13,6 @@ import (
 
 	"github.com/Ciao1019/ArcMD/internal/editor"
 	"github.com/Ciao1019/ArcMD/internal/i18n"
-	"github.com/Ciao1019/ArcMD/internal/telemetry"
 	"github.com/Ciao1019/ArcMD/internal/textlayout"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -204,9 +203,6 @@ func (a *App) toggleSourceSplit(d *document) {
 		return
 	}
 	d.sourceSplit = !d.sourceSplit
-	if d.sourceSplit {
-		a.telemetryInc(telemetry.FeatSourceMode)
-	}
 	if d.previewScroll.native != nil {
 		// Reflow keeps a zero offset valid at either pane width.
 		d.previewScroll.native.Set(d.previewScroll.Y() <= 0.5)
