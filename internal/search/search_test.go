@@ -2,6 +2,7 @@ package search
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -236,6 +237,62 @@ func TestSearchMultiAndDiskCache(t *testing.T) {
 	}
 	if _, err := LoadCache(cachePath); err == nil {
 		t.Fatal("expected LoadCache to reject corrupt data")
+	}
+}
+
+func TestSearchMultiAnchor(t *testing.T) {
+	for _, tt := range []struct {
+		text, query string
+		term, match string
+		count       int
+	}{
+		{"📄续\n独立 Alpha\n\n目标 ÉTÉ 与 ALPHA", "alpha été 目标", "目标", "目标", 4},
+		{"📄\r\n\n🎉 🐳ab 发布", "发布 AB", "AB", "ab", 2},
+		{"prefix\nABab", "a AB ab", "AB", "AB", 4},
+		{"x\n📌 后文\nEnding", "x ending 后文", "ending", "Ending", 3},
+		{"短\n🎉 AB 乙\n乙 ab\n尾", "AB 乙 尾", "AB", "AB", 5},
+		{strings.Repeat("巷", 20000) + "Kite ✨", "✨ kite", "kite", "Kite", 2},
+	} {
+		hits := (*Index)(nil).SearchMulti(tt.query, &Live{Text: tt.text}, 1)
+		if len(hits) != 1 {
+			t.Fatalf("query %q returned %d hits", tt.query, len(hits))
+		}
+		h := hits[0]
+		if h.Term != tt.term || h.Snippet[h.Match[0]:h.Match[1]] != tt.match || h.Count != tt.count {
+			t.Fatalf("query %q returned %+v", tt.query, h)
+		}
+	}
+}
+
+func TestMultiSnippetAnchorDoesNotCopyDocument(t *testing.T) {
+	text := "前言\n章节 alpha\n" + strings.Repeat("文档内容", 16<<10)
+	terms := []string{"alpha", "章节"}
+	queries := [][]rune{[]rune("alpha"), []rune("章节")}
+	firstHits := []int{6, 3}
+	allocs := testing.AllocsPerRun(20, func() {
+		term, pos, count := bestMultiSnippetAnchor(text, queries, terms, firstHits)
+		if term != 1 || pos != 3 || count != 2 {
+			t.Fatalf("unexpected anchor: %d, %d, %d", term, pos, count)
+		}
+	})
+	if allocs != 0 {
+		t.Fatalf("anchor scan allocated %g times per document", allocs)
+	}
+}
+
+func BenchmarkSearchMultiWorkspace(b *testing.B) {
+	var docs []Live
+	body := strings.Repeat("第 1 段，This is a simple note with mixed text. 本文主要记录在不同情况下的内存变化，试验可以重复。\n", 64)
+	for i := range 120 {
+		docs = append(docs, Live{Space: "s", Path: fmt.Sprintf("Note-%03d.md", i), Text: body})
+	}
+	ix := (*Index)(nil).WithLive(docs)
+	b.ReportAllocs()
+	b.SetBytes(int64(len(body) * len(docs)))
+	for b.Loop() {
+		if len(ix.SearchMulti("note 1", nil, 5)) != 5 {
+			b.Fatal("missing matches")
+		}
 	}
 }
 

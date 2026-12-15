@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 	"unicode"
+	"weak"
 
 	"github.com/Ciao1019/ArcMD/internal/database"
 	"github.com/Ciao1019/ArcMD/internal/editor"
@@ -85,7 +86,7 @@ type spaceHomeCacheKey struct {
 	writeSeq       uint64
 	indexedSeq     uint64
 	liveRev        uint64
-	indexPtr       *search.Index
+	indexPtr       weak.Pointer[search.Index]
 	year           int
 	yearDay        int
 	language       string
@@ -2792,7 +2793,7 @@ func (a *App) ensureSpaceHomeData(sp *space.Space, now time.Time) spaceHomeData 
 		writeSeq:   a.search.writeSeq,
 		indexedSeq: a.search.indexedSeq,
 		liveRev:    a.search.liveRevision,
-		indexPtr:   ix,
+		indexPtr:   weak.Make(ix),
 		year:       now.Year(),
 		yearDay:    now.YearDay(),
 		language:   i18n.Language(),
@@ -2934,8 +2935,11 @@ func buildSpaceHomeData(sp *space.Space, ix *search.Index, now time.Time, captur
 				}
 				low := strings.ToLower(target)
 				if !existingTitles[low] && !unlinkedSeen[low] {
-					unlinkedSeen[low] = true
-					out.unlinked = append(out.unlinked, target)
+					// Wiki names and already-lowercase map keys are slices
+					// of txt. Keep neither tied to the full disk-backed page.
+					name := strings.Clone(target)
+					unlinkedSeen[strings.ToLower(name)] = true
+					out.unlinked = append(out.unlinked, name)
 				}
 			}
 		}
@@ -2944,7 +2948,8 @@ func buildSpaceHomeData(sp *space.Space, ix *search.Index, now time.Time, captur
 				low := strings.ToLower(tn)
 				tc := tagMap[low]
 				if tc == nil {
-					tc = &search.TagCount{Name: tn}
+					tc = &search.TagCount{Name: strings.Clone(tn)}
+					low = strings.ToLower(tc.Name)
 					tagMap[low] = tc
 					tagOrder = append(tagOrder, low)
 				}

@@ -130,6 +130,7 @@ type Editor struct {
 	cacheClock                                     uint64
 	heightHints                                    map[string]heightHint
 	images                                         map[string]ImageResource
+	imageKeep                                      map[string]bool // reusable scratch for TrimImages
 	loadImage                                      func(string) ImageResource
 	imageCaptionID                                 string
 	imageViewer                                    imageViewer
@@ -143,6 +144,7 @@ type Editor struct {
 	layoutInputs                                   layoutInputs
 	cacheTheme                                     ui.Theme
 	ready, focused, dragging, reveal               bool
+	suspended                                      bool
 	selectionDrag                                  selectionDrag
 	pressedCodeID, contextCodeID                   string
 	preferredX                                     float32
@@ -843,6 +845,9 @@ type Options struct {
 	ProbeImage               func(string) ImageResource
 	TrimImages               func(keep map[string]bool) []string
 	LoadRawImage             func(string) image.Image
+	// StaticPreviewHeight limits image decoding to a non-scrolling thumbnail's
+	// visible height, in layout DIPs before scaling. Zero enables preloading.
+	StaticPreviewHeight float32
 	// ReplaceImage selects a new file for a stable block ID. RevealImage
 	// opens its local file (or nearest existing folder) in the file manager.
 	ReplaceImage       func(id, url string)
@@ -1111,6 +1116,7 @@ func (e *Editor) ReplaceText(r *ui.TextInputRange, text string) {
 		e.refused = true
 		return
 	}
+	e.noteTextInput()
 	e.readOnlySpace = false
 	e.sourcePreview = sourcePreview{}
 	e.revealFoldedCodeForEdit(r)
@@ -1153,6 +1159,7 @@ func (e *Editor) SetMarkedText(r *ui.TextInputRange, text string, selected ui.Te
 		e.refused = e.refused || text != ""
 		return
 	}
+	e.noteTextInput()
 	e.readOnlySpace = false
 	e.sourcePreview = sourcePreview{}
 	e.revealFoldedCodeForEdit(r)
@@ -1186,6 +1193,13 @@ func (e *Editor) SetMarkedText(r *ui.TextInputRange, text string, selected ui.Te
 	e.reveal = true
 	if text != "" {
 		e.emitActivity(ActivityType)
+	}
+}
+
+// Native text and IME commits can arrive without a preceding key event.
+func (e *Editor) noteTextInput() {
+	if e.mount != nil && e.services != nil {
+		e.lastInput = e.services.Now()
 	}
 }
 
@@ -1528,6 +1542,9 @@ func View(e *Editor, o Options) ui.Element {
 					inactive := !winActive.Get() || winHidden.Get()
 					if e.windowInactive != inactive {
 						e.windowInactive = inactive
+						if !inactive && e.focused {
+							e.lastInput = c.Now()
+						}
 						surface.Repaint()
 					}
 				})
@@ -1539,13 +1556,8 @@ func View(e *Editor, o Options) ui.Element {
 					e.Scroll.paintY = max(0, scroll.LayoutBounds().Y-surface.LayoutBounds().Y)
 					e.Scroll.drawingIn = scroll
 					defer func() { e.Scroll.drawingIn = ui.Element{} }()
-					now := p.Now()
-					caret := !e.ReadOnly && e.focused && !e.windowInactive && (now.Sub(e.lastInput) < time.Second || now.UnixMilli()/530%2 == 0)
-					if e.focused && !e.ReadOnly && !e.windowInactive {
-						p.RepaintAfter(530*time.Millisecond - time.Duration(now.UnixMilli()%530)*time.Millisecond)
-					}
-					e.updateMotion(now, o)
-					e.paint(p, r, o.Theme, caret)
+					e.updateMotion(p.Now(), o)
+					e.paint(p, r, o.Theme, !e.windowInactive)
 				})
 				scrollStyled := false
 				lastRightReserve := float32(0)
@@ -2053,6 +2065,7 @@ func (e *Editor) HasFullscreenModal() bool {
 }
 
 func (e *Editor) layout(o Options) {
+	e.suspended = false
 	if o.Theme != nil {
 		e.page = pageOf(o.Page, o.Theme)
 	}
@@ -3312,7 +3325,7 @@ func (e *Editor) paint(p *ui.Painter, bounds ui.Rect, t *ui.Theme, caret bool) {
 		if hasTarget {
 			cur, moving := e.stepCaretGlide(p.Now(), targetDoc)
 			caretMoving = moving
-			if caret || moving {
+			if moving || (caret && e.caretVisible(p, cur)) {
 				cur = offset(cur)
 				if hasInlineCaret {
 					p.Clip(offset(e.inlinePopSource), 0, func() { p.Fill(cur, t.Text, 0.85) })
@@ -3325,6 +3338,23 @@ func (e *Editor) paint(p *ui.Painter, bounds ui.Rect, t *ui.Theme, caret bool) {
 	if e.motion.moving || caretMoving {
 		p.AnimationFrame()
 	}
+}
+
+// Keep an idle caret steady so the window can retire its GPU frame buffers.
+// Only a visible insertion point needs to wake the renderer for a blink.
+const caretIdleSteadyDelay = 15 * time.Second
+
+func (e *Editor) caretVisible(p *ui.Painter, r ui.Rect) bool {
+	if r.Y+r.H < e.Scroll.Y() || r.Y > e.Scroll.Y()+e.viewport {
+		return false
+	}
+	const halfPeriod = 530 * time.Millisecond
+	elapsed := max(time.Duration(0), p.Now().Sub(e.lastInput))
+	if e.reduceMotion || elapsed >= caretIdleSteadyDelay {
+		return true
+	}
+	p.RepaintAfter(halfPeriod - elapsed%halfPeriod)
+	return elapsed < time.Second || elapsed/halfPeriod%2 == 0
 }
 
 // paintHoverControls draws the controls a block shows under the pointer:

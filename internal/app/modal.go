@@ -91,6 +91,9 @@ func (a *App) hasActiveOverlay() bool {
 
 func (a *App) observeWindowInput(el ui.Element) {
 	el.ObserveInput(func(ev ui.InputEvent) {
+		if a.heapTrim.cancel != nil && a.mainCtx != nil {
+			a.heapTrim.lastInput = a.mainCtx.Now()
+		}
 		if a.isDirectEditorTypingEvent(ev) {
 			return
 		}

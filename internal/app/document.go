@@ -994,6 +994,11 @@ func (d *document) toggleMode() {
 		d.sourceFocusPending = true
 		d.previewEnteredY = -1
 		d.source = true
+		// The source preview has its own editor, but shares this document's
+		// image cache. Don't let the hidden rich view pin entries it evicts.
+		if len(d.imgCache) > 0 {
+			d.ed.EvictBitmaps()
+		}
 		return
 	}
 	d.ensureSourceInit()
@@ -1947,7 +1952,33 @@ var (
 	activeImageDecodes atomic.Int32
 )
 
-const maxResidentDocImages = 16
+const (
+	maxResidentDocImages = 16
+	maxDocBitmapBytes    = 32 << 20
+)
+
+// Use actual display pixels, not the source dimensions or file size. Scaled
+// bitmaps keep their pixels even after ReleasePixels. A GIF or WebP uses its
+// first frame as the poster, and an adaptive SVG may have a second raster.
+func bitmapBytes(r editor.ImageResource) int64 {
+	size := func(b *ui.Bitmap) int64 {
+		if b == nil {
+			return 0
+		}
+		w, h := b.Size()
+		return int64(w) * int64(h) * 4
+	}
+	n := size(r.Bitmap)
+	if r.BitmapDark != r.Bitmap {
+		n += size(r.BitmapDark)
+	}
+	for _, frame := range r.Frames {
+		if frame != r.Bitmap && frame != r.BitmapDark {
+			n += size(frame)
+		}
+	}
+	return n
+}
 
 func (d *document) close() {
 	if d == nil {
@@ -1974,11 +2005,9 @@ func (d *document) close() {
 	d.releaseSourcePreview()
 }
 
-// evictBackgroundImages releases decoded raster bitmaps for a pinned or inactive
-// resident document that is not currently visible in any pane or window, while
-// keeping its scroll position, caret, undo stack, and header dimensions intact.
-func (d *document) evictBackgroundImages() {
-	if d == nil || (len(d.imgCache) == 0 && (d.ed == nil)) {
+// Suspend rendering while preserving the document, scroll, caret and undo.
+func (d *document) suspendRendering() {
+	if d == nil {
 		return
 	}
 	if len(d.imgCache) > 0 {
@@ -1990,26 +2019,24 @@ func (d *document) evictBackgroundImages() {
 		clear(d.imgCache)
 		d.imgCache = nil
 	}
-	if d.ed != nil {
-		d.ed.EvictBitmaps()
-	}
-	if d.sourcePreviewEd != nil {
-		d.sourcePreviewEd.EvictBitmaps()
-	}
+	d.ed.Suspend()
+	d.sourcePreviewEd.Suspend()
 }
 
 func (d *document) trimImages(keep map[string]bool) []string {
-	if d == nil || d.sourceSplit || len(d.imgCache) == 0 {
+	if d == nil || len(d.imgCache) == 0 {
 		return nil
 	}
 	d.imgClock++
-	for u := range keep {
-		if c, ok := d.imgCache[u]; ok {
+	var rasterBytes int64
+	for u, c := range d.imgCache {
+		rasterBytes += bitmapBytes(c.resource)
+		if keep[u] {
 			c.lastUsed = d.imgClock
 			d.imgCache[u] = c
 		}
 	}
-	if len(d.imgCache) <= maxResidentDocImages {
+	if len(d.imgCache) <= maxResidentDocImages && rasterBytes <= maxDocBitmapBytes {
 		return nil
 	}
 	type cand struct {
@@ -2018,7 +2045,9 @@ func (d *document) trimImages(keep map[string]bool) []string {
 	}
 	var cands []cand
 	for u, c := range d.imgCache {
-		if c.loading || keep[u] || d.imgClock-c.lastUsed <= 4 {
+		// The preloaded viewport may exceed the budget. Evicting any of
+		// those pictures would immediately schedule another decode.
+		if c.loading || keep[u] {
 			continue
 		}
 		cands = append(cands, cand{url: u, lastUsed: c.lastUsed})
@@ -2032,12 +2061,15 @@ func (d *document) trimImages(keep map[string]bool) []string {
 		}
 		return strings.Compare(a.url, b.url)
 	})
-	need := len(d.imgCache) - maxResidentDocImages
 	var evicted []string
-	for i := 0; i < len(cands) && i < need; i++ {
-		u := cands[i].url
-		delete(d.imgCache, u)
-		evicted = append(evicted, u)
+	for _, c := range cands {
+		// Keep recently scrolled-off small images warm unless over budget.
+		if rasterBytes <= maxDocBitmapBytes && (len(d.imgCache) <= maxResidentDocImages || d.imgClock-c.lastUsed <= 4) {
+			break
+		}
+		rasterBytes -= bitmapBytes(d.imgCache[c.url].resource)
+		delete(d.imgCache, c.url)
+		evicted = append(evicted, c.url)
 	}
 	return evicted
 }

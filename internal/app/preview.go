@@ -2,11 +2,13 @@ package app
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Ciao1019/ArcMD/internal/database"
 	"github.com/Ciao1019/ArcMD/internal/dbview"
@@ -261,6 +263,9 @@ func (a *App) closePreview(now time.Time) {
 		return
 	}
 	p.closing, p.closingAt, p.extended = true, now, false
+	if p.shown.kind == previewDoc {
+		a.scheduleHeapTrim()
+	}
 	if p.hover != nil && p.shown.same(*p.hover) {
 		p.suppress = place{p.hover.space.ID, p.hover.rel}
 	}
@@ -306,8 +311,9 @@ func (a *App) folderItems(sp *space.Space, rel string) []previewItem {
 // thumbOf is the document a thumbnail of rel draws, read again when its
 // file changed.
 const (
-	previewMaxBlocks = 25
-	maxPreviewThumbs = 8
+	previewMaxBlocks        = 25
+	maxPreviewThumbs        = 8
+	previewMaxMarkdownBytes = 64 << 10
 )
 
 func (a *App) touchThumb(key string) {
@@ -384,6 +390,7 @@ func clonePreviewPrefix(src *model.Document) *model.Document {
 	}
 	limit := min(len(src.Blocks), previewMaxBlocks)
 	out := *src
+	out.ImportSource = ""
 	out.Blocks = make([]*model.Block, limit)
 	for i := 0; i < limit; i++ {
 		out.Blocks[i] = src.Blocks[i].Clone()
@@ -391,10 +398,35 @@ func clonePreviewPrefix(src *model.Document) *model.Document {
 	return &out
 }
 
+// A single long line or code fence can span an entire document. Read one
+// byte beyond the budget to detect a cut through a UTF-8 character.
+func readPreviewText(sp *space.Space, rel, full string, size int64) (string, error) {
+	if !vault.IsMarkdown(rel) || size <= previewMaxMarkdownBytes {
+		return readFile(sp, rel)
+	}
+	f, err := os.Open(full)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	var text strings.Builder
+	text.Grow(previewMaxMarkdownBytes + 1)
+	_, err = io.Copy(&text, io.LimitReader(f, previewMaxMarkdownBytes+1))
+	return text.String(), err
+}
+
 func truncateMarkdownForPreview(text string) string {
 	const maxLines = 220
 	if len(text) <= 8192 {
 		return text
+	}
+	originalLen := len(text)
+	if len(text) > previewMaxMarkdownBytes {
+		end := previewMaxMarkdownBytes
+		for end > 0 && !utf8.RuneStart(text[end]) {
+			end--
+		}
+		text = text[:end]
 	}
 	inFence := false
 	lines := 0
@@ -411,8 +443,13 @@ func truncateMarkdownForPreview(text string) string {
 		lines++
 		i = end
 		if lines >= maxLines && !inFence {
-			return text[:i]
+			text = text[:i]
+			break
 		}
+	}
+	if len(text) < originalLen {
+		// Runs can point into the parser's input even without ImportSource.
+		return strings.Clone(text)
 	}
 	return text
 }
@@ -530,7 +567,7 @@ func (a *App) thumbOf(sp *space.Space, rel string) *document {
 		a.putThumb(key, thumb{doc: d, changed: info.ModTime()})
 		return d
 	}
-	text, err := readFile(sp, rel)
+	text, err := readPreviewText(sp, rel, full, info.Size())
 	if err != nil {
 		return nil
 	}
@@ -562,8 +599,10 @@ func (a *App) thumbOf(sp *space.Space, rel string) *document {
 	} else {
 		doc = editor.ImportMarkdown(truncateMarkdownForPreview(text))
 	}
+	doc.ImportSource = ""
 	if len(doc.Blocks) > previewMaxBlocks {
-		doc.Blocks = doc.Blocks[:previewMaxBlocks]
+		// A subslice still owns every block in the original backing array.
+		doc.Blocks = slices.Clone(doc.Blocks[:previewMaxBlocks])
 	}
 	d := &document{space: sp, rel: rel, ed: editor.FromOwnedDocument(doc), loadErr: loadErr}
 	a.putThumb(key, thumb{doc: d, changed: info.ModTime()})
@@ -886,11 +925,13 @@ func (a *App) docPreview() {
 				Style(s.Width(previewThumbW), s.Height(previewThumbH/scale)).Style(s.Origin(0, 0)).Style(s.Scale(scale)).Disabled(true)
 			page.Children(func() {
 				editor.View(d.ed, editor.Options{
-					Width:           previewThumbW,
-					Theme:           dt,
-					Page:            pageStyle(a.paperDark),
-					LoadImage:       d.thumbImageResource,
-					LoadNoteSection: func(ref string) (editor.NoteSection, error) { return a.loadNoteSectionFor(d, ref) },
+					Width:               previewThumbW,
+					Theme:               dt,
+					Page:                pageStyle(a.paperDark),
+					LoadImage:           d.thumbImageResource,
+					ProbeImage:          func(url string) editor.ImageResource { return a.probeImageResourceFor(d, url) },
+					StaticPreviewHeight: previewThumbH / scale,
+					LoadNoteSection:     func(ref string) (editor.NoteSection, error) { return a.loadNoteSectionFor(d, ref) },
 				})
 			})
 		})

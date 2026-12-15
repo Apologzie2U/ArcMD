@@ -124,7 +124,12 @@ func (p *phoneUI) resumeCard(at place, width, height float32) {
 		scale := min(float32(.92), width/394)
 		ui.Themed(dt).IgnoreInput(true).AccessHidden(true).Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Width(width/scale), s.Height(height/scale),
 			s.Origin(0, 0), s.Scale(scale)).Children(func() {
-			editor.View(d.ed, editor.Options{Width: width / scale, CompactMargins: true, Theme: dt, Page: pageStyle(dt.Dark), LoadImage: d.thumbImageResource})
+			editor.View(d.ed, editor.Options{
+				Width: width / scale, CompactMargins: true, Theme: dt, Page: pageStyle(dt.Dark),
+				LoadImage:           d.thumbImageResource,
+				ProbeImage:          func(url string) editor.ImageResource { return p.probeImageResourceFor(d, url) },
+				StaticPreviewHeight: height / scale,
+			})
 		})
 	})
 }

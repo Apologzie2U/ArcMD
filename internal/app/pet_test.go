@@ -848,7 +848,7 @@ func TestPetAnimationDuringDocumentScroll(t *testing.T) {
 func TestPetDeepSleepStopsRepaintingWhileWindowActive(t *testing.T) {
 	a, tt := newPetTestApp(t)
 	openWritingDocForPet(t, a, tt, "# 深度睡眠\n\n")
-	a.doc.ed.SetReadOnly(true)
+	a.doc.ed.Focus()
 	a.modelChanged()
 	tt.Frame()
 
@@ -862,7 +862,8 @@ func TestPetDeepSleepStopsRepaintingWhileWindowActive(t *testing.T) {
 		t.Fatalf("expected active sleep Zzz particles before deep sleep")
 	}
 
-	// After petDeepSleepDelay + particle lifetime (1750ms), sleep settles quietly at 0 FPS even while window stays active.
+	// After petDeepSleepDelay + particle lifetime (1750ms), sleep settles
+	// quietly at 0 FPS so the active window can release its GPU buffers.
 	tt.Advance(petDeepSleepDelay + 3*time.Second)
 	if len(a.pet.particles) != 0 {
 		t.Fatalf("expected zero particles in deep sleep, got %d", len(a.pet.particles))
@@ -876,6 +877,9 @@ func TestPetDeepSleepStopsRepaintingWhileWindowActive(t *testing.T) {
 
 	beforeFrames := tt.Stats().Frames
 	rev := a.modelRevision.Peek()
+	if !a.doc.ed.Focused() || a.doc.ed.ReadOnly {
+		t.Fatal("expected a focused writing surface in deep sleep")
+	}
 	for range 5 {
 		tt.Advance(2 * time.Second)
 		if tt.Stats().Frames != beforeFrames {

@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"weak"
 
 	"github.com/Ciao1019/ArcMD/internal/document"
 	"github.com/Ciao1019/ArcMD/internal/i18n"
@@ -539,8 +540,10 @@ func (e *Editor) outlineResizeHandle(paneWidth, reserve func() float32) {
 	})
 }
 
-type outlinePillMatch struct{ ed *Editor }
-type outlineBarMatch struct{ ed *Editor }
+// MyGo may retain a transition or drag source after its row unmounts.
+// Its identity must stay stable without keeping a closed editor alive.
+type outlinePillMatch struct{ ed weak.Pointer[Editor] }
+type outlineBarMatch struct{ ed weak.Pointer[Editor] }
 
 func (e *Editor) activeOutlineHeading() int {
 	active := max(0, sort.Search(len(e.outline), func(i int) bool { return e.indexedOutline(i).y > e.Scroll.Y()+96 })-1)
@@ -563,6 +566,11 @@ func (e *Editor) outlineRows() {
 	title := ""
 	if e.Doc.HasPageTitle() {
 		title = e.Doc.Blocks[0].ID
+	}
+	owner := weak.Make(e)
+	highlight := func() {
+		slidingPill(outlinePillMatch{owner}, style.Palette.Accent.Alpha(0.08), m.radius)
+		ui.Box().Key("active-bar").Style(style.Position(style.Absolute), style.Left(1), style.Top(m.barInset), style.Bottom(m.barInset), style.Width(2.5), style.Radius(1.5), style.Background(style.Palette.Accent), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 120 * time.Millisecond, Ease: ui.EaseOut}, Position: true, Size: true, Colors: true, Shadow: true, Match: outlineBarMatch{owner}})).PassThrough(true)
 	}
 	active := ui.NewMemo(e.activeOutlineHeading)
 	top := 6
@@ -612,7 +620,20 @@ func (e *Editor) outlineRows() {
 				label := e.outlineHeadingLabel(item)
 				row := ui.ButtonBase().Key("outline:"+item.id).Style(style.Height(m.row), style.Radius(m.radius), style.Padding(0, 8, 0, 8+float32(min(item.level-top, 4))*m.indent), style.Cursor(style.CursorPointer)).Label(i18n.T("跳到 ") + label).Tooltip(label).KeepFocus()
 				if item.id != title {
-					row.Drag(outlineDrag{item.id})
+					id := item.id
+					row.Drag(outlineDrag{id}).OnDragging(func(in bool) {
+						ed := owner.Value()
+						if ed == nil {
+							return
+						}
+						if in {
+							ed.outlineState.dragging = id
+							row.Style(style.Opacity(.4))
+						} else {
+							ed.outlineState.dragging = ""
+							row.Style(style.Opacity(1))
+						}
+					})
 				}
 				row.Style(style.Hover(style.Background(style.Palette.Text.Alpha(.05))))
 				// A section dragged onto a heading goes before it.
@@ -625,15 +646,6 @@ func (e *Editor) outlineRows() {
 						e.invalidate()
 					}
 				})
-				row.OnDragging(func(in bool) {
-					if in {
-						s.dragging = item.id
-						row.Style(style.Opacity(.4))
-					} else {
-						s.dragging = ""
-						row.Style(style.Opacity(1))
-					}
-				})
 				row.Draw(func(p *ui.Painter, r ui.Rect) {
 					if over {
 						p.Fill(ui.Rect{X: r.X, Y: r.Y - 1, W: r.W, H: 2}, style.Palette.Accent, 1)
@@ -641,10 +653,7 @@ func (e *Editor) outlineRows() {
 				})
 				row.Children(func() {
 					if !strings.ContainsRune(item.text, '$') {
-						ui.Show(func() bool { return active.Get() == index }, func() {
-							slidingPill(outlinePillMatch{e}, style.Palette.Accent.Alpha(0.08), m.radius)
-							ui.Box().Key("active-bar").Style(style.Position(style.Absolute), style.Left(1), style.Top(m.barInset), style.Bottom(m.barInset), style.Width(2.5), style.Radius(1.5), style.Background(style.Palette.Accent), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 120 * time.Millisecond, Ease: ui.EaseOut}, Position: true, Size: true, Colors: true, Shadow: true, Match: outlineBarMatch{e}})).PassThrough(true)
-						})
+						ui.Show(func() bool { return active.Get() == index }, highlight)
 						ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Justify(style.Start), style.Align(style.Center)).Children(func() {
 							ui.Text(label).Style(
 								style.FontSize(m.fontSize),
@@ -674,9 +683,7 @@ func (e *Editor) outlineRows() {
 						}
 
 						if on {
-							slidingPill(outlinePillMatch{e}, style.Palette.Accent.Alpha(0.08), m.radius)
-							ui.Box().Key("active-bar").Style(style.Position(style.Absolute), style.Left(1), style.Top(m.barInset), style.Bottom(m.barInset), style.Width(2.5), style.Radius(1.5), style.Background(style.Palette.Accent), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 120 * time.Millisecond, Ease: ui.EaseOut}, Position: true, Size: true, Colors: true, Shadow: true, Match: outlineBarMatch{e}})).PassThrough(true)
-
+							highlight()
 						}
 						ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Justify(style.Start), style.Align(style.Center)).Children(func() {
 							if om := e.outlineMathRow(item, weight); om != nil {

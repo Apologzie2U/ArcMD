@@ -203,6 +203,9 @@ func (e *Editor) InvalidateImage(src string) {
 	if e.images != nil {
 		delete(e.images, src)
 	}
+	if v := &e.imageViewer; v.open && v.pending != nil && v.gallery[v.pending.index].src == src {
+		e.loadGalleryImage(*v.pending)
+	}
 	e.invalidateImageLayouts(src)
 	e.ready = false
 	e.invalidate()
@@ -214,6 +217,38 @@ func (e *Editor) invalidateImageLayouts(src string) {
 			delete(e.cache, id)
 			delete(e.heightHints, id)
 		}
+	}
+}
+
+// Layouts can outlive an entry in the image cache. Leave the dimensions
+// for scrolling, and reload the visuals when the row returns to view.
+func (r *ImageResource) deferVisual() {
+	*r = ImageResource{Width: r.Width, Height: r.Height, Local: r.Local, Deferred: true}
+}
+
+func (l *textLayout) deferImages(evicted map[string]bool) {
+	if l == nil || !l.hasImages {
+		return
+	}
+	for j := range l.objects {
+		obj := &l.objects[j]
+		if obj.hasImage && (evicted == nil || evicted[obj.image.URL]) {
+			obj.imageRes.deferVisual()
+		}
+	}
+}
+
+func (e *Editor) deferRowImages(evicted map[string]bool) {
+	for i := range e.rows {
+		r := &e.rows[i]
+		if f := r.picture; f != nil && (evicted == nil || evicted[r.leaf.Block.URL]) {
+			f.resource.deferVisual()
+		}
+		r.layout.deferImages(evicted)
+	}
+	if evicted == nil || evicted[e.Doc.Cover] {
+		e.header.coverImage = nil
+		e.header.coverRes = ImageResource{}
 	}
 }
 
@@ -232,28 +267,7 @@ func (e *Editor) EvictBitmaps() {
 			delete(e.cache, id)
 		}
 	}
-	for i := range e.rows {
-		if f := e.rows[i].picture; f != nil && (f.resource.Bitmap != nil || f.resource.BitmapDark != nil || len(f.resource.Frames) > 0) {
-			f.resource.Bitmap = nil
-			f.resource.BitmapDark = nil
-			f.resource.Frames = nil
-			f.resource.Delays = nil
-			f.resource.Deferred = true
-		}
-		if l := e.rows[i].layout; l != nil {
-			for j := range l.objects {
-				if obj := &l.objects[j]; obj.hasImage && (obj.imageRes.Bitmap != nil || obj.imageRes.BitmapDark != nil || len(obj.imageRes.Frames) > 0) {
-					obj.imageRes.Bitmap = nil
-					obj.imageRes.BitmapDark = nil
-					obj.imageRes.Frames = nil
-					obj.imageRes.Delays = nil
-					obj.imageRes.Deferred = true
-				}
-			}
-		}
-	}
-	e.header.coverImage = nil
-	e.header.coverRes = ImageResource{}
+	e.deferRowImages(nil)
 	for _, v := range e.pdfs {
 		if v != nil {
 			v.ClearBitmaps()
@@ -448,8 +462,13 @@ type imageAction struct {
 }
 
 type galleryImageItem struct {
-	id, name, src string
-	res           ImageResource
+	name, src string
+	local     bool
+}
+
+type galleryRequest struct {
+	index, step int
+	updates     *ui.Signal[uint64]
 }
 
 type imageViewer struct {
@@ -474,6 +493,7 @@ type imageViewer struct {
 	scroll       scrollPosition
 	gallery      []galleryImageItem
 	galleryIndex int
+	pending      *galleryRequest
 	lightboxOpts Options
 }
 
@@ -661,20 +681,18 @@ func (e *Editor) probeImageResource(src string, o Options) ImageResource {
 	return resource
 }
 
-func (e *Editor) imagePreloadOverscan() float32 {
-	vp := e.viewport
-	if vp <= 0 {
-		vp = 900
+func (e *Editor) imageLoadWindow(o Options) (viewport, overscan float32) {
+	if o.StaticPreviewHeight > 0 {
+		return o.StaticPreviewHeight, 0
 	}
-	return max(float32(1200), vp)
+	return max(e.viewport, 900), max(e.viewport, 1200)
 }
 
 func (e *Editor) layoutImageResource(src string, y float32, o Options) ImageResource {
 	if e.printing || o.ProbeImage == nil {
 		return e.imageResource(src, o)
 	}
-	vp := max(e.viewport, 900)
-	overscan := e.imagePreloadOverscan()
+	vp, overscan := e.imageLoadWindow(o)
 	if y <= e.Scroll.Y()+vp+overscan && y+vp >= e.Scroll.Y()-overscan {
 		return e.imageResource(src, o)
 	}
@@ -689,13 +707,26 @@ func (e *Editor) syncViewportImages(o Options) bool {
 	if !e.hasLayoutImages && len(e.images) == 0 && (e.Doc.Cover == "" || strings.HasPrefix(e.Doc.Cover, "gradient:")) {
 		return false
 	}
-	overscan := e.imagePreloadOverscan()
-	vp := max(e.viewport, 900)
+	vp, overscan := e.imageLoadWindow(o)
 	winTop, winBottom := e.Scroll.Y()-overscan, e.Scroll.Y()+vp+overscan
+	scanTop := winTop
+	var keep map[string]bool
+	if o.TrimImages != nil {
+		// layoutImageResource allows a viewport of height for an unmeasured
+		// picture. Protect those requests on this same pass over the rows.
+		scanTop -= vp
+		if e.imageKeep == nil {
+			e.imageKeep = make(map[string]bool)
+		}
+		keep = e.imageKeep
+	}
 
 	changed := false
 	if cover := e.Doc.Cover; cover != "" && !strings.HasPrefix(cover, "gradient:") {
 		cr := e.header.coverRect
+		if keep != nil && cr.Y+cr.H >= scanTop && cr.Y <= winBottom {
+			keep[cover] = true
+		}
 		if cr.Y+cr.H >= winTop && cr.Y <= winBottom && e.header.coverImage == nil {
 			res := e.imageResource(cover, o)
 			if res.Bitmap != nil {
@@ -707,12 +738,14 @@ func (e *Editor) syncViewportImages(o Options) bool {
 	}
 
 	needRelayout := false
-	for i := range e.visibleRows(overscan) {
-		ir := e.indexedRow(i)
-		if ir.rect.Y+ir.rect.H < winTop || ir.rect.Y > winBottom {
+	for i := range e.rowSpace.between(scanTop, winBottom) {
+		r := e.indexedRow(i)
+		if r.picture != nil && keep != nil {
+			keep[r.leaf.Block.URL] = true
+		}
+		if r.rect.Y+r.rect.H < winTop || r.rect.Y > winBottom {
 			continue
 		}
-		r := &e.rows[i]
 		if f := r.picture; f != nil && f.resource.Deferred {
 			oldW, oldH := f.resource.IntrinsicSize()
 			res := e.imageResource(r.leaf.Block.URL, o)
@@ -726,7 +759,13 @@ func (e *Editor) syncViewportImages(o Options) bool {
 		if l := r.layout; l != nil {
 			for j := range l.objects {
 				obj := &l.objects[j]
-				if !obj.hasImage || !obj.imageRes.Deferred {
+				if !obj.hasImage {
+					continue
+				}
+				if keep != nil {
+					keep[obj.image.URL] = true
+				}
+				if !obj.imageRes.Deferred {
 					continue
 				}
 				oldW, oldH := obj.imageRes.IntrinsicSize()
@@ -747,62 +786,21 @@ func (e *Editor) syncViewportImages(o Options) bool {
 		e.updateAfter(0)
 	}
 
-	if o.TrimImages != nil && len(e.images) >= 16 {
-		keepMargin := max(float32(3200), vp*3.5)
-		keepTop, keepBottom := e.Scroll.Y()-keepMargin, e.Scroll.Y()+vp+keepMargin
-		keep := make(map[string]bool, 16)
-		if cover := e.Doc.Cover; cover != "" && !strings.HasPrefix(cover, "gradient:") {
-			cr := e.header.coverRect
-			if cr.Y+cr.H >= keepTop && cr.Y <= keepBottom {
-				keep[cover] = true
-			}
-		}
-		for i := range e.visibleRows(keepMargin) {
-			ir := e.indexedRow(i)
-			if ir.rect.Y+ir.rect.H < keepTop || ir.rect.Y > keepBottom {
-				continue
-			}
-			r := &e.rows[i]
-			if r.picture != nil {
-				keep[r.leaf.Block.URL] = true
-			}
-			if r.layout != nil {
-				for j := range r.layout.objects {
-					if obj := &r.layout.objects[j]; obj.hasImage {
-						keep[obj.image.URL] = true
-					}
-				}
-			}
-		}
-		if evicted := o.TrimImages(keep); len(evicted) > 0 {
-			evictSet := make(map[string]bool, len(evicted))
+	if keep != nil {
+		evicted := o.TrimImages(keep)
+		clear(keep)
+		if len(evicted) > 0 {
+			evictSet := keep // reuse the scratch map
 			for _, u := range evicted {
 				evictSet[u] = true
 				delete(e.images, u)
 			}
-			if cover := e.Doc.Cover; evictSet[cover] {
-				e.header.coverImage = nil
-				e.header.coverRes = ImageResource{}
+			e.deferRowImages(evictSet)
+			// Folded or virtualized rows can still have cached inline layouts.
+			for _, cached := range e.cache {
+				cached.layout.deferImages(evictSet)
 			}
-			for i := range e.rows {
-				r := &e.rows[i]
-				if f := r.picture; f != nil && evictSet[r.leaf.Block.URL] {
-					f.resource.Bitmap = nil
-					f.resource.Frames = nil
-					f.resource.Delays = nil
-					f.resource.Deferred = true
-				}
-				if l := r.layout; l != nil {
-					for j := range l.objects {
-						if obj := &l.objects[j]; obj.hasImage && evictSet[obj.image.URL] {
-							obj.imageRes.Bitmap = nil
-							obj.imageRes.Frames = nil
-							obj.imageRes.Delays = nil
-							obj.imageRes.Deferred = true
-						}
-					}
-				}
-			}
+			clear(evictSet)
 		}
 	}
 	return changed
@@ -1824,13 +1822,7 @@ func (e *Editor) imagePreview() {
 	c := ui.Current()
 	v := &e.imageViewer
 	if !v.open || !v.hasVisual() {
-		v.bitmap = nil
-		v.frames = nil
-		v.delays = nil
-		v.width = 0
-		v.height = 0
-		v.svg = nil
-		v.svgDark = nil
+		*v = imageViewer{}
 		return
 	}
 
@@ -1858,6 +1850,9 @@ func (e *Editor) imagePreview() {
 				})
 				ui.Text(func() string {
 					updates.Get()
+					if v.pending != nil {
+						return fmt.Sprintf("%d / %d…", v.pending.index+1, len(v.gallery))
+					}
 					return fmt.Sprintf("%d / %d", v.galleryIndex+1, len(v.gallery))
 				}).Style(style.FontSize(12))
 				ui.Button("›").Label(i18n.T("下一张")).Tooltip(i18n.T("下一张") + " (→)").OnClick(func() {
@@ -1901,61 +1896,94 @@ func (e *Editor) switchLightboxImage(delta int, updates *ui.Signal[uint64]) {
 	if len(v.gallery) <= 1 {
 		return
 	}
-	next := (v.galleryIndex + delta + len(v.gallery)) % len(v.gallery)
-	item := v.gallery[next]
-	bmp := item.res.Bitmap
-	if v.lightboxOpts.LoadRawImage != nil && item.res.Local && bmp != nil && len(item.res.Frames) == 0 {
+	base := v.galleryIndex
+	if v.pending != nil {
+		base = v.pending.index
+	}
+	next := (base + delta + len(v.gallery)) % len(v.gallery)
+	if next == v.galleryIndex {
+		if v.pending != nil {
+			v.pending = nil
+			if updates != nil {
+				updates.Set(updates.Peek() + 1)
+			}
+		}
+		return
+	}
+	e.loadGalleryImage(galleryRequest{next, delta, updates})
+}
+
+// Only the displayed picture owns pixels. Reuse the document's local decoder
+// for evicted pictures, keeping the current one visible until it succeeds.
+func (e *Editor) loadGalleryImage(req galleryRequest) {
+	v := &e.imageViewer
+	v.pending = nil
+	n := len(v.gallery)
+	for ; req.index != v.galleryIndex; req.index = (req.index + req.step + n) % n {
+		item := v.gallery[req.index]
+		res := e.images[item.src]
+		if !res.HasVisual() && item.local && v.lightboxOpts.LoadImage != nil {
+			res = v.lightboxOpts.LoadImage(item.src)
+			if res.Loading {
+				v.pending = &req // InvalidateImage resumes this request.
+				if req.updates != nil {
+					req.updates.Set(req.updates.Peek() + 1)
+				}
+				return
+			}
+		}
+		if !res.HasVisual() {
+			continue // removed or corrupt file, or a remote no longer cached
+		}
+		v.galleryIndex = req.index
+		v.showImage(item.name, item.src, res)
+		v.zoom, v.actual, v.pan = 0, false, ui.Point{}
+		v.shownScale, v.shownPan, v.origin = 0, ui.Point{}, ui.Rect{}
+		if req.updates != nil {
+			req.updates.Set(req.updates.Peek() + 1)
+		}
+		return
+	}
+}
+
+func (v *imageViewer) showImage(name, src string, res ImageResource) {
+	bmp := res.Bitmap
+	if load := v.lightboxOpts.LoadRawImage; load != nil && res.Local && bmp != nil && len(res.Frames) == 0 {
 		bw, bh := bmp.Size()
-		if (item.res.Width > bw || item.res.Height > bh) && item.res.Width > 0 && item.res.Height > 0 {
-			if raw := v.lightboxOpts.LoadRawImage(item.src); raw != nil {
+		if (res.Width > bw || res.Height > bh) && res.Width > 0 && res.Height > 0 {
+			if raw := load(src); raw != nil {
 				bmp = ui.NewBitmap(raw)
 			}
 		}
 	}
-	v.galleryIndex = next
-	v.name = item.name
-	v.bitmap = bmp
-	v.bitmapDark = item.res.BitmapDark
-	v.frames = item.res.Frames
-	v.delays = item.res.Delays
-	v.loopCount = item.res.LoopCount
-	v.width = item.res.Width
-	v.height = item.res.Height
-	v.svg = item.res.SVGFor(false)
-	v.svgDark = item.res.SVGFor(true)
-	v.zoom, v.actual, v.pan = 0, false, ui.Point{}
-	v.shownScale, v.shownPan, v.origin = 0, ui.Point{}, ui.Rect{}
-	if updates != nil {
-		updates.Set(updates.Peek() + 1)
-	}
+	v.name, v.bitmap, v.bitmapDark = name, bmp, res.BitmapDark
+	v.frames, v.delays, v.loopCount = res.Frames, res.Delays, res.LoopCount
+	v.width, v.height = res.Width, res.Height
+	v.svg, v.svgDark = res.SVGFor(false), res.SVGFor(true)
 }
 
 func (e *Editor) openImageLightbox(blockID, name string, res ImageResource, origin ui.Rect, src string, o Options) {
 	c := ui.Current()
-	bmp := res.Bitmap
-	if o.LoadRawImage != nil && res.Local && bmp != nil && len(res.Frames) == 0 {
-		bw, bh := bmp.Size()
-		if (res.Width > bw || res.Height > bh) && res.Width > 0 && res.Height > 0 {
-			if raw := o.LoadRawImage(src); raw != nil {
-				bmp = ui.NewBitmap(raw)
-			}
-		}
-	}
 	var gallery []galleryImageItem
 	galleryIdx := 0
 	matched := false
 	for i := range e.rows {
 		r := e.indexedRow(i)
-		if r.picture != nil && r.leaf.Block != nil && r.picture.resource.HasVisual() && isPictureBlock(r.leaf.Block) {
+		if r.picture != nil && r.leaf.Block != nil && isPictureBlock(r.leaf.Block) {
+			resource := r.picture.resource
+			local := resource.Local && !isRemoteHTTPImageURL(r.leaf.Block.URL)
+			canLoad := local && o.LoadImage != nil && (resource.Deferred || resource.Loading)
+			if !resource.HasVisual() && !canLoad {
+				continue
+			}
 			if blockID != "" && r.leaf.Block.ID == blockID {
 				galleryIdx = len(gallery)
 				matched = true
 			}
 			gallery = append(gallery, galleryImageItem{
-				id:   r.leaf.Block.ID,
-				name: r.picture.name,
-				src:  r.leaf.Block.URL,
-				res:  r.picture.resource,
+				name:  r.picture.name,
+				src:   r.leaf.Block.URL,
+				local: local,
 			})
 		}
 	}
@@ -1969,22 +1997,13 @@ func (e *Editor) openImageLightbox(blockID, name string, res ImageResource, orig
 	}
 	e.imageViewer = imageViewer{
 		open:         true,
-		name:         name,
-		bitmap:       bmp,
-		bitmapDark:   res.BitmapDark,
-		frames:       res.Frames,
-		delays:       res.Delays,
-		loopCount:    res.LoopCount,
-		width:        res.Width,
-		height:       res.Height,
-		svg:          res.SVGFor(false),
-		svgDark:      res.SVGFor(true),
 		origin:       origin,
 		openedAt:     c.Now(),
 		gallery:      gallery,
 		galleryIndex: galleryIdx,
 		lightboxOpts: o,
 	}
+	e.imageViewer.showImage(name, src, res)
 }
 
 func imageBlockMarkdown(b *document.Block) string {
