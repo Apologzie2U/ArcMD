@@ -45,6 +45,16 @@ func (a *App) folded() bool {
 	return a.sidebarHidden || a.narrow && !a.narrowShown
 }
 
+// setSidebarHidden updates whether the sidebar is folded by user preference
+// and persists the change to prefs.json.
+func (a *App) setSidebarHidden(hidden bool) {
+	a.sidebarHidden = hidden
+	if a.prefs != nil && a.prefs.SidebarClosed != hidden {
+		a.prefs.SidebarClosed = hidden
+		a.savePrefs()
+	}
+}
+
 func (a *App) toggleSidebar() {
 	defer a.modelChanged()
 	a.finishSpaceEdit()
@@ -54,7 +64,7 @@ func (a *App) toggleSidebar() {
 	if a.focus {
 		a.focus = false
 		a.clearLibraryState()
-		a.sidebarHidden = false
+		a.setSidebarHidden(false)
 		if a.narrow {
 			a.narrowShown = true
 		}
@@ -68,7 +78,7 @@ func (a *App) toggleSidebar() {
 		if a.narrow {
 			a.narrowShown = false
 		} else {
-			a.sidebarHidden = true
+			a.setSidebarHidden(true)
 		}
 		if !a.modalBlocksSidebarKeys() {
 			a.focusActiveDocument(false)
@@ -77,12 +87,13 @@ func (a *App) toggleSidebar() {
 	}
 	if a.narrow {
 		if a.folded() {
-			a.sidebarHidden, a.narrowShown = false, true
+			a.setSidebarHidden(false)
+			a.narrowShown = true
 		} else {
 			a.narrowShown = false
 		}
 	} else {
-		a.sidebarHidden = !a.sidebarHidden
+		a.setSidebarHidden(!a.sidebarHidden)
 	}
 }
 

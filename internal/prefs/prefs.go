@@ -130,6 +130,9 @@ type Prefs struct {
 	AssistantWidth  float32 `json:"assistantWidth,omitempty"`
 	// SidebarWidth is the docked file sidebar's width. 0 keeps the default 230.
 	SidebarWidth float32 `json:"sidebarWidth,omitempty"`
+	// SidebarClosed folds the file sidebar away across launches; false keeps
+	// the sidebar open by default.
+	SidebarClosed bool `json:"sidebarClosed,omitempty"`
 	// NoSidebarAutoPeek disables the floating sidebar peek when hovering the
 	// window's left edge while the sidebar is folded; the sidebar then opens
 	// only when explicitly toggled.

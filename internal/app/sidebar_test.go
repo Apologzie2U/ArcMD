@@ -974,3 +974,94 @@ func TestSidebarAutoPeekHintWithoutShortcut(t *testing.T) {
 		savePNG(t, filepath.Join(dir, "settings-sidebar-auto-peek-unbound.png"), tt)
 	}
 }
+
+func TestSidebarFoldedStatePersistsAcrossLaunches(t *testing.T) {
+	a, tt := newTestApp(t)
+	tt.Frame()
+
+	if a.sidebarHidden || a.prefs.SidebarClosed || !tt.HasText("Journal") {
+		t.Fatalf("expected sidebar open by default: hidden=%v pref=%v", a.sidebarHidden, a.prefs.SidebarClosed)
+	}
+
+	// Narrow-window auto-fold is temporary and must not persist SidebarClosed.
+	tt.Resize(760, 700)
+	tt.Advance(time.Second)
+	tt.Frame()
+	if !a.narrow || !a.folded() {
+		t.Fatalf("expected narrow auto-fold: narrow=%v folded=%v", a.narrow, a.folded())
+	}
+	if a.sidebarHidden || a.prefs.SidebarClosed {
+		t.Fatalf("narrow auto-fold should not set SidebarClosed: hidden=%v pref=%v", a.sidebarHidden, a.prefs.SidebarClosed)
+	}
+	tt.Resize(1200, 800)
+	tt.Advance(time.Second)
+	tt.Frame()
+	if a.folded() || !tt.HasText("Journal") {
+		t.Fatalf("expected sidebar unfolded after widening: folded=%v", a.folded())
+	}
+
+	// Fold via ⌘\ and verify persistence.
+	tt.Key(ui.Cmd, ui.KeyBackslash)
+	tt.Advance(time.Second)
+	tt.Frame()
+	if !a.sidebarHidden || !a.prefs.SidebarClosed || tt.HasText("Journal") {
+		t.Fatalf("expected sidebar folded: hidden=%v pref=%v", a.sidebarHidden, a.prefs.SidebarClosed)
+	}
+	saved, err := a.prefStore.Load()
+	if err != nil || !saved.SidebarClosed {
+		t.Fatalf("persisted SidebarClosed=%v, err=%v", saved.SidebarClosed, err)
+	}
+
+	// Relaunch with the same Config: sidebar starts folded immediately on the first frame.
+	reopened, err := New(a.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tt2 := ui.NewTester(reopened.View, 1200, 800)
+	tt2.Frame()
+	if !reopened.sidebarHidden || !reopened.folded() || tt2.HasText("Journal") {
+		t.Fatalf("relaunched sidebar should start folded: hidden=%v folded=%v", reopened.sidebarHidden, reopened.folded())
+	}
+	if _, ok := tt2.Find("展开侧边栏"); !ok {
+		t.Fatal("expected expand sidebar button on first frame when starting folded")
+	}
+
+	// Expand via toolbar button and verify persistence back to open.
+	if err := tt2.Click("展开侧边栏"); err != nil {
+		t.Fatal(err)
+	}
+	tt2.Advance(time.Second)
+	tt2.Frame()
+	if reopened.sidebarHidden || reopened.prefs.SidebarClosed || !tt2.HasText("Journal") {
+		t.Fatalf("expected sidebar open after clicking expand: hidden=%v pref=%v", reopened.sidebarHidden, reopened.prefs.SidebarClosed)
+	}
+	saved, err = reopened.prefStore.Load()
+	if err != nil || saved.SidebarClosed {
+		t.Fatalf("persisted SidebarClosed after reopen = %v, err=%v", saved.SidebarClosed, err)
+	}
+
+	// Relaunch again: sidebar starts open.
+	reopened2, err := New(a.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tt3 := ui.NewTester(reopened2.View, 1200, 800)
+	tt3.Frame()
+	if reopened2.sidebarHidden || reopened2.folded() || !tt3.HasText("Journal") {
+		t.Fatalf("relaunched sidebar should start open: hidden=%v folded=%v", reopened2.sidebarHidden, reopened2.folded())
+	}
+
+	// Fold and then revealSidebar() (e.g. starting a space draft) persists open state.
+	reopened2.toggleSidebar()
+	if !reopened2.prefs.SidebarClosed {
+		t.Fatal("expected SidebarClosed=true after toggleSidebar")
+	}
+	reopened2.revealSidebar()
+	if reopened2.sidebarHidden || reopened2.prefs.SidebarClosed {
+		t.Fatalf("expected revealSidebar to clear SidebarClosed: hidden=%v pref=%v", reopened2.sidebarHidden, reopened2.prefs.SidebarClosed)
+	}
+	saved, err = reopened2.prefStore.Load()
+	if err != nil || saved.SidebarClosed {
+		t.Fatalf("persisted SidebarClosed after revealSidebar = %v, err=%v", saved.SidebarClosed, err)
+	}
+}
