@@ -1,6 +1,8 @@
 package app
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"slices"
 	"strings"
 	"time"
@@ -48,6 +50,61 @@ func bookmarkBlockByID(d *document, id string) *model.Block {
 	return nil
 }
 
+func docContentHash(text string) string {
+	norm := strings.ReplaceAll(text, "\r\n", "\n")
+	norm = strings.ReplaceAll(norm, "\r", "\n")
+	if strings.TrimSpace(norm) == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(norm))
+	return hex.EncodeToString(sum[:])
+}
+
+func (a *App) hasBookmarksWithHash(hash, excludeSpace, excludeRel string) bool {
+	if hash == "" {
+		return false
+	}
+	for _, b := range a.state.Bookmarks {
+		if b.DocHash == hash && (b.Space != excludeSpace || b.Path != excludeRel) {
+			return true
+		}
+	}
+	return false
+}
+
+// inheritBookmarksByHash clones bookmarks from another document with the same
+// normalized content hash when d has no bookmarks yet (e.g. a file copied via
+// Finder / Windows Explorer to another folder or space).
+func (a *App) inheritBookmarksByHash(d *document) bool {
+	if d == nil || d.space == nil || d.diskText == "" {
+		return false
+	}
+	h := docContentHash(d.diskText)
+	if h == "" || a.state.IsBookmarkInheritSuppressed(d.space.ID, d.rel, h) {
+		return false
+	}
+	var srcSpace, srcPath string
+	for _, b := range a.state.Bookmarks {
+		if b.DocHash == h && (b.Space != d.space.ID || b.Path != d.rel) {
+			srcSpace, srcPath = b.Space, b.Path
+			break
+		}
+	}
+	if srcSpace == "" {
+		return false
+	}
+	added := false
+	for _, b := range a.state.BookmarksIn(srcSpace, srcPath) {
+		clone := b
+		clone.Space = d.space.ID
+		clone.Path = d.rel
+		clone.DocHash = h
+		a.state.AddBookmark(clone)
+		added = true
+	}
+	return added
+}
+
 // marksOf are the blocks of the document with a bookmark, by ID, with
 // their labels.
 func (a *App) marksOf(d *document) map[string]string {
@@ -63,12 +120,35 @@ func (a *App) marksOf(d *document) map[string]string {
 		mk.rev, mk.gen, mk.known, mk.bound, mk.m = rev, a.bookmarkGen, true, true, nil
 		return nil
 	}
-	m := map[string]string{}
 	rebound := false
+	hasOwn := false
+	for i := range a.state.Bookmarks {
+		b := &a.state.Bookmarks[i]
+		if b.Space == d.space.ID && b.Path == d.rel {
+			hasOwn = true
+			break
+		}
+	}
+	if !hasOwn && !mk.bound && a.inheritBookmarksByHash(d) {
+		rebound = true
+		hasOwn = true
+	}
+	m := map[string]string{}
+	var diskHash string
+	diskHashComputed := false
 	for i := range a.state.Bookmarks {
 		b := &a.state.Bookmarks[i]
 		if b.Space != d.space.ID || b.Path != d.rel {
 			continue
+		}
+		if b.DocHash == "" && !d.dirty() && d.diskText != "" {
+			if !diskHashComputed {
+				diskHash = docContentHash(d.diskText)
+				diskHashComputed = true
+			}
+			if diskHash != "" {
+				b.DocHash, rebound = diskHash, true
+			}
 		}
 		blk := bookmarkBlockByID(d, b.Block)
 		if blk == nil && !mk.bound && b.Excerpt != "" {
@@ -104,10 +184,14 @@ func (a *App) syncExcerpts(d *document) {
 	}
 	mk.excerptRev, mk.excerptGen = rev, a.bookmarkGen
 	changed := false
+	h := docContentHash(d.diskText)
 	for i := range a.state.Bookmarks {
 		b := &a.state.Bookmarks[i]
 		if b.Space != d.space.ID || b.Path != d.rel {
 			continue
+		}
+		if h != "" && b.DocHash != h {
+			b.DocHash, changed = h, true
 		}
 		if blk := bookmarkBlockByID(d, b.Block); blk != nil {
 			if ex := editor.BlockExcerpt(blk); ex != b.Excerpt {
@@ -132,12 +216,16 @@ func (a *App) toggleBookmark(d *document, id string) {
 	if d == nil || d.loadErr != nil {
 		return
 	}
+	h := docContentHash(d.diskText)
 	if !a.state.RemoveBookmark(d.space.ID, d.rel, id) {
 		blk := bookmarkBlockByID(d, id)
 		if blk == nil {
 			return
 		}
-		a.state.AddBookmark(space.Bookmark{Space: d.space.ID, Path: d.rel, Block: id, Excerpt: editor.BlockExcerpt(blk), Created: time.Now()})
+		a.state.ClearBookmarkInheritSuppression(d.space.ID, d.rel)
+		a.state.AddBookmark(space.Bookmark{Space: d.space.ID, Path: d.rel, Block: id, Excerpt: editor.BlockExcerpt(blk), DocHash: h, Created: time.Now()})
+	} else if len(a.state.BookmarksIn(d.space.ID, d.rel)) == 0 && a.hasBookmarksWithHash(h, d.space.ID, d.rel) {
+		a.state.SuppressBookmarkInherit(d.space.ID, d.rel, h)
 	}
 	a.bookmarksChanged()
 }
@@ -266,7 +354,20 @@ func (a *App) openBookmark(b space.Bookmark) {
 
 // removeBookmark takes the bookmark away, wherever its document is.
 func (a *App) removeBookmark(b space.Bookmark) {
-	if live, ok := a.liveBookmark(b); ok && a.state.RemoveBookmark(live.Space, live.Path, live.Block) {
+	live, ok := a.liveBookmark(b)
+	if !ok {
+		return
+	}
+	spID, rel, hash := live.Space, live.Path, live.DocHash
+	if hash == "" {
+		if d := a.residentDoc(spID, rel); d != nil && d.loadErr == nil {
+			hash = docContentHash(d.diskText)
+		}
+	}
+	if a.state.RemoveBookmark(spID, rel, live.Block) {
+		if len(a.state.BookmarksIn(spID, rel)) == 0 && a.hasBookmarksWithHash(hash, spID, rel) {
+			a.state.SuppressBookmarkInherit(spID, rel, hash)
+		}
 		a.bookmarksChanged()
 	}
 }

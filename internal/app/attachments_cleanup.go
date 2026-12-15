@@ -461,13 +461,15 @@ func (a *App) runAttachmentCleanup() {
 			continue
 		}
 		kept, ok := a.keepDeletedAsset(sp.ID, sp.Name, sp.Root, it.rel)
-		if err := a.trashItem(it.full); err != nil {
+		itemTrashPath, err := a.trashItemResult(it.full)
+		if err != nil {
 			if ok {
 				a.bin.Forget(kept)
 			}
 			failed++
 			continue
 		}
+		a.recordOSTrashPaths(&kept, ok, itemTrashPath, "")
 		trashed++
 		freed += it.size
 		addCleanableAttachmentAncestors(sp, it.rel, dirCandidates)

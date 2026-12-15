@@ -168,6 +168,78 @@ func TestLibraryTrash(t *testing.T) {
 	}
 }
 
+// Restoring a trashed document (from Recently Deleted or Undo) removes the
+// duplicate copy placed in the OS trash/recycle bin, while forgetting from the
+// list leaves the OS trash untouched.
+func TestRestoreDeletedCleansOSTrash(t *testing.T) {
+	a, tt := newTestApp(t)
+	osTrashDir := t.TempDir()
+	seq := 0
+	a.trashFileResult = func(p string) (string, error) {
+		seq++
+		dst := filepath.Join(osTrashDir, filepath.Base(p)+"-"+string(rune('a'+seq)))
+		if err := os.Rename(p, dst); err != nil {
+			return "", err
+		}
+		return dst, nil
+	}
+
+	// 1. Trash Welcome.md and restore from Recently Deleted -> OS trash copy removed.
+	a.trash("Welcome.md")
+	entries, err := os.ReadDir(osTrashDir)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("expected 1 OS trash item after trash, got %d, %v", len(entries), err)
+	}
+	trashedPath := filepath.Join(osTrashDir, entries[0].Name())
+	a.undos = nil
+	a.openTrash()
+	settle(tt)
+	if err := tt.Click("恢复 Welcome.md"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if _, err := os.Lstat(trashedPath); !os.IsNotExist(err) {
+		t.Fatalf("restoring from Recently Deleted left OS trash copy %q: %v", trashedPath, err)
+	}
+	if items, _ := a.bin.List(time.Now()); len(items) != 0 {
+		t.Fatalf("expected empty ArcMD trashbin after restore, got %d", len(items))
+	}
+
+	// 2. Trash Welcome.md again and restore via Undo -> OS trash copy removed.
+	a.trash("Welcome.md")
+	tt.Frame()
+	entries, err = os.ReadDir(osTrashDir)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("expected 1 OS trash item after second trash, got %d, %v", len(entries), err)
+	}
+	trashedUndoPath := filepath.Join(osTrashDir, entries[0].Name())
+	if err := tt.Click("撤销"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if _, err := os.Lstat(trashedUndoPath); !os.IsNotExist(err) {
+		t.Fatalf("restoring via undo left OS trash copy %q: %v", trashedUndoPath, err)
+	}
+
+	// 3. Trash Welcome.md and Forget from Recently Deleted -> OS trash copy preserved.
+	a.trash("Welcome.md")
+	entries, err = os.ReadDir(osTrashDir)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("expected 1 OS trash item after third trash, got %d, %v", len(entries), err)
+	}
+	trashedForgetPath := filepath.Join(osTrashDir, entries[0].Name())
+	a.undos = nil
+	a.openTrash()
+	settle(tt)
+	if err := tt.Click("从列表移除 Welcome.md"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if _, err := os.Lstat(trashedForgetPath); err != nil {
+		t.Fatalf("forgetting from Recently Deleted must keep OS trash copy %q: %v", trashedForgetPath, err)
+	}
+}
+
 func TestDayLabel(t *testing.T) {
 	now := time.Date(2026, 11, 9, 15, 0, 0, 0, time.Local)
 	for at, want := range map[time.Time]string{

@@ -447,6 +447,7 @@ func (st *State) Renamed(spaceID, from, to string) {
 			st.Bookmarks[i].Path = re(b.Path)
 		}
 	}
+	st.renameBookmarkNoInherit(spaceID, re)
 }
 
 // Forget drops rel of the space with the ID, and what is under it, from the
@@ -467,6 +468,7 @@ func (st *State) Forget(spaceID, rel string) {
 	}
 	st.Favorites = slices.DeleteFunc(st.Favorites, func(f Favorite) bool { return f.Space == spaceID && under(f.Path, rel) })
 	st.Bookmarks = slices.DeleteFunc(st.Bookmarks, func(b Bookmark) bool { return b.Space == spaceID && under(b.Path, rel) })
+	st.forgetBookmarkNoInherit(spaceID, rel)
 }
 
 // MovedAcross follows a file or folder that moved from the path from of
@@ -519,6 +521,7 @@ func (st *State) MovedAcross(fromID, from, toID, to string) {
 			st.Bookmarks[i].Space, st.Bookmarks[i].Path = toID, re(b.Path)
 		}
 	}
+	st.moveBookmarkNoInherit(fromID, from, toID, re)
 }
 
 // migrate brings a state read from an older version up to date: version 3
@@ -567,6 +570,9 @@ type State struct {
 	FavoritesHintDismissed bool `json:"favoritesHintDismissed,omitempty"`
 	// Bookmarks are the places marked in documents, oldest first.
 	Bookmarks []Bookmark `json:"bookmarks,omitempty"`
+	// BookmarkNoInherit suppresses hash-based bookmark inheritance for
+	// documents whose bookmarks were explicitly cleared by the user.
+	BookmarkNoInherit map[string]string `json:"bookmarkNoInherit,omitempty"`
 }
 
 // CurrentVersion is the version of the state's JSON format. Version 2
@@ -681,6 +687,7 @@ func (st *State) remove(id string) error {
 	}
 	st.Favorites = slices.DeleteFunc(st.Favorites, func(f Favorite) bool { return f.Space == id })
 	st.Bookmarks = slices.DeleteFunc(st.Bookmarks, func(b Bookmark) bool { return b.Space == id })
+	st.removeSpaceBookmarkNoInherit(id)
 	if st.Active == id {
 		st.Active = ""
 		if len(st.Spaces) > 0 {

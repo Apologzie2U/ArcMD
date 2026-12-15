@@ -310,7 +310,8 @@ func (a *App) trashCopied(targets []*place) {
 			a.notify("将 %s 移到废纸篓失败。%v", path.Base(t.rel), kErr)
 			continue
 		}
-		if err := a.trashDocOrItem(sp, t.rel, p); err != nil {
+		itemTrashPath, assetsTrashPath, err := a.trashDocOrItemResult(sp, t.rel, p)
+		if err != nil {
 			if ok {
 				a.bin.Forget(kept)
 			}
@@ -320,6 +321,7 @@ func (a *App) trashCopied(targets []*place) {
 			a.notify("将 %s 移到废纸篓失败。%v", path.Base(t.rel), err)
 			continue
 		}
+		a.recordOSTrashPaths(&kept, ok, itemTrashPath, assetsTrashPath)
 		for _, d := range a.residentDocuments() {
 			if d.space == sp && within(d.rel, t.rel) {
 				a.replaceReferences(d, nil)
@@ -406,6 +408,7 @@ func (a *App) copyWithResources(src *space.Space, rel string, dst *space.Space, 
 	}
 	copiedTo := to
 	var created []string
+	var copiedBookmarks []copiedDocBookmarkInfo
 	defer func() {
 		if err == nil {
 			return
@@ -507,7 +510,7 @@ func (a *App) copyWithResources(src *space.Space, rel string, dst *space.Space, 
 				}
 			}
 		}
-		text, rewriteErr := copyDocumentText(target, d.original, d.urls, coverURLs)
+		text, idMap, rewriteErr := copyDocumentText(target, d.original, d.urls, coverURLs)
 		if rewriteErr != nil {
 			return "", rewriteErr
 		}
@@ -516,14 +519,59 @@ func (a *App) copyWithResources(src *space.Space, rel string, dst *space.Space, 
 				return "", err
 			}
 		}
+		if vault.IsDocument(d.rel) && vault.IsDocument(target) {
+			copiedBookmarks = append(copiedBookmarks, copiedDocBookmarkInfo{
+				srcRel: d.rel,
+				dstRel: target,
+				text:   text,
+				idMap:  idMap,
+			})
+		}
 		if !src.IsExternal() && !dst.IsExternal() && vault.IsDocument(d.rel) && vault.IsDocument(target) {
 			if cErr := comments.CopyDoc(src.Root, d.rel, dst.Root, target); cErr != nil {
 				a.notify("复制「%s」的评论失败：%v", path.Base(target), cErr)
 			}
 		}
 	}
+	a.copyDocBookmarks(src.ID, dst.ID, copiedBookmarks)
 	a.invalidateResolvedImages()
 	return copiedTo, nil
+}
+
+type copiedDocBookmarkInfo struct {
+	srcRel, dstRel, text string
+	idMap                map[string]string
+}
+
+func (a *App) copyDocBookmarks(srcSpaceID, dstSpaceID string, copied []copiedDocBookmarkInfo) {
+	if len(copied) == 0 || len(a.state.Bookmarks) == 0 {
+		return
+	}
+	changed := false
+	for _, item := range copied {
+		marks := a.state.BookmarksIn(srcSpaceID, item.srcRel)
+		if len(marks) == 0 {
+			continue
+		}
+		h := docContentHash(item.text)
+		a.state.ClearBookmarkInheritSuppression(dstSpaceID, item.dstRel)
+		for _, b := range marks {
+			clone := b
+			clone.Space = dstSpaceID
+			clone.Path = item.dstRel
+			if mapped := item.idMap[b.Block]; mapped != "" {
+				clone.Block = mapped
+			}
+			if h != "" {
+				clone.DocHash = h
+			}
+			a.state.AddBookmark(clone)
+			changed = true
+		}
+	}
+	if changed {
+		a.bookmarksChanged()
+	}
 }
 
 // copyDocuments collects the current content and referenced local image/cover
@@ -581,10 +629,11 @@ func (a *App) copyDocuments(sp *space.Space, rel string) ([]*movingDocument, err
 
 // copyDocumentText prepares a copied document's text: legacy .arcmd files
 // always receive fresh block IDs (and any rebased image URLs); Markdown files
-// stay byte-identical unless an image or cover URL changed.
-func copyDocumentText(rel, text string, urls, coverURLs map[string]string) (string, error) {
+// stay byte-identical unless an image or cover URL changed. When block IDs are
+// refreshed, the returned map maps each old block ID to its new ID.
+func copyDocumentText(rel, text string, urls, coverURLs map[string]string) (string, map[string]string, error) {
 	if vault.IsWhiteboard(rel) || vault.IsPDF(rel) || vault.IsBook(rel) || vault.IsMDZ(rel) || vault.IsDatabase(rel) {
-		return text, nil
+		return text, nil, nil
 	}
 	mapCopyURLs := func(doc *model.Document) {
 		if doc.Cover != "" {
@@ -615,11 +664,13 @@ func copyDocumentText(rel, text string, urls, coverURLs map[string]string) (stri
 	if strings.EqualFold(path.Ext(rel), ".arcmd") {
 		doc, err := model.Decode(text)
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
-		refreshBlockIDs(doc.Blocks)
+		idMap := map[string]string{}
+		refreshBlockIDs(doc.Blocks, idMap)
 		mapCopyURLs(doc)
-		return doc.Encode()
+		encoded, err := doc.Encode()
+		return encoded, idMap, err
 	}
 	changed := false
 	for old, newURL := range urls {
@@ -637,29 +688,36 @@ func copyDocumentText(rel, text string, urls, coverURLs map[string]string) (stri
 		}
 	}
 	if !changed {
-		return text, nil
+		return text, nil, nil
 	}
 	if vault.IsMarkdown(rel) {
 		if strings.HasPrefix(strings.TrimSpace(text), "{") {
 			if doc, err := model.Decode(text); err == nil {
-				refreshBlockIDs(doc.Blocks)
+				idMap := map[string]string{}
+				refreshBlockIDs(doc.Blocks, idMap)
 				mapCopyURLs(doc)
-				return doc.Encode()
+				encoded, err := doc.Encode()
+				return encoded, idMap, err
 			}
 		}
 		doc := editor.ImportMarkdown(text)
 		mapCopyURLs(doc)
 		if err := doc.Validate(); err != nil {
-			return "", err
+			return "", nil, err
 		}
-		return editor.ExportMarkdown(doc), nil
+		return editor.ExportMarkdown(doc), nil, nil
 	}
-	return relocateText(rel, text, urls)
+	relocated, err := relocateText(rel, text, urls)
+	return relocated, nil, err
 }
 
-func refreshBlockIDs(blocks []*model.Block) {
+func refreshBlockIDs(blocks []*model.Block, idMap map[string]string) {
 	for _, b := range blocks {
+		oldID := b.ID
 		b.ID = model.NewID()
-		refreshBlockIDs(b.Children)
+		if oldID != "" && idMap != nil {
+			idMap[oldID] = b.ID
+		}
+		refreshBlockIDs(b.Children, idMap)
 	}
 }

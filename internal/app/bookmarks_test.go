@@ -517,3 +517,122 @@ func TestQuotedListBookmarkSnapshot(t *testing.T) {
 	tt.Advance(350 * time.Millisecond)
 	savePNG(t, filepath.Join(dir, "quoted-list-bookmark.png"), tt)
 }
+
+func TestBookmarksPreservedOnInAppCopy(t *testing.T) {
+	a, tt := newTestApp(t)
+	tt.Frame()
+	sp := a.state.ActiveSpace()
+
+	// 1. Legacy .arcmd copy refreshes block IDs; bookmarks and labels must follow.
+	ids := bookmarkDoc(t, a, tt, "Guide.arcmd", "# Guide\n\nAlpha section\n\nBeta section")
+	focusDocument(a, tt)
+	caretOn(a, ids[2])
+	tt.Key(ui.Cmd, ui.KeyD)
+	tt.Frame()
+	a.labelBookmark(sp.ID, "Guide.arcmd", ids[2], "关键段落")
+
+	copiedArcmd, err := a.copyWithResources(sp, "Guide.arcmd", sp, "Journal")
+	if err != nil {
+		t.Fatalf("copyWithResources(.arcmd) failed: %v", err)
+	}
+	a.refreshTree()
+	a.open(copiedArcmd)
+	tt.Frame()
+	marks := a.marksOf(a.doc)
+	if len(marks) != 1 {
+		t.Fatalf("copied .arcmd marks = %+v, want 1", marks)
+	}
+	foundLabel := ""
+	for _, lbl := range marks {
+		foundLabel = lbl
+	}
+	if foundLabel != "关键段落" {
+		t.Fatalf("copied .arcmd bookmark label = %q, want %q", foundLabel, "关键段落")
+	}
+
+	// 2. Markdown copy into another folder keeps bookmarks via excerpt binding.
+	mdRel := "Notes.md"
+	if err := vault.Write(root(a), mdRel, "# Notes\n\nFirst para\n\nTarget para\n"); err != nil {
+		t.Fatal(err)
+	}
+	a.refreshTree()
+	a.open(mdRel)
+	tt.Frame()
+	targetID := a.doc.ed.Doc.Blocks[2].ID
+	a.toggleBookmark(a.doc, targetID)
+	a.labelBookmark(sp.ID, mdRel, targetID, "重要")
+
+	copiedMD, err := a.copyWithResources(sp, mdRel, sp, "Journal")
+	if err != nil {
+		t.Fatalf("copyWithResources(.md) failed: %v", err)
+	}
+	a.refreshTree()
+	a.open(copiedMD)
+	tt.Frame()
+	mdMarks := a.marksOf(a.doc)
+	if len(mdMarks) != 1 {
+		t.Fatalf("copied .md marks = %+v, want 1", mdMarks)
+	}
+	for id, lbl := range mdMarks {
+		if lbl != "重要" {
+			t.Fatalf("copied .md label = %q, want %q", lbl, "重要")
+		}
+		if id != a.doc.ed.Doc.Blocks[2].ID {
+			t.Fatalf("copied .md bookmark bound to block %q, want %q", id, a.doc.ed.Doc.Blocks[2].ID)
+		}
+	}
+}
+
+func TestBookmarksPreservedOnOSFileCopy(t *testing.T) {
+	a, tt := newTestApp(t)
+	tt.Frame()
+	sp := a.state.ActiveSpace()
+
+	// Create a Markdown file, bookmark two paragraphs, and save.
+	mdContent := "# Report\n\nIntro paragraph\n\nSecond paragraph\n\nThird paragraph\n"
+	if err := vault.Write(root(a), "Report.md", mdContent); err != nil {
+		t.Fatal(err)
+	}
+	a.refreshTree()
+	a.open("Report.md")
+	tt.Frame()
+	b1 := a.doc.ed.Doc.Blocks[1].ID
+	b2 := a.doc.ed.Doc.Blocks[3].ID
+	a.toggleBookmark(a.doc, b1)
+	a.toggleBookmark(a.doc, b2)
+	a.labelBookmark(sp.ID, "Report.md", b2, "结论")
+
+	// Simulate an OS-level file copy (Finder / Windows Explorer, even with CRLF)
+	// into another folder inside the space.
+	crlfCopy := strings.ReplaceAll(mdContent, "\n", "\r\n")
+	copyPath := filepath.Join(root(a), "Journal", "ReportCopy.md")
+	if err := os.WriteFile(copyPath, []byte(crlfCopy), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.refreshTree()
+	a.open("Journal/ReportCopy.md")
+	tt.Frame()
+
+	marks := a.marksOf(a.doc)
+	if len(marks) != 2 {
+		t.Fatalf("OS-copied file marks = %+v, want 2", marks)
+	}
+	if lbl, ok := marks[a.doc.ed.Doc.Blocks[3].ID]; !ok || lbl != "结论" {
+		t.Fatalf("OS-copied file did not preserve labeled bookmark: %+v", marks)
+	}
+
+	// Manually removing all bookmarks on the copy must not re-inherit them on reopen.
+	a.toggleBookmark(a.doc, a.doc.ed.Doc.Blocks[1].ID)
+	a.toggleBookmark(a.doc, a.doc.ed.Doc.Blocks[3].ID)
+	if len(a.marksOf(a.doc)) != 0 {
+		t.Fatalf("expected 0 marks after manual removal, got %+v", a.marksOf(a.doc))
+	}
+	// Close and reopen the copy from scratch.
+	a.open("Report.md")
+	delete(a.openDocs, place{space: sp.ID, rel: "Journal/ReportCopy.md"})
+	a.open("Journal/ReportCopy.md")
+	tt.Frame()
+	if len(a.marksOf(a.doc)) != 0 {
+		t.Fatalf("manually cleared bookmarks re-appeared on reopen: %+v", a.marksOf(a.doc))
+	}
+}

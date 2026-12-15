@@ -556,13 +556,15 @@ func (a *App) trashImageFile(d *document, src string) bool {
 	}
 	relSlash := filepath.ToSlash(relToRoot)
 	kept, ok := a.keepDeletedAsset(d.space.ID, d.space.Name, d.space.Root, relSlash)
-	if err := a.trashItem(resolved); err != nil {
+	itemTrashPath, err := a.trashItemResult(resolved)
+	if err != nil {
 		if ok {
 			a.bin.Forget(kept)
 		}
 		a.notify("移至废纸篓失败。%v", err)
 		return false
 	}
+	a.recordOSTrashPaths(&kept, ok, itemTrashPath, "")
 	a.invalidateResolvedImages()
 	d.clearImageCache(src)
 	a.refreshTree()

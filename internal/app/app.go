@@ -372,6 +372,10 @@ type App struct {
 	// trashFile, when set, moves a file to the trash in place of the
 	// system: tests answer it.
 	trashFile func(path string) error
+	// trashFileResult, when set, moves a file to the trash and reports where
+	// it landed inside the trash directory; tests use it to verify OS trash
+	// cleanup on restore.
+	trashFileResult func(path string) (string, error)
 	// updates are the software updates (update.go).
 	updates updateState
 	// tour introduces the sidebar on the first run (tour.go).
@@ -442,13 +446,27 @@ type App struct {
 
 // trashItem moves the file or folder at p to the system's trash.
 func (a *App) trashItem(p string) error {
+	_, err := a.trashItemResult(p)
+	return err
+}
+
+// trashItemResult moves the file or folder at p to the system's trash and
+// returns the path where it landed inside the trash directory, when known.
+func (a *App) trashItemResult(p string) (string, error) {
+	if a.trashFileResult != nil {
+		return a.trashFileResult(p)
+	}
 	if a.trashFile != nil {
-		return a.trashFile(p)
+		return "", a.trashFile(p)
 	}
 	if handled, err := trashIsolatedHome(p); handled {
-		return err
+		return "", err
 	}
-	return mygo.Shell.TrashItem(p)
+	trashPath, err := mygo.Shell.TrashItemResult(p)
+	if errors.Is(err, errors.ErrUnsupported) {
+		return "", mygo.Shell.TrashItem(p)
+	}
+	return trashPath, err
 }
 
 // New loads ArcMD's state, making the first space and its welcome
@@ -2302,7 +2320,8 @@ func (a *App) trash(rel string) {
 		return
 	}
 	a.releasePDFHandles(sp, rel)
-	if err := a.trashDocOrItem(sp, rel, p); err != nil {
+	itemTrashPath, assetsTrashPath, err := a.trashDocOrItemResult(sp, rel, p)
+	if err != nil {
 		a.reopenResidentPDFs(sp, rel)
 		if ok {
 			a.bin.Forget(kept)
@@ -2313,6 +2332,7 @@ func (a *App) trash(rel string) {
 		a.notify("将 %s 移到废纸篓失败。%v", path.Base(rel), err)
 		return
 	}
+	a.recordOSTrashPaths(&kept, ok, itemTrashPath, assetsTrashPath)
 	a.forgetRemovedFile(sp, rel)
 	a.invalidateConflictsCache()
 	a.saveState()

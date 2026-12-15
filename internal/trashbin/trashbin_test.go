@@ -253,3 +253,119 @@ func TestAddAndRestoreExclusiveDocSubdirAssets(t *testing.T) {
 		t.Fatalf("restored notes/assets/Plan 3/pic.png = %q, %v", gotPic2, err)
 	}
 }
+
+func TestRemoveOSTrashPath(t *testing.T) {
+	base := t.TempDir()
+
+	// macOS style: plain file inside Trash.
+	macFile := filepath.Join(base, "Trash", "Note.md")
+	if err := os.MkdirAll(filepath.Dir(macFile), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(macFile, []byte("mac"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	RemoveOSTrashPath(macFile)
+	if _, err := os.Lstat(macFile); !os.IsNotExist(err) {
+		t.Fatalf("macFile still exists: %v", err)
+	}
+
+	// Windows style: $R data file paired with $I metadata file inside $Recycle.Bin.
+	winDir := filepath.Join(base, "$Recycle.Bin", "S-1-5-21-1001")
+	if err := os.MkdirAll(winDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	winR := filepath.Join(winDir, "$R123ABC.md")
+	winI := filepath.Join(winDir, "$I123ABC.md")
+	if err := os.WriteFile(winR, []byte("win-data"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(winI, []byte("win-meta"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	RemoveOSTrashPath(winR)
+	if _, err := os.Lstat(winR); !os.IsNotExist(err) {
+		t.Fatalf("winR still exists: %v", err)
+	}
+	if _, err := os.Lstat(winI); !os.IsNotExist(err) {
+		t.Fatalf("winI companion still exists: %v", err)
+	}
+
+	// Linux freedesktop.org style: files/<name> paired with info/<name>.trashinfo.
+	linuxFiles := filepath.Join(base, "linux-trash", "files")
+	linuxInfo := filepath.Join(base, "linux-trash", "info")
+	if err := os.MkdirAll(linuxFiles, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(linuxInfo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	linuxData := filepath.Join(linuxFiles, "Doc.md")
+	linuxMeta := filepath.Join(linuxInfo, "Doc.md.trashinfo")
+	if err := os.WriteFile(linuxData, []byte("linux-data"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(linuxMeta, []byte("[Trash Info]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	RemoveOSTrashPath(linuxData)
+	if _, err := os.Lstat(linuxData); !os.IsNotExist(err) {
+		t.Fatalf("linuxData still exists: %v", err)
+	}
+	if _, err := os.Lstat(linuxMeta); !os.IsNotExist(err) {
+		t.Fatalf("linuxMeta companion still exists: %v", err)
+	}
+}
+
+func TestSetOSTrashPathsRestoreVsForget(t *testing.T) {
+	root := t.TempDir()
+	bin := Bin{Dir: filepath.Join(t.TempDir(), "bin")}
+	osTrash := t.TempDir()
+	now := time.Now()
+
+	// 1. Restore removes the OS trash copy.
+	if err := os.WriteFile(filepath.Join(root, "A.md"), []byte("# A"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	it, err := bin.Add("sp1", "Work", root, "A.md", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trashedA := filepath.Join(osTrash, "A.md")
+	if err := os.Rename(filepath.Join(root, "A.md"), trashedA); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bin.SetOSTrashPaths(it, trashedA, ""); err != nil {
+		t.Fatal(err)
+	}
+	// Intentionally pass the pre-update `it` to verify restoreImpl reloads item.json.
+	if _, err := bin.Restore(it, root); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(trashedA); !os.IsNotExist(err) {
+		t.Fatalf("Restore left OS trash copy behind: %v", err)
+	}
+
+	// 2. Forget keeps the OS trash copy untouched.
+	if err := os.WriteFile(filepath.Join(root, "B.md"), []byte("# B"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	itB, err := bin.Add("sp1", "Work", root, "B.md", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trashedB := filepath.Join(osTrash, "B.md")
+	if err := os.Rename(filepath.Join(root, "B.md"), trashedB); err != nil {
+		t.Fatal(err)
+	}
+	itB, err = bin.SetOSTrashPaths(itB, trashedB, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := bin.Forget(itB); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(trashedB); err != nil {
+		t.Fatalf("Forget must not remove OS trash copy: %v", err)
+	}
+}

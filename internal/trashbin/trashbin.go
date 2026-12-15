@@ -45,14 +45,16 @@ type Item struct {
 	ID string `json:"-"`
 	// Space is the ID of the space it was in, SpaceName its name then, and
 	// Path where it was in the space's folder.
-	Space        string    `json:"space"`
-	SpaceName    string    `json:"spaceName"`
-	Path         string    `json:"path"`
-	Dir          bool      `json:"dir,omitempty"`
-	Assets       bool      `json:"assets,omitempty"`
-	AssetsRel    string    `json:"assetsRel,omitempty"`
-	RestoredPath string    `json:"restoredPath,omitempty"`
-	Deleted      time.Time `json:"deleted"`
+	Space             string    `json:"space"`
+	SpaceName         string    `json:"spaceName"`
+	Path              string    `json:"path"`
+	Dir               bool      `json:"dir,omitempty"`
+	Assets            bool      `json:"assets,omitempty"`
+	AssetsRel         string    `json:"assetsRel,omitempty"`
+	RestoredPath      string    `json:"restoredPath,omitempty"`
+	OSTrashPath       string    `json:"osTrashPath,omitempty"`
+	OSAssetsTrashPath string    `json:"osAssetsTrashPath,omitempty"`
+	Deleted           time.Time `json:"deleted"`
 }
 
 // Name is the item's file or folder name.
@@ -268,7 +270,69 @@ func (b Bin) RestorePreservingItem(it Item, root string) (updated Item, rel stri
 	return b.restoreImpl(it, root, true)
 }
 
+// SetOSTrashPaths records where the operating system's trash placed the
+// original item (and its exclusive assets directory, if any), so restoring the
+// item from ArcMD can remove the duplicate left in the system trash/recycle bin.
+func (b Bin) SetOSTrashPaths(it Item, itemPath, assetsPath string) (Item, error) {
+	itemPath = strings.TrimSpace(itemPath)
+	assetsPath = strings.TrimSpace(assetsPath)
+	if itemPath == "" && assetsPath == "" {
+		return it, nil
+	}
+	dir, err := b.itemDir(it)
+	if err != nil {
+		return it, err
+	}
+	it.OSTrashPath = itemPath
+	it.OSAssetsTrashPath = assetsPath
+	meta, err := json.MarshalIndent(it, "", "  ")
+	if err != nil {
+		return it, err
+	}
+	if err := fsutil.WriteFileAtomic(filepath.Join(dir, "item.json"), meta, 0o644); err != nil {
+		return it, err
+	}
+	return it, nil
+}
+
+// RemoveOSTrashPath removes a previously trashed item from the OS trash/recycle
+// bin along with platform companion metadata (Windows $I file, Linux .trashinfo).
+// Missing files or errors are ignored so a manually emptied trash never blocks restore.
+func RemoveOSTrashPath(p string) {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		return
+	}
+	_ = os.RemoveAll(p)
+
+	// Windows Recycle Bin: data files are named $R<id>[.ext] paired with $I<id>[.ext]
+	// inside a $Recycle.Bin directory. Removing only $R leaves a broken entry in the UI.
+	dir := filepath.Dir(p)
+	base := filepath.Base(p)
+	if len(base) >= 2 && (base[0] == '$' && (base[1] == 'R' || base[1] == 'r')) &&
+		strings.Contains(strings.ToLower(dir), "$recycle.bin") {
+		infoName := "$I" + base[2:]
+		_ = os.Remove(filepath.Join(dir, infoName))
+	}
+
+	// Linux freedesktop.org Trash: <trashDir>/files/<name> paired with
+	// <trashDir>/info/<name>.trashinfo.
+	if filepath.Base(dir) == "files" {
+		infoPath := filepath.Join(filepath.Dir(dir), "info", base+".trashinfo")
+		_ = os.Remove(infoPath)
+	}
+}
+
 func (b Bin) restoreImpl(it Item, root string, keepItem bool) (Item, string, bool, error) {
+	if dir, err := b.itemDir(it); err == nil && it.OSTrashPath == "" && it.OSAssetsTrashPath == "" {
+		if data, rErr := os.ReadFile(filepath.Join(dir, "item.json")); rErr == nil {
+			var stored Item
+			if json.Unmarshal(data, &stored) == nil {
+				it.OSTrashPath = stored.OSTrashPath
+				it.OSAssetsTrashPath = stored.OSAssetsTrashPath
+			}
+		}
+	}
 	origIt := it
 	if it.RestoredPath != "" {
 		if target, rErr := vault.Resolve(root, it.RestoredPath); rErr == nil {
@@ -372,6 +436,8 @@ func (b Bin) restoreImpl(it Item, root string, keepItem bool) (Item, string, boo
 			}
 			return it, rel, true, nil
 		}
+		RemoveOSTrashPath(it.OSTrashPath)
+		RemoveOSTrashPath(it.OSAssetsTrashPath)
 		os.RemoveAll(dir)
 		return it, rel, true, nil
 	}

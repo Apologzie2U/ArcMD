@@ -120,6 +120,13 @@ func (a *App) keepDeletedChecked(spaceID, spaceName, root, rel string) (trashbin
 // a sibling "<stem>.assets" or "<assets>/<stem>" directory on disk, moves that
 // directory to the trash alongside it.
 func (a *App) trashDocOrItem(sp *space.Space, rel, full string) error {
+	_, _, err := a.trashDocOrItemResult(sp, rel, full)
+	return err
+}
+
+// trashDocOrItemResult behaves like trashDocOrItem and also returns the paths
+// where the item and its exclusive assets directory landed in the system trash.
+func (a *App) trashDocOrItemResult(sp *space.Space, rel, full string) (itemTrashPath, assetsTrashPath string, err error) {
 	var assetsFull, assetsParent string
 	if sp != nil && !sp.IsExternal() {
 		if _, af, ok := a.exclusiveDocAssetsForTrash(sp, rel); ok {
@@ -131,8 +138,9 @@ func (a *App) trashDocOrItem(sp *space.Space, rel, full string) error {
 			}
 		}
 	}
-	if err := a.trashItem(full); err != nil {
-		return err
+	itemTrashPath, err = a.trashItemResult(full)
+	if err != nil {
+		return "", "", err
 	}
 	if sp != nil && !sp.IsExternal() {
 		if dErr := comments.DeleteDocOrDir(sp.Root, rel); dErr != nil {
@@ -140,14 +148,25 @@ func (a *App) trashDocOrItem(sp *space.Space, rel, full string) error {
 		}
 	}
 	if assetsFull != "" {
-		_ = a.trashItem(assetsFull)
+		assetsTrashPath, _ = a.trashItemResult(assetsFull)
 		if assetsParent != "" {
-			if entries, err := os.ReadDir(assetsParent); err == nil && len(entries) == 0 {
+			if entries, rErr := os.ReadDir(assetsParent); rErr == nil && len(entries) == 0 {
 				_ = os.Remove(assetsParent)
 			}
 		}
 	}
-	return nil
+	return itemTrashPath, assetsTrashPath, nil
+}
+
+// recordOSTrashPaths saves the OS trash paths on the trashbin backup item so
+// restoring the item can remove the duplicate copy left in the OS trash.
+func (a *App) recordOSTrashPaths(kept *trashbin.Item, ok bool, itemTrashPath, assetsTrashPath string) {
+	if !ok || kept == nil || (itemTrashPath == "" && assetsTrashPath == "") {
+		return
+	}
+	if updated, err := a.bin.SetOSTrashPaths(*kept, itemTrashPath, assetsTrashPath); err == nil {
+		*kept = updated
+	}
 }
 
 // A non-empty path with an error means the body was restored. The bin
@@ -166,6 +185,8 @@ func (a *App) restoreTrashItem(sp *space.Space, it trashbin.Item) (string, error
 		}
 		a.syncResidentComments(sp, rel)
 	}
+	trashbin.RemoveOSTrashPath(updated.OSTrashPath)
+	trashbin.RemoveOSTrashPath(updated.OSAssetsTrashPath)
 	return rel, a.bin.Forget(updated)
 }
 
@@ -188,6 +209,7 @@ func (a *App) restoreDeleted(it trashbin.Item) {
 	a.invalidateResolvedImages()
 	a.invalidateConflictsCache()
 	a.library.items, a.library.err = a.bin.List(time.Now())
+	a.modelChanged()
 	if sp == a.state.ActiveSpace() {
 		a.refreshTree()
 		if dir := path.Dir(rel); dir != "." {
@@ -224,6 +246,8 @@ func (a *App) retryPendingCommentRestores() {
 		if err := comments.RestoreTrash(sp.Root, it.ID, it.Path, it.RestoredPath); err != nil {
 			retryErr = errors.Join(retryErr, err)
 		} else {
+			trashbin.RemoveOSTrashPath(it.OSTrashPath)
+			trashbin.RemoveOSTrashPath(it.OSAssetsTrashPath)
 			retryErr = errors.Join(retryErr, a.bin.Forget(it))
 		}
 	}

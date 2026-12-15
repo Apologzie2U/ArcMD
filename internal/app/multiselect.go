@@ -767,7 +767,8 @@ func (a *App) trashGroup(group []string) {
 			continue
 		}
 		a.releasePDFHandles(sp, rel)
-		if err := a.trashDocOrItem(sp, rel, p); err != nil {
+		itemTrashPath, assetsTrashPath, err := a.trashDocOrItemResult(sp, rel, p)
+		if err != nil {
 			a.reopenResidentPDFs(sp, rel)
 			if ok {
 				a.bin.Forget(kept)
@@ -778,6 +779,7 @@ func (a *App) trashGroup(group []string) {
 			a.notify("将 %s 移到废纸篓失败。%v", path.Base(rel), err)
 			continue
 		}
+		a.recordOSTrashPaths(&kept, ok, itemTrashPath, assetsTrashPath)
 		if ok {
 			keptItems = append(keptItems, kept)
 		}

@@ -23,7 +23,11 @@ type Bookmark struct {
 	Excerpt string `json:"excerpt,omitempty"`
 	// Label is the name the reader gave the bookmark, shown instead of the
 	// excerpt.
-	Label   string    `json:"label,omitempty"`
+	Label string `json:"label,omitempty"`
+	// DocHash is the SHA-256 hex digest of the document's normalized disk text
+	// when the bookmark was created or last saved, allowing copies made outside
+	// ArcMD (e.g. Finder / Explorer) to inherit bookmarks automatically on open.
+	DocHash string    `json:"docHash,omitempty"`
 	Created time.Time `json:"created"`
 }
 
@@ -70,4 +74,114 @@ func (st *State) BookmarksIn(spaceID, rel string) []Bookmark {
 		}
 	}
 	return out
+}
+
+func bookmarkDocKey(spaceID, rel string) string { return spaceID + "\x00" + rel }
+
+func splitBookmarkDocKey(k string) (spaceID, rel string, ok bool) {
+	for i := 0; i < len(k); i++ {
+		if k[i] == 0 {
+			return k[:i], k[i+1:], true
+		}
+	}
+	return "", "", false
+}
+
+// IsBookmarkInheritSuppressed reports whether the user manually cleared all
+// bookmarks on (spaceID, rel) for content hash, so reopening an unchanged copy
+// will not re-inherit bookmarks from another copy.
+func (st *State) IsBookmarkInheritSuppressed(spaceID, rel, hash string) bool {
+	if hash == "" || len(st.BookmarkNoInherit) == 0 {
+		return false
+	}
+	return st.BookmarkNoInherit[bookmarkDocKey(spaceID, rel)] == hash
+}
+
+// SuppressBookmarkInherit records that (spaceID, rel) with content hash should
+// not auto-inherit bookmarks from another copy.
+func (st *State) SuppressBookmarkInherit(spaceID, rel, hash string) {
+	if spaceID == "" || rel == "" || hash == "" {
+		return
+	}
+	if st.BookmarkNoInherit == nil {
+		st.BookmarkNoInherit = map[string]string{}
+	}
+	st.BookmarkNoInherit[bookmarkDocKey(spaceID, rel)] = hash
+}
+
+// ClearBookmarkInheritSuppression removes any suppression record for (spaceID, rel).
+func (st *State) ClearBookmarkInheritSuppression(spaceID, rel string) {
+	if len(st.BookmarkNoInherit) == 0 {
+		return
+	}
+	delete(st.BookmarkNoInherit, bookmarkDocKey(spaceID, rel))
+	if len(st.BookmarkNoInherit) == 0 {
+		st.BookmarkNoInherit = nil
+	}
+}
+
+func (st *State) renameBookmarkNoInherit(spaceID string, re func(string) string) {
+	if len(st.BookmarkNoInherit) == 0 {
+		return
+	}
+	next := make(map[string]string, len(st.BookmarkNoInherit))
+	for k, h := range st.BookmarkNoInherit {
+		spID, rel, ok := splitBookmarkDocKey(k)
+		if !ok {
+			continue
+		}
+		if spID == spaceID {
+			rel = re(rel)
+		}
+		next[bookmarkDocKey(spID, rel)] = h
+	}
+	st.BookmarkNoInherit = next
+}
+
+func (st *State) forgetBookmarkNoInherit(spaceID, rel string) {
+	if len(st.BookmarkNoInherit) == 0 {
+		return
+	}
+	for k := range st.BookmarkNoInherit {
+		spID, p, ok := splitBookmarkDocKey(k)
+		if !ok || (spID == spaceID && under(p, rel)) {
+			delete(st.BookmarkNoInherit, k)
+		}
+	}
+	if len(st.BookmarkNoInherit) == 0 {
+		st.BookmarkNoInherit = nil
+	}
+}
+
+func (st *State) moveBookmarkNoInherit(fromID, from, toID string, re func(string) string) {
+	if len(st.BookmarkNoInherit) == 0 {
+		return
+	}
+	next := make(map[string]string, len(st.BookmarkNoInherit))
+	for k, h := range st.BookmarkNoInherit {
+		spID, rel, ok := splitBookmarkDocKey(k)
+		if !ok {
+			continue
+		}
+		if spID == fromID && under(rel, from) {
+			spID, rel = toID, re(rel)
+		}
+		next[bookmarkDocKey(spID, rel)] = h
+	}
+	st.BookmarkNoInherit = next
+}
+
+func (st *State) removeSpaceBookmarkNoInherit(spaceID string) {
+	if len(st.BookmarkNoInherit) == 0 {
+		return
+	}
+	for k := range st.BookmarkNoInherit {
+		spID, _, ok := splitBookmarkDocKey(k)
+		if !ok || spID == spaceID {
+			delete(st.BookmarkNoInherit, k)
+		}
+	}
+	if len(st.BookmarkNoInherit) == 0 {
+		st.BookmarkNoInherit = nil
+	}
 }

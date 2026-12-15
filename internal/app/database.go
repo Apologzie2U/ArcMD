@@ -631,7 +631,8 @@ func (a *App) trashDatabaseBackingPath(sp *space.Space, rel string) bool {
 		return false
 	}
 	a.releasePDFHandles(sp, rel)
-	if err := a.trashDocOrItem(sp, rel, p); err != nil {
+	itemTrashPath, assetsTrashPath, err := a.trashDocOrItemResult(sp, rel, p)
+	if err != nil {
 		a.reopenResidentPDFs(sp, rel)
 		if ok {
 			a.bin.Forget(kept)
@@ -642,6 +643,7 @@ func (a *App) trashDatabaseBackingPath(sp *space.Space, rel string) bool {
 		a.notify("将 %s 移到废纸篓失败。%v", path.Base(rel), err)
 		return false
 	}
+	a.recordOSTrashPaths(&kept, ok, itemTrashPath, assetsTrashPath)
 	for _, d := range a.residentDocuments() {
 		if d.space == sp && within(d.rel, rel) {
 			if d == a.dbPeek.doc {
