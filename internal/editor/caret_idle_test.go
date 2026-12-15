@@ -10,7 +10,7 @@ func TestIdleCaretStopsRepaintingAndResumesAfterTextInput(t *testing.T) {
 	focus(e, tt)
 	checkIdle := func() {
 		t.Helper()
-		tt.Advance(6 * time.Second)
+		tt.Advance(caretIdleSteadyDelay + time.Second)
 		before := tt.Stats().Frames
 		tt.Advance(3 * time.Second)
 		if !e.Focused() || tt.Stats().Frames != before || tt.FrameRequested() {
@@ -27,11 +27,20 @@ func TestIdleCaretStopsRepaintingAndResumesAfterTextInput(t *testing.T) {
 		}
 	}
 	checkBlink()
+	// Still blinking during a normal thinking pause (5s < caretIdleSteadyDelay).
+	tt.Advance(5 * time.Second)
+	checkBlink()
 	checkIdle()
 	tt.Compose("中文", 2)
 	checkBlink()
+	// Still blinking during a normal thinking pause (5s < caretIdleSteadyDelay).
+	tt.Advance(5 * time.Second)
+	checkBlink()
 	checkIdle()
 	tt.Type("中文")
+	checkBlink()
+	// Still blinking during a normal thinking pause (5s < caretIdleSteadyDelay).
+	tt.Advance(5 * time.Second)
 	checkBlink()
 	checkIdle()
 	tt.SetWindowActive(false)

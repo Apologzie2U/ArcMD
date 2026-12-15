@@ -3342,13 +3342,15 @@ func (e *Editor) paint(p *ui.Painter, bounds ui.Rect, t *ui.Theme, caret bool) {
 
 // Keep an idle caret steady so the window can retire its GPU frame buffers.
 // Only a visible insertion point needs to wake the renderer for a blink.
+const caretIdleSteadyDelay = 15 * time.Second
+
 func (e *Editor) caretVisible(p *ui.Painter, r ui.Rect) bool {
 	if r.Y+r.H < e.Scroll.Y() || r.Y > e.Scroll.Y()+e.viewport {
 		return false
 	}
 	const halfPeriod = 530 * time.Millisecond
-	elapsed := p.Now().Sub(e.lastInput)
-	if e.reduceMotion || elapsed >= 5*time.Second {
+	elapsed := max(time.Duration(0), p.Now().Sub(e.lastInput))
+	if e.reduceMotion || elapsed >= caretIdleSteadyDelay {
 		return true
 	}
 	p.RepaintAfter(halfPeriod - elapsed%halfPeriod)

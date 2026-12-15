@@ -862,9 +862,9 @@ func TestPetDeepSleepStopsRepaintingWhileWindowActive(t *testing.T) {
 		t.Fatalf("expected active sleep Zzz particles before deep sleep")
 	}
 
-	// Within eight seconds the last Zzz has faded and the active window
-	// can go idle long enough for the renderer to release its buffers.
-	tt.Advance(8 * time.Second)
+	// After petDeepSleepDelay + particle lifetime (1750ms), sleep settles
+	// quietly at 0 FPS so the active window can release its GPU buffers.
+	tt.Advance(petDeepSleepDelay + 3*time.Second)
 	if len(a.pet.particles) != 0 {
 		t.Fatalf("expected zero particles in deep sleep, got %d", len(a.pet.particles))
 	}

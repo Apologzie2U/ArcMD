@@ -1850,6 +1850,9 @@ func (e *Editor) imagePreview() {
 				})
 				ui.Text(func() string {
 					updates.Get()
+					if v.pending != nil {
+						return fmt.Sprintf("%d / %d…", v.pending.index+1, len(v.gallery))
+					}
 					return fmt.Sprintf("%d / %d", v.galleryIndex+1, len(v.gallery))
 				}).Style(style.FontSize(12))
 				ui.Button("›").Label(i18n.T("下一张")).Tooltip(i18n.T("下一张") + " (→)").OnClick(func() {
@@ -1893,7 +1896,20 @@ func (e *Editor) switchLightboxImage(delta int, updates *ui.Signal[uint64]) {
 	if len(v.gallery) <= 1 {
 		return
 	}
-	next := (v.galleryIndex + delta + len(v.gallery)) % len(v.gallery)
+	base := v.galleryIndex
+	if v.pending != nil {
+		base = v.pending.index
+	}
+	next := (base + delta + len(v.gallery)) % len(v.gallery)
+	if next == v.galleryIndex {
+		if v.pending != nil {
+			v.pending = nil
+			if updates != nil {
+				updates.Set(updates.Peek() + 1)
+			}
+		}
+		return
+	}
 	e.loadGalleryImage(galleryRequest{next, delta, updates})
 }
 
@@ -1910,6 +1926,9 @@ func (e *Editor) loadGalleryImage(req galleryRequest) {
 			res = v.lightboxOpts.LoadImage(item.src)
 			if res.Loading {
 				v.pending = &req // InvalidateImage resumes this request.
+				if req.updates != nil {
+					req.updates.Set(req.updates.Peek() + 1)
+				}
 				return
 			}
 		}

@@ -37,9 +37,9 @@ const (
 	petStrollPause    = 1100 * time.Millisecond
 	petStrollDur      = petStrollStandDur + petStrollLegDur + petStrollPause + petStrollLegDur + petStrollStandDur
 	petSleepIntroDur  = 520 * time.Millisecond
-	// Let the renderer release idle frame buffers after two breathing
-	// cycles. Even a small sleep sprite keeps the whole window rendering.
-	petDeepSleepDelay = 5 * time.Second
+	// Let the renderer release idle frame buffers once the sleep animation
+	// settles, while still giving a natural drowsy window before going still.
+	petDeepSleepDelay = 15 * time.Second
 	petWakeDur        = 380 * time.Millisecond
 	petRestDur        = 18 * time.Second
 	petViewSyncSlice  = 320 * time.Millisecond
