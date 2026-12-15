@@ -25,6 +25,7 @@ import (
 	"github.com/Ciao1019/ArcMD/internal/pdfdoc"
 	"github.com/Ciao1019/ArcMD/internal/prefs"
 	"github.com/Ciao1019/ArcMD/internal/spacefs"
+	"github.com/Ciao1019/ArcMD/internal/telemetry"
 	"github.com/Ciao1019/ArcMD/internal/vault"
 	"github.com/Ciao1019/ArcMD/internal/whiteboard"
 	"github.com/egoist/mygo/ui"
@@ -703,6 +704,7 @@ func (a *App) ask(spaceID, question string) {
 		turn.running, turn.err = false, err
 		return
 	}
+	a.telemetryInc(telemetry.FeatAIAsk)
 	fs := a.qaSpace(spaceID)
 	if fs == nil {
 		turn.running, turn.err = false, errors.New(i18n.T("空间已不存在"))

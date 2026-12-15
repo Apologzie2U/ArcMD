@@ -19,6 +19,7 @@ import (
 	"github.com/Ciao1019/ArcMD/internal/pdf"
 	"github.com/Ciao1019/ArcMD/internal/search"
 	"github.com/Ciao1019/ArcMD/internal/space"
+	"github.com/Ciao1019/ArcMD/internal/telemetry"
 	"github.com/Ciao1019/ArcMD/internal/vault"
 	"github.com/Ciao1019/ArcMD/internal/whiteboard"
 	"github.com/Ciao1019/ArcMD/internal/wiki"
@@ -113,6 +114,7 @@ func (a *App) openWikiFromBoard(d *document, name string, split bool) {
 	if d == nil {
 		return
 	}
+	a.telemetryInc(telemetry.FeatEditorWikiLink)
 	if sp, rel, ok := a.findNamedFrom(d.space.ID, name); ok {
 		if split {
 			a.openSplit(sp, rel, false, false)

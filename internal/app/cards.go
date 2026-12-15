@@ -15,6 +15,7 @@ import (
 	"github.com/Ciao1019/ArcMD/internal/editor"
 	"github.com/Ciao1019/ArcMD/internal/i18n"
 	"github.com/Ciao1019/ArcMD/internal/space"
+	"github.com/Ciao1019/ArcMD/internal/telemetry"
 	"github.com/Ciao1019/ArcMD/internal/trashbin"
 	"github.com/Ciao1019/ArcMD/internal/uistate"
 	"github.com/Ciao1019/ArcMD/internal/vault"
@@ -511,6 +512,9 @@ func (a *App) saveCardModal() bool {
 	}
 
 	isNew := m.isNew
+	if isNew {
+		a.telemetryInc(telemetry.FeatCardsCreate)
+	}
 	insertInto := m.insertInto
 	*m = cardModalState{}
 	a.cardUI.selectedID = saved.ID

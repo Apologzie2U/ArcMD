@@ -12,6 +12,7 @@ import (
 	"github.com/Ciao1019/ArcMD/internal/editor"
 	"github.com/Ciao1019/ArcMD/internal/history"
 	"github.com/Ciao1019/ArcMD/internal/i18n"
+	"github.com/Ciao1019/ArcMD/internal/telemetry"
 	"github.com/Ciao1019/ArcMD/internal/uimenu"
 	"github.com/Ciao1019/ArcMD/internal/vault"
 	"github.com/Ciao1019/ArcMD/internal/whiteboard"
@@ -160,6 +161,7 @@ func (a *App) restoreVersion() {
 	if v.for_ != a.doc || (v.doc == nil && v.boardScene == nil && v.dbText == "") {
 		return
 	}
+	a.telemetryInc(telemetry.FeatHistoryRestore)
 	at := v.versions[v.sel].Time
 	if v.boardScene != nil && a.doc.isWhiteboard() {
 		a.doc.board.ReplaceScene(v.boardScene.Clone(), true)

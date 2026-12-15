@@ -11,6 +11,7 @@ import (
 	"github.com/Ciao1019/ArcMD/internal/editor"
 	"github.com/Ciao1019/ArcMD/internal/i18n"
 	"github.com/Ciao1019/ArcMD/internal/space"
+	"github.com/Ciao1019/ArcMD/internal/telemetry"
 	"github.com/Ciao1019/ArcMD/internal/vault"
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -28,6 +29,9 @@ func toggleDocumentMap(d *document) {
 
 func (a *App) toggleDocumentMap(d *document) {
 	toggleDocumentMap(d)
+	if d.mindMap != nil {
+		a.telemetryInc(telemetry.FeatMindMap)
+	}
 	a.prefs.MindMapOpen = d.mindMap != nil
 	a.savePrefs()
 }

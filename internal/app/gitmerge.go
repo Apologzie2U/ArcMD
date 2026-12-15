@@ -21,6 +21,7 @@ import (
 	"github.com/Ciao1019/ArcMD/internal/merge"
 	"github.com/Ciao1019/ArcMD/internal/plugin"
 	"github.com/Ciao1019/ArcMD/internal/space"
+	"github.com/Ciao1019/ArcMD/internal/telemetry"
 	"github.com/Ciao1019/ArcMD/internal/uistate"
 	"github.com/Ciao1019/ArcMD/internal/vault"
 	uiglass "github.com/egoist/mygo/plugins/glass"
@@ -725,6 +726,7 @@ func (a *App) openThreeWayMerge(spaceID, spaceName, rel, conflictCopyRel, baseTe
 }
 
 func (a *App) openMergeForConflict(cf persistedConflict) {
+	a.telemetryInc(telemetry.FeatHistoryMerge)
 	sp := a.state.Get(cf.SpaceID)
 	spName := cf.SpaceName
 	localText := cf.LocalText
@@ -764,6 +766,7 @@ func (a *App) openMergeForDiskConflict(d *document) {
 	if d == nil || d.space == nil || !d.conflict {
 		return
 	}
+	a.telemetryInc(telemetry.FeatHistoryMerge)
 	a.openThreeWayMerge(
 		d.space.ID,
 		d.space.Name,

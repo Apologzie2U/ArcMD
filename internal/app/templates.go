@@ -19,6 +19,7 @@ import (
 	"github.com/Ciao1019/ArcMD/internal/fsutil"
 	"github.com/Ciao1019/ArcMD/internal/i18n"
 	"github.com/Ciao1019/ArcMD/internal/space"
+	"github.com/Ciao1019/ArcMD/internal/telemetry"
 	"github.com/Ciao1019/ArcMD/internal/templates"
 	"github.com/Ciao1019/ArcMD/internal/vault"
 	"github.com/egoist/mygo"
@@ -76,6 +77,7 @@ func (a *App) newFromTemplate(dir string, t templates.Template) {
 		a.notify("从模板新建文档失败。%v", err)
 		return
 	}
+	a.telemetryInc(telemetry.FeatTemplateApply)
 	if dir != "" {
 		sp.SetExpanded(dir, true)
 	}
@@ -145,6 +147,7 @@ func (a *App) openDaily() {
 		a.notify("打开今日笔记失败。%v", err)
 		return
 	}
+	a.telemetryInc(telemetry.FeatTemplateDaily)
 	a.openIn(sp, rel, func(d *document) {
 		sp.SetExpanded(templates.Folder(), true)
 		a.clearLibraryState()

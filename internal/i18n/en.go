@@ -3316,4 +3316,16 @@ var en = map[string]string{
 	"拆分全部图片": "Split All Images",
 	"上一张":    "Previous Image",
 	"下一张":    "Next Image",
+
+	// Anonymous Telemetry
+	"隐私与统计":    "Privacy & Telemetry",
+	"发送匿名使用统计": "Send anonymous usage statistics",
+	"仅按天汇总版本、系统与功能使用频次，绝不包含任何文档内容、文件名、路径或个人信息；关闭后立即清空本地待上报缓存。": "Aggregates daily version, platform, and feature counts only — never document contents, filenames, paths, or personal data. Turning this off immediately clears local queued data.",
+	"已通过环境变量（ARCMD_TELEMETRY=off 或 DO_NOT_TRACK=1）强制关闭。":       "Disabled via environment variable (ARCMD_TELEMETRY=off or DO_NOT_TRACK=1).",
+	"查看待上报数据…":   "Inspect Telemetry Data…",
+	"待上报的匿名统计数据": "Pending Anonymous Telemetry Data",
+	"以下为 ArcMD 下一次发送的完整明文 JSON，不含任何文档内容、文件名或个人身份信息。": "Exact plaintext JSON ArcMD will send next — zero document contents, filenames, or personal identifiers.",
+	"复制 JSON":     "Copy JSON",
+	"已复制统计 JSON。": "Copied telemetry JSON.",
+	"发送匿名使用统计以帮助改进 ArcMD（不含文档内容与个人信息，随时可在设置关闭）": "Send anonymous usage stats to help improve ArcMD (no note content or personal data; change anytime in Settings)",
 }

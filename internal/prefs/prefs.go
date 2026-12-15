@@ -194,6 +194,9 @@ type Prefs struct {
 	// Windows: "" or "tray" hides to the system tray (when the tray icon is
 	// shown), while "quit" exits immediately.
 	CloseBehavior string `json:"closeBehavior,omitempty"`
+	// TelemetryDisabled disables anonymous local-aggregated product telemetry.
+	// Enabled by default (opt-out) and immediately clears unsent local queues when set.
+	TelemetryDisabled bool `json:"telemetryDisabled,omitempty"`
 }
 
 // Close-window behaviors on platforms with a system tray.
