@@ -3329,4 +3329,9 @@ var zhHant = map[string]string{
 	"拆分全部图片": "拆分全部圖片",
 	"上一张":    "上一張",
 	"下一张":    "下一張",
+
+	// Text highlight syntax and menu shortcuts.
+	"高亮":              "高亮",
+	"文字高亮":            "文字高亮",
+	"Markdown：==文本==": "Markdown：==文字==",
 }

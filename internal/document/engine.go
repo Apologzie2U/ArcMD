@@ -1232,6 +1232,22 @@ func (e *Engine) Toggle(mark string) {
 		return
 	}
 	style := e.CurrentStyle()
+	if mark == "highlight" {
+		next := "light-yellow"
+		if style.Highlight != "" {
+			next = ""
+		}
+		apply := func(s *Style) {
+			s.Highlight = next
+		}
+		if e.Anchor == e.Caret {
+			apply(&style)
+			e.Typing, e.Explicit = style, true
+			return
+		}
+		e.applyFormat(apply)
+		return
+	}
 	get := func(s *Style) *bool {
 		switch mark {
 		case "bold":

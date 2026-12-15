@@ -3316,4 +3316,9 @@ var en = map[string]string{
 	"拆分全部图片": "Split All Images",
 	"上一张":    "Previous Image",
 	"下一张":    "Next Image",
+
+	// Text highlight syntax and menu shortcuts.
+	"高亮":              "Highlight",
+	"文字高亮":            "Highlight Text",
+	"Markdown：==文本==": "Markdown: ==text==",
 }

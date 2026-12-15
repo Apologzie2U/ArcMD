@@ -22,6 +22,7 @@ var defaultBindings = map[string]Combo{
 	"italic":         {ui.Cmd, ui.KeyI},
 	"underline":      {ui.Cmd, ui.KeyU},
 	"strike":         {ui.Cmd | ui.Shift, ui.KeyX},
+	"highlight":      {ui.Cmd | ui.Shift, ui.KeyY},
 	"code":           {ui.Cmd, ui.KeyE},
 	"clear-format":   {ui.Cmd | ui.Shift, ui.KeyBackslash},
 	"copy-plain":     {ui.Cmd | ui.Shift, ui.KeyC},

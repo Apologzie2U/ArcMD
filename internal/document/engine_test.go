@@ -1315,3 +1315,48 @@ func TestCurrentStyleMixedSelectionAndToggleBold(t *testing.T) {
 		t.Fatalf("Replace over mixed selection diverged or lost start style: fast=%+v full=%+v", fastEng.Doc.Blocks[0].Runs, fullEng.Doc.Blocks[0].Runs)
 	}
 }
+
+func TestToggleHighlightSelectionAndTyping(t *testing.T) {
+	b := NewBlock("paragraph", "hello world")
+	e := blocks(b)
+	e.SetSelection(0, 5)
+	e.Toggle("highlight")
+	if got := e.CurrentStyle().Highlight; got != "light-yellow" {
+		t.Fatalf("after first Toggle(highlight), CurrentStyle().Highlight = %q, want light-yellow", got)
+	}
+	if runs := e.Doc.Blocks[0].Runs; len(runs) != 2 || runs[0].Text != "hello" || runs[0].Style.Highlight != "light-yellow" || runs[1].Style.Highlight != "" {
+		t.Fatalf("unexpected runs after Toggle(highlight): %+v", runs)
+	}
+	e.Toggle("highlight")
+	if got := e.CurrentStyle().Highlight; got != "" {
+		t.Fatalf("after second Toggle(highlight), CurrentStyle().Highlight = %q, want empty", got)
+	}
+	e.Undo()
+	if got := e.CurrentStyle().Highlight; got != "light-yellow" {
+		t.Fatalf("after Undo, CurrentStyle().Highlight = %q, want light-yellow", got)
+	}
+
+	// Any existing highlight color (e.g., light-blue) toggles off on Toggle("highlight").
+	blue := "light-blue"
+	e.SetTextColor(nil, &blue)
+	e.Toggle("highlight")
+	if got := e.CurrentStyle().Highlight; got != "" {
+		t.Fatalf("Toggle(highlight) on light-blue left %q", got)
+	}
+
+	// Collapsed caret toggles explicit typing highlight.
+	e.SetSelection(e.Doc.Leaves()[0].End, e.Doc.Leaves()[0].End)
+	e.Toggle("highlight")
+	if !e.Explicit || e.Typing.Highlight != "light-yellow" {
+		t.Fatalf("collapsed Toggle(highlight) typing=%+v explicit=%v", e.Typing, e.Explicit)
+	}
+	e.Replace(e.Caret, e.Caret, "!")
+	last := e.Doc.Blocks[0].Runs[len(e.Doc.Blocks[0].Runs)-1]
+	if last.Text != "!" || last.Style.Highlight != "light-yellow" {
+		t.Fatalf("typed text after collapsed Toggle(highlight) = %+v", last)
+	}
+	e.Toggle("highlight")
+	if e.Typing.Highlight != "" {
+		t.Fatalf("second collapsed Toggle(highlight) did not clear typing highlight: %+v", e.Typing)
+	}
+}

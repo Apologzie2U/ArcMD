@@ -77,7 +77,7 @@ func (e *Editor) trySmartInput(r *ui.TextInputRange, text string) bool {
 		return e.trySmartDash(l, lineBefore)
 	case ".":
 		return e.trySmartEllipsis(l, lineBefore)
-	case "*", "~":
+	case "*", "~", "=":
 		return e.tryLiveInlineMarkdown(l, raw, lineStartByte, bytePos, text)
 	case ">":
 		return e.tryLiveHTMLTag(l, raw, lineStartByte, bytePos)
@@ -324,6 +324,15 @@ func (e *Editor) tryLiveInlineMarkdown(l document.Leaf, raw string, lineStartByt
 				delim, mark = "~", "strike"
 			}
 		}
+
+	case "=":
+		if strings.HasSuffix(line, "=") && !strings.HasSuffix(line, "==") {
+			prefix := line[:len(line)-1]
+			openIdx = findInlineOpener(prefix, "==")
+			if openIdx >= 0 {
+				delim, mark = "==", "highlight"
+			}
+		}
 	}
 
 	forward := false
@@ -367,6 +376,15 @@ func (e *Editor) tryLiveInlineMarkdown(l document.Leaf, raw string, lineStartByt
 				delim, mark, openStartByte = "~", "strike", caretByte
 			}
 			if delim != "" && !strings.HasPrefix(after, "~") && !(openStartByte > lineStartByte && (raw[openStartByte-1] == '~' || raw[openStartByte-1] == '\\')) {
+				if c := findInlineCloser(after, delim); c > 0 {
+					closeOff, forward = c, true
+				}
+			}
+		case "=":
+			if strings.HasSuffix(line, "=") && !strings.HasSuffix(line, "==") {
+				delim, mark, openStartByte = "==", "highlight", caretByte-1
+			}
+			if delim != "" && !strings.HasPrefix(after, "=") && !(openStartByte > lineStartByte && (raw[openStartByte-1] == '=' || raw[openStartByte-1] == '\\')) {
 				if c := findInlineCloser(after, delim); c > 0 {
 					closeOff, forward = c, true
 				}
@@ -449,6 +467,10 @@ func (e *Editor) tryLiveInlineMarkdown(l document.Leaf, raw string, lineStartByt
 			middle[i].Style.Italic = true
 		case "strike":
 			middle[i].Style.Strike = true
+		case "highlight":
+			if middle[i].Style.Highlight == "" {
+				middle[i].Style.Highlight = "light-yellow"
+			}
 		case "code":
 			middle[i].Style.Code = true
 		}
@@ -463,6 +485,8 @@ func (e *Editor) tryLiveInlineMarkdown(l document.Leaf, raw string, lineStartByt
 		nextStyle.Bold, nextStyle.Italic = false, false
 	case "strike":
 		nextStyle.Strike = false
+	case "highlight":
+		nextStyle.Highlight = ""
 	case "code":
 		nextStyle.Code = false
 	}

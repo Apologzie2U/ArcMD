@@ -92,7 +92,7 @@ func (e *Editor) pairInput(r *ui.TextInputRange, text string) bool {
 		return false
 	}
 	pair, ok := bracketPairs[text]
-	if ok || text == "-" || text == "." || text == "*" || text == "~" || text == ">" {
+	if ok || text == "-" || text == "." || text == "*" || text == "~" || text == "=" || text == ">" {
 		if (target.Start == target.End || e.mark != nil) && inUnclosedInlineCode(l, target.Start) {
 			e.smartBack = smartRollback{}
 			e.shiftPairs(target, document.Len(text))

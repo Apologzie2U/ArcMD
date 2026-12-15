@@ -127,6 +127,9 @@ func (e *Editor) moreMenu() {
 		leaf := e.Engine.LeafAt(e.Caret)
 		style := e.Engine.CurrentStyle()
 		GlassSubmenuItem(m, iconType, i18n.T("文字"), func(sub *PopupMenu) {
+			GlassChoiceItem(sub, i18n.T("高亮"), style.Highlight != "").OnClick(func() {
+				e.Wrap("==")
+			})
 			GlassChoiceItem(sub, i18n.T("上标"), style.Script == "sup").OnClick(func() {
 				e.SetScript("sup")
 			})

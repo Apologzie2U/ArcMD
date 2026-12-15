@@ -234,12 +234,79 @@ func TestCustomToolbarActionsReadOnlySourceAndNarrowHide(t *testing.T) {
 	for _, id := range []string{
 		"code-block", "math", "inline-math", "callout", "task", "bullet",
 		"numbered", "quote", "toggle", "rule", "columns", "mermaid",
-		"italic", "underline", "strike", "inline-code", "annotate", "link", "image",
+		"italic", "underline", "strike", "highlight", "inline-code", "annotate", "link", "image",
 	} {
 		a.runToolbarItem(a.doc, id)
 	}
 	if !picked {
 		t.Fatal("expected image toolbar action to invoke pickImages")
+	}
+}
+
+func TestHighlightToolbarPaletteMoreMenuAndI18n(t *testing.T) {
+	a, tt := newTestApp(t)
+	tt.Frame()
+
+	// 1. Custom toolbar "highlight" toggles highlight on selection.
+	a.setToolbarItems([]string{"highlight"})
+	tt.Frame()
+	if a.doc == nil || a.doc.ed == nil {
+		t.Fatal("expected active rich editor")
+	}
+	a.doc.ed.Focus()
+	leaf := a.doc.ed.Doc.Leaves()[0]
+	a.doc.ed.SetSelection(leaf.Start, min(leaf.End, leaf.Start+4))
+	tt.Frame()
+	if a.toolbarItemActive(a.doc, "highlight") {
+		t.Fatal("expected highlight toolbar item inactive initially")
+	}
+	a.runToolbarItem(a.doc, "highlight")
+	tt.Frame()
+	if !a.toolbarItemActive(a.doc, "highlight") || a.doc.ed.CurrentStyle().Highlight != "light-yellow" {
+		t.Fatalf("toolbar highlight did not activate: active=%v hl=%q", a.toolbarItemActive(a.doc, "highlight"), a.doc.ed.CurrentStyle().Highlight)
+	}
+
+	// 2. Command palette "高亮" toggles highlight off.
+	tt.Key(ui.Cmd, ui.KeyK)
+	tt.Frame()
+	tt.Type("高亮")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if a.doc.ed.CurrentStyle().Highlight != "" {
+		t.Fatalf("palette 高亮 did not toggle highlight off: %q", a.doc.ed.CurrentStyle().Highlight)
+	}
+
+	// 3. Top "更多格式" -> "文字" -> "高亮" toggles highlight on.
+	if err := tt.Click("更多格式"); err != nil {
+		t.Fatalf("click 更多格式: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("文字"); err != nil {
+		t.Fatalf("click 文字 submenu: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("高亮"); err != nil {
+		t.Fatalf("click 高亮 in 更多格式->文字: %v", err)
+	}
+	tt.Frame()
+	if a.doc.ed.CurrentStyle().Highlight != "light-yellow" {
+		t.Fatalf("更多格式->文字->高亮 did not enable highlight: %q", a.doc.ed.CurrentStyle().Highlight)
+	}
+
+	// 4. i18n coverage for en and zh-Hant.
+	prev := i18n.Language()
+	t.Cleanup(func() { i18n.SetLanguage(prev) })
+	i18n.SetLanguage("en")
+	for _, k := range []string{"高亮", "文字高亮", "Markdown：==文本=="} {
+		if got := i18n.T(k); got == k || got == "" {
+			t.Errorf("missing en translation for %q (got %q)", k, got)
+		}
+	}
+	i18n.SetLanguage("zh-Hant")
+	for _, k := range []string{"高亮", "文字高亮", "Markdown：==文本=="} {
+		if got := i18n.T(k); got == "" {
+			t.Errorf("empty zh-Hant translation for %q", k)
+		}
 	}
 }
 

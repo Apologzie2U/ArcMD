@@ -84,6 +84,7 @@ var bindings = []binding{
 	{id: "italic", label: "斜体", editor: true},
 	{id: "underline", label: "下划线", editor: true},
 	{id: "strike", label: "删除线", editor: true},
+	{id: "highlight", label: "高亮", editor: true},
 	{id: "code", label: "行内代码", editor: true},
 	{id: "clear-format", label: "清除样式", editor: true},
 	{id: "copy-plain", label: "复制为纯文本", editor: true},

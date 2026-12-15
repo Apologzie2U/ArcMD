@@ -533,6 +533,18 @@ func appendMarkdownInlineRanges(dst []ui.TextRange, s string, baseRune int, pg P
 			}
 		}
 
+		// Highlight `==...==` (skipping `===` and equality comparisons like `a == b`).
+		if ch == '=' && i+1 < n && s[i+1] == '=' && (i == 0 || s[i-1] != '=') && !hasOddPrecedingBackslashes(s, i) && i+2 < n && s[i+2] != '=' && s[i+2] != ' ' && s[i+2] != '\t' {
+			if end := findSourceHighlightEnd(s, i+2); end > 0 {
+				segLen := 2 + end + 2
+				segRunes := utf8.RuneCountInString(s[i : i+segLen])
+				dst = append(dst, ui.TextRange{Start: rPos, End: rPos + segRunes, Color: pg.Tokens.String})
+				i += segLen
+				rPos += segRunes
+				continue
+			}
+		}
+
 		// Inline `#tag` preceded by start-of-string or whitespace.
 		if ch == '#' && (i == 0 || s[i-1] == ' ' || s[i-1] == '\t') && i+1 < n {
 			nextR, _ := utf8.DecodeRuneInString(s[i+1:])
@@ -558,6 +570,26 @@ func appendMarkdownInlineRanges(dst []ui.TextRange, s string, baseRune int, pg P
 		rPos++
 	}
 	return dst, false
+}
+
+func findSourceHighlightEnd(s string, start int) int {
+	for j := start; j+1 < len(s); j++ {
+		if s[j] == '=' && s[j+1] == '=' {
+			if j == start || s[j-1] == ' ' || s[j-1] == '\t' || s[j-1] == '=' || hasOddPrecedingBackslashes(s, j) || (j+2 < len(s) && s[j+2] == '=') {
+				continue
+			}
+			return j - start
+		}
+	}
+	return -1
+}
+
+func hasOddPrecedingBackslashes(s string, idx int) bool {
+	n := 0
+	for k := idx - 1; k >= 0 && s[k] == '\\'; k-- {
+		n++
+	}
+	return n%2 == 1
 }
 
 func findClosingDollar(s string) int {

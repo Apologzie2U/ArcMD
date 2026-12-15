@@ -146,7 +146,7 @@ func parseMarkdownSourceMode(source string, forSearch, captureSpans bool) parsed
 			switch node.Kind {
 			case parser.Paragraph, parser.Heading:
 				origIn := parsed.Inlines(index)
-				in, raw := rescuedBlockInlines(parsed, index)
+				in, raw, inSrc := rescuedBlockInlines(parsed, index)
 				if node.Kind == parser.Paragraph && context == "" {
 					if img, ok := tryImportInlineImageBlock(in, explicitLeft); ok && indent == 0 {
 						out = append(out, img)
@@ -156,7 +156,7 @@ func parseMarkdownSourceMode(source string, forSearch, captureSpans bool) parsed
 						}
 						continue
 					}
-					if split := splitFloatingImageParagraph(in, indent, nextID, explicitLeft); len(split) > 0 {
+					if split := splitFloatingImageParagraph(in, inSrc, indent, nextID, explicitLeft); len(split) > 0 {
 						out = append(out, split...)
 						if blockSpans != nil {
 							for k := startCount; k < len(out); k++ {
@@ -199,7 +199,7 @@ func parseMarkdownSourceMode(source string, forSearch, captureSpans bool) parsed
 						continue
 					}
 				}
-				b.Runs, b.Comments = importResolvedInlines(in, raw, document.Style{}, "\u2028")
+				b.Runs, b.Comments = importResolvedInlines(in, raw, inSrc, document.Style{}, "\u2028")
 				// ATX content omits trailing whitespace and optional closing hashes.
 				// Keep the full source span, and restore only editable whitespace.
 				if node.Kind == parser.Heading && text[node.Start] == '#' && parsed.LineCount(index) == 1 {
@@ -1002,7 +1002,7 @@ func tryImportInlineImageBlock(in []parser.Inline, explicitLeft map[*document.Bl
 // right-aligned HTML <img> (or <picture>) followed by text (such as MDZip's
 // floated image export) into a standalone aligned image block plus the
 // remaining paragraph.
-func splitFloatingImageParagraph(in []parser.Inline, indent int, nextID func() string, explicitLeft map[*document.Block]bool) []*document.Block {
+func splitFloatingImageParagraph(in []parser.Inline, inSrc string, indent int, nextID func() string, explicitLeft map[*document.Block]bool) []*document.Block {
 	if len(in) < 2 {
 		return nil
 	}
@@ -1022,7 +1022,7 @@ func splitFloatingImageParagraph(in []parser.Inline, indent int, nextID func() s
 	if nextIdx == 0 || (align != "left" && align != "right") || nextIdx >= len(in) {
 		return nil
 	}
-	runs, comments := importRunsAndCommentsWithBreak(in[nextIdx:], document.Style{}, "\u2028")
+	runs, comments := importRunsAndCommentsWithBreak(in[nextIdx:], inSrc, document.Style{}, "\u2028")
 	runs, comments = trimLeadingSpaceAndBreaks(runs, comments)
 	if len(runs) == 0 && len(comments) == 0 {
 		return nil
@@ -1207,7 +1207,7 @@ func splitObsidianImageParagraph(text string, start, end int, in []parser.Inline
 			cNode := sub.Block(cIdx)
 			switch cNode.Kind {
 			case parser.Paragraph, parser.Heading:
-				cIn, raw := rescuedBlockInlines(sub, cIdx)
+				cIn, raw, cSrc := rescuedBlockInlines(sub, cIdx)
 				if cNode.Kind == parser.Paragraph {
 					if img, ok := tryImportInlineImageBlock(cIn, explicitLeft); ok && indent == 0 {
 						blocks = append(blocks, img)
@@ -1226,7 +1226,7 @@ func splitObsidianImageParagraph(text string, start, end int, in []parser.Inline
 						continue
 					}
 				}
-				runs, comments := importResolvedInlines(cIn, raw, document.Style{}, "\u2028")
+				runs, comments := importResolvedInlines(cIn, raw, cSrc, document.Style{}, "\u2028")
 				b := &document.Block{
 					ID:       nextID(),
 					Kind:     "paragraph",
@@ -2018,7 +2018,7 @@ func importRuns(in []parser.Inline, base document.Style) []document.Run {
 }
 
 func importRunsAndComments(in []parser.Inline, base document.Style) ([]document.Run, []document.InlineComment) {
-	return importRunsAndCommentsWithBreak(in, base, "\u2028")
+	return importRunsAndCommentsWithBreak(in, "", base, "\u2028")
 }
 
 func needsDollarMathRescue(in []parser.Inline) bool {
@@ -2073,7 +2073,7 @@ func stripSyntheticSpanPrefix(in []parser.Inline) []parser.Inline {
 	return in
 }
 
-func reparseBlockInlineSource(raw string, baseline []parser.Inline) ([]parser.Inline, bool) {
+func reparseBlockInlineSource(raw string, baseline []parser.Inline) ([]parser.Inline, string, bool) {
 	sub := parser.New(arcmdMarkdownExtensions)
 	sub.Set("<span></span>" + raw)
 	paraIdx := -1
@@ -2085,27 +2085,29 @@ func reparseBlockInlineSource(raw string, baseline []parser.Inline) ([]parser.In
 		}
 	}
 	if count != 1 || paraIdx < 0 {
-		return nil, false
+		return nil, "", false
 	}
 	subIn := stripSyntheticSpanPrefix(slices.Clone(sub.Inlines(paraIdx)))
 	if countLinksAndImages(subIn) < countLinksAndImages(baseline) {
-		return nil, false
+		return nil, "", false
 	}
-	return subIn, true
+	return subIn, sub.Source(), true
 }
 
-// rescuedBlockInlines returns the block's inline AST, rescuing local Markdown
-// image destinations containing unescaped spaces or Windows backslash paths
-// before CommonMark's strict link-destination rules drop or unescape them.
-func rescuedBlockInlines(parsed *parser.Document, index int) ([]parser.Inline, string) {
+// rescuedBlockInlines returns the block's inline AST, its raw block content,
+// and the source string that inline Start/End offsets index into, rescuing
+// local Markdown image destinations containing unescaped spaces or Windows
+// backslash paths before CommonMark's strict link-destination rules drop or
+// unescape them.
+func rescuedBlockInlines(parsed *parser.Document, index int) ([]parser.Inline, string, string) {
 	in := parsed.Inlines(index)
 	raw, changed := rewriteImageDestinations(blockInlineSource(parsed, index))
 	if changed {
-		if subIn, ok := reparseBlockInlineSource(raw, in); ok {
-			return subIn, raw
+		if subIn, subSrc, ok := reparseBlockInlineSource(raw, in); ok {
+			return subIn, raw, subSrc
 		}
 	}
-	return in, raw
+	return in, raw, parsed.Source()
 }
 
 func isRescuableLocalMediaDest(dest string) bool {
@@ -2364,23 +2366,23 @@ func rewriteImageDestinations(raw string) (string, bool) {
 
 // importBlockInlines imports a block's inline AST after local image and math rescue.
 func importBlockInlines(parsed *parser.Document, index int, base document.Style, hardBreak string) ([]document.Run, []document.InlineComment) {
-	in, raw := rescuedBlockInlines(parsed, index)
-	return importResolvedInlines(in, raw, base, hardBreak)
+	in, raw, inSrc := rescuedBlockInlines(parsed, index)
+	return importResolvedInlines(in, raw, inSrc, base, hardBreak)
 }
 
 // importResolvedInlines reconciles the already rescued AST and source with
 // ArcMD's single-dollar math rules, including digit-starting formulas.
-func importResolvedInlines(in []parser.Inline, raw string, base document.Style, hardBreak string) ([]document.Run, []document.InlineComment) {
+func importResolvedInlines(in []parser.Inline, raw, inSrc string, base document.Style, hardBreak string) ([]document.Run, []document.InlineComment) {
 	if !needsDollarMathRescue(in) || !strings.ContainsRune(raw, '$') {
-		return importRunsAndCommentsWithBreak(in, base, hardBreak)
+		return importRunsAndCommentsWithBreak(in, inSrc, base, hardBreak)
 	}
 	rewritten, tag, formulas := rewriteInlineDollarMath(raw)
 	if rewritten == raw {
-		return importRunsAndCommentsWithBreak(in, base, hardBreak)
+		return importRunsAndCommentsWithBreak(in, inSrc, base, hardBreak)
 	}
-	subIn, ok := reparseBlockInlineSource(rewritten, in)
+	subIn, subSrc, ok := reparseBlockInlineSource(rewritten, in)
 	if !ok {
-		return importRunsAndCommentsWithBreak(in, base, hardBreak)
+		return importRunsAndCommentsWithBreak(in, inSrc, base, hardBreak)
 	}
 	for i := range subIn {
 		if subIn[i].Kind == parser.Math && strings.HasPrefix(subIn[i].Text, tag) && strings.HasSuffix(subIn[i].Text, "X") {
@@ -2390,7 +2392,7 @@ func importResolvedInlines(in []parser.Inline, raw string, base document.Style, 
 			}
 		}
 	}
-	return importRunsAndCommentsWithBreak(subIn, base, hardBreak)
+	return importRunsAndCommentsWithBreak(subIn, subSrc, base, hardBreak)
 }
 
 func isMarkdownASCIIPunct(c byte) bool {
@@ -2818,7 +2820,7 @@ func nextInlineIsImage(in []parser.Inline, start, stop int) bool {
 	return false
 }
 
-func importRunsAndCommentsWithBreak(in []parser.Inline, base document.Style, hardBreak string) ([]document.Run, []document.InlineComment) {
+func importRunsAndCommentsWithBreak(in []parser.Inline, inSrc string, base document.Style, hardBreak string) ([]document.Run, []document.InlineComment) {
 	if len(in) == 0 {
 		return nil, nil
 	}
@@ -2829,6 +2831,8 @@ func importRunsAndCommentsWithBreak(in []parser.Inline, base document.Style, har
 	walk = func(start, stop int, initial document.Style) {
 		style := initial
 		var stack []htmlStyleFrame
+		hlOpen := false
+		hlPrev := ""
 		for i := start; i < stop; {
 			node := in[i]
 			end := min(stop, max(i+1, node.Next))
@@ -2875,7 +2879,43 @@ func importRunsAndCommentsWithBreak(in []parser.Inline, base document.Style, har
 			if end > i+1 && node.Kind != parser.Image {
 				walk(i+1, end, next)
 			} else if node.Kind == parser.Text && !next.Code && !next.Kbd {
-				writeHighlightSyntax(&acc, node.Text, next)
+				s := node.Text
+				esc := textNodeEscapedEquals(node, inSrc)
+				if hlOpen {
+					if closeIdx := findCrossHighlightCloser(s, esc, i > start); closeIdx >= 0 {
+						if closeIdx > 0 {
+							addNoMathText(&acc, s[:closeIdx], next)
+						}
+						style.Highlight = hlPrev
+						hlOpen = false
+						next.Highlight = hlPrev
+						s = s[closeIdx+2:]
+						esc = sliceEscaped(esc, closeIdx+2)
+					} else {
+						addNoMathText(&acc, s, next)
+						i = end
+						continue
+					}
+				}
+				tail, tailEsc := writeHighlightSyntaxTail(&acc, s, esc, next)
+				if tail != "" {
+					if openIdx := findCrossHighlightOpener(tail, tailEsc, end < stop && canStartCrossHighlight(in[end])); openIdx >= 0 && hasCrossHighlightCloser(in, inSrc, end, stop) {
+						if openIdx > 0 {
+							addNoMathText(&acc, tail[:openIdx], next)
+						}
+						hlPrev = style.Highlight
+						hlOpen = true
+						if style.Highlight == "" {
+							style.Highlight = "light-yellow"
+						}
+						next.Highlight = style.Highlight
+						if openIdx+2 < len(tail) {
+							addNoMathText(&acc, tail[openIdx+2:], next)
+						}
+					} else {
+						addNoMathText(&acc, tail, next)
+					}
+				}
 			} else {
 				text := node.Text
 				switch node.Kind {
@@ -2922,16 +2962,92 @@ func splitHighlightSyntax(s string, style document.Style) []document.Run {
 }
 
 func writeHighlightSyntax(acc *runAccumulator, s string, style document.Style) {
+	if tail, _ := writeHighlightSyntaxTail(acc, s, nil, style); tail != "" {
+		addNoMathText(acc, tail, style)
+	}
+}
+
+func isEscapedAt(escaped []bool, idx int) bool {
+	return idx >= 0 && idx < len(escaped) && escaped[idx]
+}
+
+func sliceEscaped(escaped []bool, start int) []bool {
+	if len(escaped) == 0 || start >= len(escaped) {
+		return nil
+	}
+	return escaped[start:]
+}
+
+func textNodeEscapedEquals(node parser.Inline, inSrc string) []bool {
+	if inSrc == "" || node.Start < 0 || node.End > len(inSrc) || node.Start > node.End {
+		return nil
+	}
+	return escapedEqualsMask(inSrc[node.Start:node.End], node.Text)
+}
+
+// escapedEqualsMask maps each byte offset in a parsed Text node that came from
+// a Markdown backslash escape (\=) or HTML entity (&#61;/&equals;) so literal
+// escaped "==" survives MyGo's adjacent-text merge without being highlighted.
+func escapedEqualsMask(nodeSrc, text string) []bool {
+	if nodeSrc == "" || nodeSrc == text || !strings.Contains(text, "==") {
+		return nil
+	}
+	var mask []bool
+	i, k := 0, 0
+	for i < len(nodeSrc) && k < len(text) {
+		switch c := nodeSrc[i]; {
+		case c == '\\' && i+1 < len(nodeSrc) && isMarkdownASCIIPunct(nodeSrc[i+1]) && text[k] == nodeSrc[i+1]:
+			if nodeSrc[i+1] == '=' {
+				if mask == nil {
+					mask = make([]bool, len(text))
+				}
+				mask[k] = true
+			}
+			i += 2
+			k++
+		case c == '&':
+			if n, lit := parser.Entity(nodeSrc[i:]); n > 0 && strings.HasPrefix(text[k:], lit) {
+				for off := 0; off < len(lit); off++ {
+					if lit[off] == '=' {
+						if mask == nil {
+							mask = make([]bool, len(text))
+						}
+						mask[k+off] = true
+					}
+				}
+				i += n
+				k += len(lit)
+				continue
+			}
+			if nodeSrc[i] != text[k] {
+				return nil
+			}
+			i++
+			k++
+		default:
+			if nodeSrc[i] != text[k] {
+				return nil
+			}
+			i++
+			k++
+		}
+	}
+	if k != len(text) {
+		return nil
+	}
+	return mask
+}
+
+func writeHighlightSyntaxTail(acc *runAccumulator, s string, escaped []bool, style document.Style) (string, []bool) {
 	if !strings.Contains(s, "==") {
-		addNoMathText(acc, s, style)
-		return
+		return s, escaped
 	}
 	pos := 0
 	for i := 0; i+3 < len(s); i++ {
-		if s[i] != '=' || s[i+1] != '=' {
+		if s[i] != '=' || s[i+1] != '=' || isEscapedAt(escaped, i) || isEscapedAt(escaped, i+1) {
 			continue
 		}
-		if (i > 0 && (s[i-1] == '=' || s[i-1] == '\\')) || (i+2 < len(s) && (s[i+2] == '=' || s[i+2] == ' ' || s[i+2] == '\t' || s[i+2] == '\n')) {
+		if (i > 0 && s[i-1] == '=') || (i+2 < len(s) && (s[i+2] == '=' || s[i+2] == ' ' || s[i+2] == '\t' || s[i+2] == '\n')) {
 			continue
 		}
 		closeIdx := -1
@@ -2940,7 +3056,7 @@ func writeHighlightSyntax(acc *runAccumulator, s string, style document.Style) {
 				break
 			}
 			if s[j] == '=' && s[j+1] == '=' {
-				if s[j-1] == ' ' || s[j-1] == '\t' || s[j-1] == '=' || (j+2 < len(s) && s[j+2] == '=') {
+				if isEscapedAt(escaped, j) || isEscapedAt(escaped, j+1) || s[j-1] == ' ' || s[j-1] == '\t' || s[j-1] == '=' || (j+2 < len(s) && s[j+2] == '=') {
 					continue
 				}
 				closeIdx = j
@@ -2962,9 +3078,77 @@ func writeHighlightSyntax(acc *runAccumulator, s string, style document.Style) {
 		pos = closeIdx + 2
 		i = closeIdx + 1
 	}
-	if pos < len(s) {
-		addNoMathText(acc, s[pos:], style)
+	return s[pos:], sliceEscaped(escaped, pos)
+}
+
+func canStartCrossHighlight(next parser.Inline) bool {
+	return next.Kind != parser.LineBreak && next.Kind != parser.SoftBreak
+}
+
+func findCrossHighlightOpener(s string, escaped []bool, allowAtEnd bool) int {
+	for i := 0; i+1 < len(s); i++ {
+		if s[i] != '=' || s[i+1] != '=' || isEscapedAt(escaped, i) || isEscapedAt(escaped, i+1) {
+			continue
+		}
+		if i > 0 && s[i-1] == '=' {
+			continue
+		}
+		if i+2 < len(s) {
+			if s[i+2] == '=' || s[i+2] == ' ' || s[i+2] == '\t' || s[i+2] == '\n' {
+				continue
+			}
+			if strings.ContainsRune(s[i+2:], '\n') {
+				continue
+			}
+			return i
+		}
+		if allowAtEnd {
+			return i
+		}
 	}
+	return -1
+}
+
+func findCrossHighlightCloser(s string, escaped []bool, allowAtStart bool) int {
+	for i := 0; i+1 < len(s); i++ {
+		if s[i] == '\n' {
+			break
+		}
+		if s[i] != '=' || s[i+1] != '=' || isEscapedAt(escaped, i) || isEscapedAt(escaped, i+1) {
+			continue
+		}
+		if i+2 < len(s) && s[i+2] == '=' {
+			continue
+		}
+		if i == 0 {
+			if allowAtStart {
+				return 0
+			}
+			continue
+		}
+		if s[i-1] == ' ' || s[i-1] == '\t' || s[i-1] == '=' {
+			continue
+		}
+		return i
+	}
+	return -1
+}
+
+func hasCrossHighlightCloser(in []parser.Inline, inSrc string, start, stop int) bool {
+	for i := start; i < stop; {
+		node := in[i]
+		end := min(stop, max(i+1, node.Next))
+		switch node.Kind {
+		case parser.LineBreak, parser.SoftBreak:
+			return false
+		case parser.Text:
+			if findCrossHighlightCloser(node.Text, textNodeEscapedEquals(node, inSrc), i > start) >= 0 {
+				return true
+			}
+		}
+		i = end
+	}
+	return false
 }
 
 const maxCachedSourceBytes = 16 << 20
@@ -4041,11 +4225,12 @@ func renderMarkdownRunSlice(runs []document.Run, before, after rune) string {
 func renderMarkdownRuns(runs []document.Run, before, after rune, inKbd bool) string {
 	var out strings.Builder
 	prev := before
+	escapeCrossHL := runsHaveCrossHighlightLiteral(runs)
 	for i := 0; i < len(runs); {
 		r := runs[i]
 		kind, val, j := chooseOuterMarkdownMark(runs, i)
 		if kind == "" {
-			leaf := formatMarkdownLeafRun(r, inKbd)
+			leaf := formatMarkdownLeafRun(r, inKbd, escapeCrossHL)
 			out.WriteString(leaf)
 			if lr := lastRuneOfString(leaf); lr != 0 {
 				prev = lr
@@ -4136,10 +4321,41 @@ func renderMarkdownRuns(runs []document.Run, before, after rune, inKbd bool) str
 	return out.String()
 }
 
-func formatMarkdownLeafRun(run document.Run, skipWiki bool) string {
+func runsHaveCrossHighlightLiteral(runs []document.Run) bool {
+	if len(runs) < 2 {
+		return false
+	}
+	sawOpener := false
+	for i, r := range runs {
+		if r.IsImage() || r.Style.Code {
+			continue
+		}
+		if kind, _, _ := chooseOuterMarkdownMark(runs, i); kind != "" {
+			continue
+		}
+		if !strings.Contains(r.Text, "==") {
+			if strings.ContainsAny(r.Text, "\n\u2028") {
+				sawOpener = false
+			}
+			continue
+		}
+		if sawOpener && findCrossHighlightCloser(r.Text, nil, i > 0) >= 0 {
+			return true
+		}
+		if strings.ContainsAny(r.Text, "\n\u2028") {
+			sawOpener = false
+		}
+		if findCrossHighlightOpener(r.Text, nil, i+1 < len(runs)) >= 0 {
+			sawOpener = true
+		}
+	}
+	return false
+}
+
+func formatMarkdownLeafRun(run document.Run, skipWiki, forceEscapeHL bool) string {
 	if run.IsImage() {
 		if !validImportedImageSrc(run.Image.URL) {
-			return escapePlainSegment(run.Image.Alt, skipWiki)
+			return escapePlainSegment(run.Image.Alt, skipWiki, forceEscapeHL)
 		}
 		if run.Image.Width > 0 || run.Image.Height > 0 {
 			return formatMarkdownHTMLImgTag(run.Image)
@@ -4158,17 +4374,20 @@ func formatMarkdownLeafRun(run document.Run, skipWiki bool) string {
 		return fence + run.Text + fence
 	}
 	source := strings.ReplaceAll(run.Text, "\u2028", "  \n")
+	if !forceEscapeHL && hasHighlightSyntax(source) {
+		forceEscapeHL = true
+	}
 	var escaped strings.Builder
 	pos := 0
 	for _, token := range inlineTokens(source) {
 		if run.Style.NoMath && token.note == "" {
 			continue
 		}
-		escaped.WriteString(escapePlainSegment(source[pos:token.start], skipWiki))
+		escaped.WriteString(escapePlainSegment(source[pos:token.start], skipWiki, forceEscapeHL))
 		escaped.WriteString(source[token.start:token.end])
 		pos = token.end
 	}
-	escaped.WriteString(escapePlainSegment(source[pos:], skipWiki))
+	escaped.WriteString(escapePlainSegment(source[pos:], skipWiki, forceEscapeHL))
 	text := escaped.String()
 	if run.Style.NoMath {
 		text = strings.ReplaceAll(text, "$", `\$`)
@@ -4176,20 +4395,20 @@ func formatMarkdownLeafRun(run document.Run, skipWiki bool) string {
 	return text
 }
 
-func escapePlainSegment(s string, skipWiki bool) string {
+func escapePlainSegment(s string, skipWiki, forceEscapeHL bool) string {
 	if skipWiki {
-		return escapeMarkdownPlain(s)
+		return escapeMarkdownPlainOpt(s, forceEscapeHL)
 	}
 	links := wiki.Links(s)
 	if len(links) == 0 {
-		return escapeMarkdownPlain(s)
+		return escapeMarkdownPlainOpt(s, forceEscapeHL)
 	}
 	var b strings.Builder
 	pos := 0
 	for _, l := range links {
-		b.WriteString(escapeMarkdownPlain(s[pos:l.Start]))
+		b.WriteString(escapeMarkdownPlainOpt(s[pos:l.Start], forceEscapeHL))
 		b.WriteString("[[")
-		b.WriteString(escapeWikiInner(s[l.Start+2 : l.End-2]))
+		b.WriteString(escapeWikiInner(s[l.Start+2:l.End-2], forceEscapeHL))
 		b.WriteString("]]")
 		pos = l.End
 		// Prevent "[[Target]](note)" from turning "[Target](note)" into an inline link.
@@ -4198,11 +4417,15 @@ func escapePlainSegment(s string, skipWiki bool) string {
 			pos++
 		}
 	}
-	b.WriteString(escapeMarkdownPlain(s[pos:]))
+	b.WriteString(escapeMarkdownPlainOpt(s[pos:], forceEscapeHL))
 	return b.String()
 }
 
 func escapeMarkdownPlain(s string) string {
+	return escapeMarkdownPlainOpt(s, false)
+}
+
+func escapeMarkdownPlainOpt(s string, forceEscapeHL bool) string {
 	var b strings.Builder
 	b.Grow(len(s))
 	for i := 0; i < len(s); {
@@ -4241,13 +4464,51 @@ func escapeMarkdownPlain(s string) string {
 	}
 	out := b.String()
 	// Only escape "==" when it would be misread as ==highlight== syntax.
-	if strings.Contains(out, "==") && len(splitHighlightSyntax(out, document.Style{})) > 1 {
-		out = strings.ReplaceAll(out, "==", `\==`)
+	if forceEscapeHL || hasHighlightSyntax(s) {
+		out = escapeHighlightMarkers(out)
 	}
 	return out
 }
 
-func escapeWikiInner(inner string) string {
+func escapeHighlightMarkers(s string) string {
+	if !strings.Contains(s, "==") {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s) + 4)
+	for i := 0; i < len(s); {
+		if s[i] == '=' {
+			j := i
+			for j < len(s) && s[j] == '=' {
+				j++
+			}
+			if j-i == 2 {
+				b.WriteString(`\==`)
+			} else {
+				b.WriteString(s[i:j])
+			}
+			i = j
+			continue
+		}
+		b.WriteByte(s[i])
+		i++
+	}
+	return b.String()
+}
+
+func hasHighlightSyntax(s string) bool {
+	if !strings.Contains(s, "==") {
+		return false
+	}
+	for _, r := range splitHighlightSyntax(s, document.Style{}) {
+		if r.Style.Highlight != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func escapeWikiInner(inner string, forceEscapeHL bool) string {
 	var b strings.Builder
 	for i := 0; i < len(inner); {
 		r, n := utf8.DecodeRuneInString(inner[i:])
@@ -4282,8 +4543,8 @@ func escapeWikiInner(inner string) string {
 		i += n
 	}
 	out := b.String()
-	if strings.Contains(out, "==") && len(splitHighlightSyntax(out, document.Style{})) > 1 {
-		out = strings.ReplaceAll(out, "==", `\==`)
+	if forceEscapeHL || hasHighlightSyntax(inner) {
+		out = escapeHighlightMarkers(out)
 	}
 	return out
 }

@@ -355,8 +355,11 @@ func TestSidebarWidthPrefs(t *testing.T) {
 }
 
 func TestNoDefaultTitleAndToolbarItemsNormalize(t *testing.T) {
-	if len(ValidToolbarItems) != 24 {
-		t.Fatalf("ValidToolbarItems len = %d; want 24", len(ValidToolbarItems))
+	if len(ValidToolbarItems) != 25 {
+		t.Fatalf("ValidToolbarItems len = %d; want 25", len(ValidToolbarItems))
+	}
+	if !IsValidToolbarItem("highlight") {
+		t.Fatal(`IsValidToolbarItem("highlight") = false; want true`)
 	}
 	for _, id := range ValidToolbarItems {
 		if !IsValidToolbarItem(id) {
