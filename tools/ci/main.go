@@ -2,7 +2,9 @@
 package main
 
 import (
+	"archive/tar"
 	"archive/zip"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -120,6 +122,17 @@ func collect(root string, c config, platform string) ([]string, error) {
 		for _, name := range updates {
 			if !slices.ContainsFunc(files, func(f releaseFile) bool { return f.src == name }) {
 				files = append(files, releaseFile{src: name, dst: name})
+			}
+		}
+		if cliPkg := cliArchiveName(c, goos, target); cliPkg != "" {
+			cliPath := filepath.Join(build, cliPkg)
+			if info, err := os.Stat(cliPath); err == nil {
+				if !info.Mode().IsRegular() || info.Size() == 0 {
+					return nil, fmt.Errorf("empty standalone CLI package: %s", cliPath)
+				}
+				files = append(files, releaseFile{src: cliPkg, dst: cliPkg})
+			} else if !errors.Is(err, fs.ErrNotExist) {
+				return nil, err
 			}
 		}
 	}
@@ -248,6 +261,168 @@ func mygoBuildArgs(version, target string, extra []string) []string {
 	return append(args, extra...)
 }
 
+func cliArchiveName(c config, goos, target string) string {
+	switch goos {
+	case "android":
+		return ""
+	case "windows":
+		return fmt.Sprintf("%s-cli-%s-%s.zip", c.Slug, c.Version, target)
+	default:
+		return fmt.Sprintf("%s-cli-%s-%s.tar.gz", c.Slug, c.Version, target)
+	}
+}
+
+func packageStandaloneCLIArchive(archivePath, goos, binPath, binArchiveName, licensePath string) (err error) {
+	if goos == "windows" {
+		f, err := os.Create(archivePath)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			if cerr := f.Close(); err == nil {
+				err = cerr
+			}
+		}()
+		zw := zip.NewWriter(f)
+		entries := []struct{ src, name string }{
+			{src: binPath, name: binArchiveName},
+			{src: licensePath, name: "LICENSE"},
+		}
+		for _, e := range entries {
+			info, err := os.Stat(e.src)
+			if err != nil {
+				_ = zw.Close()
+				return err
+			}
+			hdr, err := zip.FileInfoHeader(info)
+			if err != nil {
+				_ = zw.Close()
+				return err
+			}
+			hdr.Name = e.name
+			hdr.Method = zip.Deflate
+			w, err := zw.CreateHeader(hdr)
+			if err != nil {
+				_ = zw.Close()
+				return err
+			}
+			in, err := os.Open(e.src)
+			if err != nil {
+				_ = zw.Close()
+				return err
+			}
+			_, copyErr := io.Copy(w, in)
+			_ = in.Close()
+			if copyErr != nil {
+				_ = zw.Close()
+				return copyErr
+			}
+		}
+		return zw.Close()
+	}
+
+	f, err := os.Create(archivePath)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+	}()
+	gw := gzip.NewWriter(f)
+	tw := tar.NewWriter(gw)
+	entries := []struct {
+		src  string
+		name string
+		mode int64
+	}{
+		{src: binPath, name: binArchiveName, mode: 0o755},
+		{src: licensePath, name: "LICENSE", mode: 0o644},
+	}
+	for _, e := range entries {
+		info, err := os.Stat(e.src)
+		if err != nil {
+			_ = tw.Close()
+			_ = gw.Close()
+			return err
+		}
+		hdr := &tar.Header{
+			Name:    e.name,
+			Mode:    e.mode,
+			Size:    info.Size(),
+			ModTime: info.ModTime(),
+		}
+		if err := tw.WriteHeader(hdr); err != nil {
+			_ = tw.Close()
+			_ = gw.Close()
+			return err
+		}
+		in, err := os.Open(e.src)
+		if err != nil {
+			_ = tw.Close()
+			_ = gw.Close()
+			return err
+		}
+		_, copyErr := io.Copy(tw, in)
+		_ = in.Close()
+		if copyErr != nil {
+			_ = tw.Close()
+			_ = gw.Close()
+			return copyErr
+		}
+	}
+	if err := tw.Close(); err != nil {
+		_ = gw.Close()
+		return err
+	}
+	return gw.Close()
+}
+
+func buildStandaloneCLI(root string, c config, platform string) error {
+	goos, goarch, ok := strings.Cut(platform, "/")
+	if !ok {
+		return fmt.Errorf("invalid platform %q", platform)
+	}
+	if goos == "android" {
+		return nil
+	}
+	target := goos + "-" + goarch
+	buildDir := filepath.Join(root, "dist", target)
+	archiveName := cliArchiveName(c, goos, target)
+	archivePath := filepath.Join(buildDir, archiveName)
+	licensePath := filepath.Join(root, "LICENSE")
+
+	var outBin, binArchiveName string
+	var cleanupDir string
+	if goos == "windows" {
+		// Keep arcmd-cli.exe alongside ArcMD.exe in dist/windows-* so the
+		// Windows portable ZIP also bundles a native console CLI companion.
+		outBin = filepath.Join(buildDir, c.Slug+"-cli.exe")
+		binArchiveName = c.Slug + ".exe"
+	} else {
+		cleanupDir = filepath.Join(buildDir, ".cli-stage")
+		if err := os.MkdirAll(cleanupDir, 0o755); err != nil {
+			return err
+		}
+		defer os.RemoveAll(cleanupDir)
+		outBin = filepath.Join(cleanupDir, c.Slug)
+		binArchiveName = c.Slug
+	}
+
+	buildEnv := toolutil.Env(os.Environ(), map[string]string{
+		"GOOS":        goos,
+		"GOARCH":      goarch,
+		"CGO_ENABLED": "0",
+	})
+	if err := toolutil.Run(context.Background(), root, buildEnv, os.Stdout,
+		"go", "build", "-trimpath", "-ldflags=-s -w", "-o", outBin, "./cmd/arcmd-cli",
+	); err != nil {
+		return fmt.Errorf("build standalone CLI for %s: %w", platform, err)
+	}
+	return packageStandaloneCLIArchive(archivePath, goos, outBin, binArchiveName, licensePath)
+}
+
 func run(args []string) error {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
 		fmt.Println("Usage: go run ./tools/ci version | build <darwin/arm64|darwin/amd64|windows/amd64|linux/amd64|linux/arm64|android/arm64> [mygo-build-flags...]")
@@ -294,6 +469,9 @@ func run(args []string) error {
 	}
 	env = toolutil.Env(os.Environ(), map[string]string{"GOOS": "", "GOARCH": "", "CGO_ENABLED": "0"})
 	if err := toolutil.Run(context.Background(), root, env, os.Stdout, "go", mygoBuildArgs(version, target, args[2:])...); err != nil {
+		return err
+	}
+	if err := buildStandaloneCLI(root, c, target); err != nil {
 		return err
 	}
 	names, err := collect(root, c, target)

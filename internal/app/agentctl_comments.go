@@ -20,6 +20,15 @@ const (
 	maxBatchThreadIDs   = 200
 )
 
+func normalizeControlCommentSource(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "cli":
+		return "cli"
+	default:
+		return "mcp"
+	}
+}
+
 func ensureCommentDocSupported(sp *space.Space, rel string) error {
 	if sp == nil || sp.Root == "" {
 		return errors.New("no active space")
@@ -195,6 +204,7 @@ func (a *App) ctlDocCommentsCreate(raw []byte) (any, error) {
 		Occurrence     int     `json:"occurrence"`
 		Body           string  `json:"body"`
 		Author         string  `json:"author"`
+		Source         string  `json:"source"`
 		ExpectedRev    *uint64 `json:"expectedRev"`
 		IdempotencyKey string  `json:"idempotencyKey"`
 	}
@@ -223,6 +233,7 @@ func (a *App) ctlDocCommentsCreate(raw []byte) (any, error) {
 	if author == "" {
 		author = "agent"
 	}
+	source := normalizeControlCommentSource(p.Source)
 	fpRaw, _ := json.Marshal(struct {
 		Quote      string `json:"quote"`
 		Line       int    `json:"line"`
@@ -303,7 +314,7 @@ func (a *App) ctlDocCommentsCreate(raw []byte) (any, error) {
 				Replies: []comments.Reply{{
 					ID:        comments.NewID(),
 					Author:    author,
-					Source:    "mcp",
+					Source:    source,
 					Body:      body,
 					CreatedAt: now,
 					UpdatedAt: now,
@@ -336,6 +347,7 @@ func (a *App) ctlDocCommentsReply(raw []byte) (any, error) {
 		ThreadID       string  `json:"threadId"`
 		Body           string  `json:"body"`
 		Author         string  `json:"author"`
+		Source         string  `json:"source"`
 		ExpectedRev    *uint64 `json:"expectedRev"`
 		IdempotencyKey string  `json:"idempotencyKey"`
 	}
@@ -363,6 +375,7 @@ func (a *App) ctlDocCommentsReply(raw []byte) (any, error) {
 	if author == "" {
 		author = "agent"
 	}
+	source := normalizeControlCommentSource(p.Source)
 	now := time.Now().UTC()
 	replyFPRaw, _ := json.Marshal(struct {
 		ThreadID string `json:"threadId"`
@@ -397,7 +410,7 @@ func (a *App) ctlDocCommentsReply(raw []byte) (any, error) {
 				outReply = comments.Reply{
 					ID:        comments.NewID(),
 					Author:    author,
-					Source:    "mcp",
+					Source:    source,
 					Body:      body,
 					CreatedAt: now,
 					UpdatedAt: now,

@@ -363,3 +363,221 @@ func TestInstallRejectsMissingBinaryAndResolvesEmptyBinPath(t *testing.T) {
 		t.Fatalf("expected installed with resolved executable, got %+v", st)
 	}
 }
+
+func TestPreferCompanionCLIBinary(t *testing.T) {
+	dir := t.TempDir()
+	desktopUnix := createFakeArcMDBinary(t, dir, "ArcMD")
+	if got := preferCompanionCLI(desktopUnix); got != desktopUnix {
+		t.Fatalf("without companion: got %q, want %q", got, desktopUnix)
+	}
+	companionUnix := createFakeArcMDBinary(t, dir, "arcmd-cli")
+	if got := preferCompanionCLI(desktopUnix); got != companionUnix {
+		t.Fatalf("with unix companion: got %q, want %q", got, companionUnix)
+	}
+
+	winDir := t.TempDir()
+	desktopWin := createFakeArcMDBinary(t, winDir, "ArcMD.exe")
+	companionWin := createFakeArcMDBinary(t, winDir, "arcmd-cli.exe")
+	if got := preferCompanionCLI(desktopWin); got != companionWin {
+		t.Fatalf("with windows companion: got %q, want %q", got, companionWin)
+	}
+}
+
+func TestUnixCustomDirStatusAndUninstallWithoutTargetDir(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("unix-only test")
+	}
+	tmp := t.TempDir()
+	home := filepath.Join(tmp, "home")
+	appDir := filepath.Join(tmp, "app")
+	customBin := filepath.Join(tmp, "custom-bin")
+	for _, d := range []string{home, appDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bin := createFakeArcMDBinary(t, appDir, "arcmd")
+	missingSys := filepath.Join(tmp, "missing-sysbin")
+
+	installOpts := Options{
+		HomeDir:      home,
+		TargetDir:    customBin,
+		SystemBinDir: missingSys,
+		PathEnv:      "/usr/bin:/bin",
+		PathEnvSet:   true,
+		Shell:        "/bin/zsh",
+	}
+	st, err := Install(bin, installOpts)
+	if err != nil {
+		t.Fatalf("Install into customDir: %v", err)
+	}
+	wantLink := filepath.Join(customBin, "arcmd")
+	if !st.Installed || st.LinkPath != wantLink {
+		t.Fatalf("unexpected install status: %+v", st)
+	}
+
+	// Status without TargetDir must still discover the custom-dir symlink via the profile block.
+	plainOpts := Options{
+		HomeDir:      home,
+		SystemBinDir: missingSys,
+		PathEnv:      "/usr/bin:/bin",
+		PathEnvSet:   true,
+		Shell:        "/bin/zsh",
+	}
+	st = Status(plainOpts)
+	if !st.Installed || st.LinkPath != wantLink {
+		t.Fatalf("Status without TargetDir failed to discover custom dir: %+v", st)
+	}
+
+	// Uninstall without TargetDir must remove BOTH the custom-dir symlink and the profile PATH block,
+	// and delete profile files that were newly created by Install instead of leaving 0-byte leftovers.
+	st, err = Uninstall(plainOpts)
+	if err != nil {
+		t.Fatalf("Uninstall without TargetDir: %v", err)
+	}
+	if st.Installed || len(st.ShellProfiles) != 0 {
+		t.Fatalf("expected fully uninstalled, got %+v", st)
+	}
+	if _, err := os.Lstat(wantLink); !os.IsNotExist(err) {
+		t.Fatalf("expected custom-dir symlink %q to be removed, lstat err=%v", wantLink, err)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".zshrc")); !os.IsNotExist(err) {
+		t.Fatalf("expected newly created .zshrc to be removed on uninstall, stat err=%v", err)
+	}
+
+	// A pre-existing empty profile file must NOT be deleted on uninstall.
+	preExistingEmpty := filepath.Join(home, ".zshrc")
+	if err := os.WriteFile(preExistingEmpty, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Install(bin, installOpts); err != nil {
+		t.Fatalf("re-install with pre-existing empty .zshrc: %v", err)
+	}
+	if _, err := Uninstall(plainOpts); err != nil {
+		t.Fatalf("uninstall with pre-existing empty .zshrc: %v", err)
+	}
+	if fi, err := os.Stat(preExistingEmpty); err != nil || fi.Size() != 0 {
+		t.Fatalf("expected pre-existing empty .zshrc preserved, err=%v fi=%v", err, fi)
+	}
+}
+
+func TestUnixSymlinkProfilePreservedOnInstallAndUninstall(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("unix-only test")
+	}
+	tmp := t.TempDir()
+	home := filepath.Join(tmp, "home")
+	dotfiles := filepath.Join(tmp, "dotfiles")
+	appDir := filepath.Join(tmp, "app")
+	customBin := filepath.Join(tmp, "custom-bin")
+	for _, d := range []string{home, dotfiles, appDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	realZshrc := filepath.Join(dotfiles, "zshrc")
+	origContent := "# dotfiles managed zshrc\nexport LANG=en_US.UTF-8\n"
+	if err := os.WriteFile(realZshrc, []byte(origContent), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	linkZshrc := filepath.Join(home, ".zshrc")
+	if err := os.Symlink(realZshrc, linkZshrc); err != nil {
+		t.Fatal(err)
+	}
+
+	bin := createFakeArcMDBinary(t, appDir, "arcmd")
+	missingSys := filepath.Join(tmp, "missing-sysbin")
+	installOpts := Options{
+		HomeDir:      home,
+		TargetDir:    customBin,
+		SystemBinDir: missingSys,
+		PathEnv:      "/usr/bin:/bin",
+		PathEnvSet:   true,
+		Shell:        "/bin/zsh",
+	}
+
+	if _, err := Install(bin, installOpts); err != nil {
+		t.Fatalf("Install with symlink .zshrc: %v", err)
+	}
+
+	// ~/.zshrc must remain a symlink pointing to dotfiles/zshrc.
+	lfi, err := os.Lstat(linkZshrc)
+	if err != nil || lfi.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("expected .zshrc to remain a symlink, lstat err=%v mode=%v", err, lfi.Mode())
+	}
+	gotTarget, err := os.Readlink(linkZshrc)
+	if err != nil || gotTarget != realZshrc {
+		t.Fatalf("symlink target changed: got %q, want %q (err=%v)", gotTarget, realZshrc, err)
+	}
+
+	// Real dotfiles target must contain the ArcMD block AND preserve 0600 permissions.
+	targetInfo, err := os.Stat(realZshrc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if targetInfo.Mode().Perm() != 0o600 {
+		t.Fatalf("dotfiles target perm = %#o, want 0600", targetInfo.Mode().Perm())
+	}
+	afterInstall, err := os.ReadFile(realZshrc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(afterInstall), "# ArcMD CLI") || !strings.Contains(string(afterInstall), "export LANG=en_US.UTF-8") {
+		t.Fatalf("unexpected dotfiles zshrc after install:\n%s", string(afterInstall))
+	}
+
+	// Uninstall must cleanly strip block from dotfiles target while keeping symlink & 0600 mode intact.
+	plainOpts := Options{
+		HomeDir:      home,
+		SystemBinDir: missingSys,
+		PathEnv:      "/usr/bin:/bin",
+		PathEnvSet:   true,
+		Shell:        "/bin/zsh",
+	}
+	if _, err := Uninstall(plainOpts); err != nil {
+		t.Fatalf("Uninstall with symlink .zshrc: %v", err)
+	}
+	lfiAfter, err := os.Lstat(linkZshrc)
+	if err != nil || lfiAfter.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("expected .zshrc to remain a symlink after uninstall, err=%v", err)
+	}
+	targetInfoAfter, err := os.Stat(realZshrc)
+	if err != nil || targetInfoAfter.Mode().Perm() != 0o600 {
+		t.Fatalf("dotfiles target perm after uninstall = %#o (err=%v), want 0600", targetInfoAfter.Mode().Perm(), err)
+	}
+	afterUninstall, err := os.ReadFile(realZshrc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(afterUninstall) != origContent {
+		t.Fatalf("dotfiles zshrc after uninstall = %q, want %q", string(afterUninstall), origContent)
+	}
+
+	// Dangling symlink must never be overwritten with a regular file, and a failed
+	// install must not leave an orphaned symlink or newly created target directory.
+	danglingHome := filepath.Join(tmp, "dangling-home")
+	danglingBin := filepath.Join(tmp, "dangling-bin")
+	if err := os.MkdirAll(danglingHome, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	danglingLink := filepath.Join(danglingHome, ".zshrc")
+	if err := os.Symlink(filepath.Join(dotfiles, "missing-zshrc"), danglingLink); err != nil {
+		t.Fatal(err)
+	}
+	danglingOpts := installOpts
+	danglingOpts.HomeDir = danglingHome
+	danglingOpts.TargetDir = danglingBin
+	if _, err := Install(bin, danglingOpts); err == nil {
+		t.Fatalf("expected Install to refuse overwriting dangling symlink .zshrc")
+	}
+	if dfi, err := os.Lstat(danglingLink); err != nil || dfi.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("dangling symlink was altered: err=%v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(danglingBin, "arcmd")); !os.IsNotExist(err) {
+		t.Fatalf("failed install left orphan symlink behind: err=%v", err)
+	}
+	if _, err := os.Stat(danglingBin); !os.IsNotExist(err) {
+		t.Fatalf("failed install left newly created bin dir behind: err=%v", err)
+	}
+}

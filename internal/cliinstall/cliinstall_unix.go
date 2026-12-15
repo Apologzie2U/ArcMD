@@ -18,10 +18,11 @@ import (
 var tmpLinkSeq atomic.Uint64
 
 const (
-	unixBinName         = "arcmd"
-	defaultSystemBinDir = "/usr/local/bin"
-	profileBlockStart   = "# ArcMD CLI"
-	profileBlockEnd     = "# End ArcMD CLI"
+	unixBinName          = "arcmd"
+	defaultSystemBinDir  = "/usr/local/bin"
+	profileBlockStart    = "# ArcMD CLI"
+	profileCreatedMarker = "# created-by-arcmd"
+	profileBlockEnd      = "# End ArcMD CLI"
 )
 
 func effectiveSystemBinDir(opts Options) string {
@@ -42,13 +43,27 @@ func candidateLinkPaths(opts Options, home string) []string {
 	if d := strings.TrimSpace(opts.TargetDir); d != "" {
 		return []string{filepath.Join(filepath.Clean(d), unixBinName)}
 	}
-	var out []string
-	sys := effectiveSystemBinDir(opts)
-	if sys != "" {
-		out = append(out, filepath.Join(sys, unixBinName))
+	var dirs []string
+	addDir := func(d string) {
+		norm := normalizeDir(d, home)
+		if norm == "" {
+			return
+		}
+		for _, prev := range dirs {
+			if sameDir(prev, norm, false) {
+				return
+			}
+		}
+		dirs = append(dirs, norm)
 	}
-	if local := userLocalBinDir(home); local != "" && !sameDir(local, sys, false) {
-		out = append(out, filepath.Join(local, unixBinName))
+	addDir(effectiveSystemBinDir(opts))
+	addDir(userLocalBinDir(home))
+	for _, d := range profileRegisteredDirs(home) {
+		addDir(d)
+	}
+	out := make([]string, 0, len(dirs))
+	for _, d := range dirs {
+		out = append(out, filepath.Join(d, unixBinName))
 	}
 	return out
 }
@@ -141,22 +156,50 @@ func installPlatform(binPath string, opts Options) (StatusInfo, error) {
 	if err != nil {
 		return StatusInfo{}, err
 	}
+
+	inPath := pathContainsDir(pathEnv, installDir, home, false)
+	var targets []string
+	if !inPath && home != "" {
+		targets = shellProfilesToUpdate(home, opts.Shell)
+		// Preflight all profile targets (e.g. catch dangling symlinks) before
+		// creating directories or symlinks so failed installs leave no orphans.
+		for _, prof := range targets {
+			if _, _, err := resolveProfileTarget(prof); err != nil {
+				return StatusInfo{}, fmt.Errorf("cliinstall: update shell profile %q: %w", prof, err)
+			}
+		}
+	}
+
+	_, dirStatErr := os.Stat(installDir)
+	dirExisted := dirStatErr == nil
 	if err := os.MkdirAll(installDir, 0o755); err != nil {
 		return StatusInfo{}, fmt.Errorf("cliinstall: create bin directory %q: %w", installDir, err)
 	}
 
 	linkPath := filepath.Join(installDir, unixBinName)
+	_, linkStatErr := os.Lstat(linkPath)
+	linkExisted := linkStatErr == nil
 	if err := ensureSymlink(linkPath, binPath, opts.Force); err != nil {
+		if !dirExisted {
+			_ = os.Remove(installDir)
+		}
 		return StatusInfo{}, err
 	}
 
-	inPath := pathContainsDir(pathEnv, installDir, home, false)
 	var updatedProfiles []string
-	if !inPath && home != "" {
-		targets := shellProfilesToUpdate(home, opts.Shell)
+	if len(targets) > 0 {
 		block := buildProfileBlock(installDir, home)
 		for _, prof := range targets {
 			if err := upsertProfileBlock(prof, block); err != nil {
+				for i := len(updatedProfiles) - 1; i >= 0; i-- {
+					_ = removeProfileBlock(updatedProfiles[i])
+				}
+				if !linkExisted {
+					_ = os.Remove(linkPath)
+				}
+				if !dirExisted {
+					_ = os.Remove(installDir)
+				}
 				return StatusInfo{}, fmt.Errorf("cliinstall: update shell profile %q: %w", prof, err)
 			}
 			updatedProfiles = append(updatedProfiles, prof)
@@ -412,6 +455,52 @@ func findProfilesWithBlock(home string) []string {
 	return found
 }
 
+// profileRegisteredDirs extracts custom installation directories written into
+// `# ArcMD CLI` blocks inside shell profiles so Status and Uninstall without
+// explicit dir= still discover and clean up custom-directory symlinks.
+func profileRegisteredDirs(home string) []string {
+	var dirs []string
+	for _, p := range allKnownProfiles(home) {
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		content := string(raw)
+		start, end := locateProfileBlock(content)
+		if start < 0 || end <= start {
+			continue
+		}
+		lines := strings.Split(content, "\n")
+		for _, line := range lines[start+1 : end] {
+			if dir := parseProfileExportDir(line, home); dir != "" {
+				dirs = append(dirs, dir)
+			}
+		}
+	}
+	return dirs
+}
+
+func parseProfileExportDir(line, home string) string {
+	t := strings.TrimSpace(line)
+	const prefix = "export PATH="
+	if !strings.HasPrefix(t, prefix) {
+		return ""
+	}
+	val := strings.TrimSpace(t[len(prefix):])
+	// Form 1: export PATH="$HOME/.local/bin:$PATH"
+	if strings.HasPrefix(val, `"`) && strings.HasSuffix(val, `:$PATH"`) {
+		inner := strings.TrimSuffix(strings.TrimPrefix(val, `"`), `:$PATH"`)
+		return normalizeDir(inner, home)
+	}
+	// Form 2: export PATH='/custom/dir':"$PATH"
+	if strings.HasPrefix(val, `'`) && strings.HasSuffix(val, `':"$PATH"`) {
+		inner := strings.TrimSuffix(strings.TrimPrefix(val, `'`), `':"$PATH"`)
+		inner = strings.ReplaceAll(inner, `'\''`, `'`)
+		return normalizeDir(inner, home)
+	}
+	return ""
+}
+
 func hasProfileBlock(content string) bool {
 	start, end := locateProfileBlock(content)
 	return start >= 0 && end >= start
@@ -433,28 +522,80 @@ func locateProfileBlock(content string) (int, int) {
 	return -1, -1
 }
 
+func markProfileBlockCreated(block string) string {
+	return strings.Replace(block, profileBlockStart+"\n", profileBlockStart+"\n"+profileCreatedMarker+"\n", 1)
+}
+
+func blockHasCreatedMarker(content string) bool {
+	start, end := locateProfileBlock(content)
+	if start < 0 || end <= start {
+		return false
+	}
+	lines := strings.Split(content, "\n")
+	for _, line := range lines[start+1 : end] {
+		if strings.TrimSpace(line) == profileCreatedMarker {
+			return true
+		}
+	}
+	return false
+}
+
+// resolveProfileTarget follows symlinks on shell profiles (such as dotfiles
+// setups where ~/.zshrc -> ~/dotfiles/zshrc) so atomic writes update the real
+// target file while preserving both the symlink itself and target permissions.
+func resolveProfileTarget(path string) (target string, isSymlink bool, err error) {
+	lfi, lerr := os.Lstat(path)
+	if lerr != nil {
+		if errors.Is(lerr, os.ErrNotExist) {
+			return path, false, nil
+		}
+		return "", false, lerr
+	}
+	if lfi.Mode()&os.ModeSymlink == 0 {
+		return path, false, nil
+	}
+	resolved, rerr := filepath.EvalSymlinks(path)
+	if rerr != nil {
+		return "", true, fmt.Errorf("profile symlink %q points to missing target: %w", path, rerr)
+	}
+	return resolved, true, nil
+}
+
 func upsertProfileBlock(path, block string) error {
+	target, isSymlink, err := resolveProfileTarget(path)
+	if err != nil {
+		return err
+	}
 	var existing string
 	perm := os.FileMode(0o644)
-	if fi, err := os.Stat(path); err == nil {
+	created := false
+	if fi, err := os.Stat(target); err == nil {
 		perm = fi.Mode().Perm()
 		if perm == 0 {
 			perm = 0o644
 		}
-		raw, rErr := os.ReadFile(path)
+		raw, rErr := os.ReadFile(target)
 		if rErr != nil {
 			return rErr
 		}
 		existing = string(raw)
-	} else if !errors.Is(err, os.ErrNotExist) {
+		if !isSymlink && blockHasCreatedMarker(existing) {
+			created = true
+		}
+	} else if !isSymlink && errors.Is(err, os.ErrNotExist) {
+		created = true
+	} else {
 		return err
 	}
 
+	if created {
+		block = markProfileBlockCreated(block)
+	}
 	next := replaceOrAppendBlock(existing, block)
 	if next == existing {
 		return nil
 	}
-	return fsutil.WriteFileAtomic(path, []byte(next), perm)
+	return fsutil.WriteFileAtomic(target, []byte(next), perm)
 }
 
 func replaceOrAppendBlock(existing, block string) string {
@@ -481,27 +622,42 @@ func replaceOrAppendBlock(existing, block string) string {
 }
 
 func removeProfileBlock(path string) error {
-	fi, err := os.Stat(path)
+	target, isSymlink, err := resolveProfileTarget(path)
+	if err != nil {
+		// Leave dangling symlinks untouched during uninstall.
+		if isSymlink {
+			return nil
+		}
+		return err
+	}
+	fi, err := os.Stat(target)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
 		return err
 	}
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(target)
 	if err != nil {
 		return err
 	}
 	existing := string(raw)
+	createdByArcMD := !isSymlink && blockHasCreatedMarker(existing)
 	next, changed := stripProfileBlock(existing)
 	if !changed {
+		return nil
+	}
+	if next == "" && createdByArcMD {
+		if err := os.Remove(target); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
 		return nil
 	}
 	perm := fi.Mode().Perm()
 	if perm == 0 {
 		perm = 0o644
 	}
-	return fsutil.WriteFileAtomic(path, []byte(next), perm)
+	return fsutil.WriteFileAtomic(target, []byte(next), perm)
 }
 
 func stripProfileBlock(existing string) (string, bool) {

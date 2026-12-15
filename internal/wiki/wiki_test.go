@@ -163,3 +163,27 @@ func TestMarkdownTagsAndLinks(t *testing.T) {
 		t.Fatalf("MarkdownLinks = %+v, want [RealDoc]", gotLinks)
 	}
 }
+
+func TestRenameManyAndReferencesAny(t *testing.T) {
+	src := "See [[Notes/Ref]], [[Notes/Ref.md#Sec|别名]], [[Ref#Top]], ![[Notes/Ref#Sec]] and [[Other]]."
+	if !ReferencesAny(src, "Notes/Ref", "Ref") {
+		t.Fatal("ReferencesAny should match path and title links")
+	}
+	if ReferencesAny("![[chart.png]]", "chart.png") {
+		t.Fatal("ReferencesAny should ignore image embeds")
+	}
+	got, ok := RenameMany(src, [][2]string{
+		{"Notes/Ref", "Notes/RefV2"},
+		{"Notes/Ref.md", "Notes/RefV2.md"},
+		{"Ref", "RefV2"},
+	})
+	want := "See [[Notes/RefV2]], [[Notes/RefV2.md#Sec|别名]], [[RefV2#Top]], ![[Notes/RefV2#Sec]] and [[Other]]."
+	if !ok || got != want {
+		t.Fatalf("RenameMany = %q (ok=%v)\nwant:        %q", got, ok, want)
+	}
+	// Single-pass rewrite must not chain pair 1 output into pair 2 input.
+	chained, ok := RenameMany("[[A]] and [[B]]", [][2]string{{"A", "B"}, {"B", "C"}})
+	if !ok || chained != "[[B]] and [[C]]" {
+		t.Fatalf("RenameMany chained unexpectedly: %q (ok=%v)", chained, ok)
+	}
+}

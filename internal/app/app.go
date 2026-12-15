@@ -445,6 +445,9 @@ func (a *App) trashItem(p string) error {
 	if a.trashFile != nil {
 		return a.trashFile(p)
 	}
+	if handled, err := trashIsolatedHome(p); handled {
+		return err
+	}
 	return mygo.Shell.TrashItem(p)
 }
 
@@ -1793,7 +1796,7 @@ func (a *App) followTitle() {
 		if to != from {
 			a.movedKeepingTree(sp, from, to, !untitled)
 			if !untitled {
-				a.relink(name, vault.Title(to), sources)
+				a.relinkDoc(sp, from, to, sources)
 			}
 		}
 		if d.source {
@@ -1933,7 +1936,7 @@ func (a *App) finishRename(openDuplicated bool) {
 	if to != rel {
 		a.moved(sp, rel, to)
 		if vault.IsDocument(rel) {
-			a.relink(vault.Title(rel), vault.Title(to), sources)
+			a.relinkDoc(sp, rel, to, sources)
 		}
 	} else {
 		a.reopenResidentPDFs(sp, rel)
@@ -1986,6 +1989,9 @@ func (a *App) moved(sp *space.Space, from, to string) {
 // which already rewrote note section references for the move.
 func (a *App) movedAfterRelocate(sp *space.Space, from, to string) {
 	a.movedImpl(sp, from, to, true, false)
+	if to != from && vault.IsDocument(from) {
+		a.relinkDoc(sp, from, to, nil)
+	}
 }
 
 // movedKeepingTree is moved for a title-following rename: the sidebar node

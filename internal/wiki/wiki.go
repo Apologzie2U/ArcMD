@@ -232,9 +232,49 @@ func LinksTo(text, name string) bool {
 	return false
 }
 
+// ReferencesAny reports whether text contains a wikilink or note embed whose
+// target matches any of names.
+func ReferencesAny(text string, names ...string) bool {
+	if len(names) == 0 || !strings.Contains(text, "[[") {
+		return false
+	}
+	for _, l := range Links(text) {
+		for _, name := range names {
+			if name != "" && Same(l.Target, name) {
+				return true
+			}
+		}
+	}
+	for _, emb := range Embeds(text) {
+		for _, name := range names {
+			if name != "" && Same(emb.Target, name) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // Rename makes the links to the document named from link to the one named
 // to, keeping their aliases and headings, and reports whether any changed.
 func Rename(text, from, to string) (string, bool) {
+	return RenameMany(text, [][2]string{{from, to}})
+}
+
+// RenameMany rewrites wikilinks and note embeds matching any [from, to] pair in
+// a single pass, keeping their aliases and headings, and reports whether any
+// changed. Earlier pairs take precedence when targets overlap.
+func RenameMany(text string, pairs [][2]string) (string, bool) {
+	var valid [][2]string
+	for _, p := range pairs {
+		if p[0] == "" || p[1] == "" || Same(p[0], p[1]) {
+			continue
+		}
+		valid = append(valid, p)
+	}
+	if len(valid) == 0 || !strings.Contains(text, "[[") {
+		return text, false
+	}
 	links := Links(text)
 	for _, embed := range Embeds(text) {
 		links = append(links, Link{Start: embed.Start + 1, End: embed.End, Target: embed.Target})
@@ -243,7 +283,16 @@ func Rename(text, from, to string) (string, bool) {
 	var b strings.Builder
 	last, changed := 0, false
 	for _, l := range links {
-		if !Same(l.Target, from) {
+		replacement := ""
+		matched := false
+		for _, p := range valid {
+			if Same(l.Target, p[0]) {
+				replacement = p[1]
+				matched = true
+				break
+			}
+		}
+		if !matched {
 			continue
 		}
 		inner := text[l.Start+2 : l.End-2]
@@ -253,7 +302,7 @@ func Rename(text, from, to string) (string, bool) {
 			cut = i
 		}
 		b.WriteString(text[last:l.Start])
-		b.WriteString("[[" + to + inner[cut:] + "]]")
+		b.WriteString("[[" + replacement + inner[cut:] + "]]")
 		last, changed = l.End, true
 	}
 	if !changed {

@@ -380,3 +380,36 @@ func callLiveIPC(ctx context.Context, cfg Config, req ControlRequest) (any, erro
 	}
 	return parsed.Result, nil
 }
+
+// ProbeLiveIPC reports whether a live ArcMD desktop window is currently
+// reachable over local IPC without mutating disk state or creating headless spaces.
+func ProbeLiveIPC(ctx context.Context, cfg Config) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+	ipcPath := agentIPCPath(cfg)
+	if ipcPath == "" {
+		return false
+	}
+	raw, err := os.ReadFile(ipcPath)
+	if err != nil {
+		return false
+	}
+	var info agentIPCInfo
+	if err := json.Unmarshal(raw, &info); err != nil || info.Addr == "" || info.Token == "" {
+		return false
+	}
+	pingCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	defer cancel()
+	httpReq, err := http.NewRequestWithContext(pingCtx, http.MethodGet, "http://"+info.Addr+"/v1/ping", nil)
+	if err != nil {
+		return false
+	}
+	httpReq.Header.Set("Authorization", "Bearer "+info.Token)
+	resp, err := liveIPCClient.Do(httpReq)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
+}

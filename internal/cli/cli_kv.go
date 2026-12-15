@@ -1,4 +1,4 @@
-package main
+package cli
 
 import (
 	"fmt"
@@ -14,6 +14,7 @@ type kvArgs struct {
 	Positional []string
 	Help       bool
 	JSON       bool
+	DryRun     bool
 }
 
 func (a *kvArgs) get(key string) string {
@@ -115,7 +116,18 @@ func parseKVArgs(spec *CommandSpec, args []string) (*kvArgs, error) {
 	}
 
 	flagLookup := map[string]string{
-		"json": "json",
+		"json":    "json",
+		"dry-run": "dry-run",
+		"dryrun":  "dry-run",
+	}
+	setFlag := func(canon string, val bool) {
+		out.Flags[canon] = val
+		switch canon {
+		case "json":
+			out.JSON = val
+		case "dry-run":
+			out.DryRun = val
+		}
 	}
 	if spec != nil {
 		for _, f := range spec.Flags {
@@ -153,10 +165,7 @@ func parseKVArgs(spec *CommandSpec, args []string) (*kvArgs, error) {
 					if err != nil {
 						return nil, fmt.Errorf("invalid boolean for %s=%q", k, v)
 					}
-					out.Flags[canon] = b
-					if canon == "json" {
-						out.JSON = b
-					}
+					setFlag(canon, b)
 					continue
 				}
 				if canon, ok := paramLookup[kl]; ok {
@@ -177,10 +186,7 @@ func parseKVArgs(spec *CommandSpec, args []string) (*kvArgs, error) {
 
 			kl := strings.ToLower(body)
 			if canon, ok := flagLookup[kl]; ok {
-				out.Flags[canon] = true
-				if canon == "json" {
-					out.JSON = true
-				}
+				setFlag(canon, true)
 				continue
 			}
 			if canon, ok := paramLookup[kl]; ok {
@@ -213,10 +219,7 @@ func parseKVArgs(spec *CommandSpec, args []string) (*kvArgs, error) {
 			}
 			if canon, ok := flagLookup[kl]; ok {
 				if b, err := parseBoolToken(v); err == nil {
-					out.Flags[canon] = b
-					if canon == "json" {
-						out.JSON = b
-					}
+					setFlag(canon, b)
 					continue
 				}
 			}
@@ -236,10 +239,7 @@ func parseKVArgs(spec *CommandSpec, args []string) (*kvArgs, error) {
 		// Bare boolean flag (Obsidian style: `open`, `counts`, `todo`, `done`, `json`, ...).
 		kl := strings.ToLower(tok)
 		if canon, ok := flagLookup[kl]; ok {
-			out.Flags[canon] = true
-			if canon == "json" {
-				out.JSON = true
-			}
+			setFlag(canon, true)
 			continue
 		}
 

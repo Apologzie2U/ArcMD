@@ -10,12 +10,17 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
 )
 
-const headlessTrashCmdTimeout = 10 * time.Second
+const (
+	headlessTrashCmdTimeout = 10 * time.Second
+	isolatedTrashMaxAge     = 30 * 24 * time.Hour
+	isolatedTrashMaxEntries = 100
+)
 
 func runHeadlessTrashCmd(name string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), headlessTrashCmdTimeout)
@@ -23,10 +28,86 @@ func runHeadlessTrashCmd(name string, args ...string) ([]byte, error) {
 	return exec.CommandContext(ctx, name, args...).CombinedOutput()
 }
 
+// trashIsolatedHome moves target into $ARCMD_HOME/os-trash when ARCMD_HOME is
+// set so isolated development, automated tests, and sandboxes never pollute
+// the host OS Trash.
+func trashIsolatedHome(target string) (handled bool, err error) {
+	arcmdHome := strings.TrimSpace(os.Getenv("ARCMD_HOME"))
+	if arcmdHome == "" {
+		return false, nil
+	}
+	abs, err := filepath.Abs(target)
+	if err != nil {
+		return true, err
+	}
+	if _, err := os.Lstat(abs); err != nil {
+		return true, err
+	}
+	isolatedTrash := filepath.Join(arcmdHome, "os-trash")
+	if err := os.MkdirAll(isolatedTrash, 0o700); err != nil {
+		return true, err
+	}
+	if dst, err := moveIntoDirUnique(abs, isolatedTrash); err == nil {
+		now := time.Now()
+		_ = os.Chtimes(dst, now, now)
+		pruneIsolatedTrash(isolatedTrash, now, isolatedTrashMaxAge, isolatedTrashMaxEntries)
+		return true, nil
+	} else if !errors.Is(err, syscall.EXDEV) {
+		return true, err
+	}
+	// Cross-device fallback under ARCMD_HOME: ArcMD's 30-day trashbin backup
+	// already stored a copy under ConfigDir/trash, so remove the original
+	// without falling back to the host OS Trash.
+	return true, os.RemoveAll(abs)
+}
+
+func pruneIsolatedTrash(dir string, now time.Time, maxAge time.Duration, maxEntries int) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	type item struct {
+		path    string
+		modTime time.Time
+	}
+	cutoff := now.Add(-maxAge)
+	kept := make([]item, 0, len(entries))
+	for _, ent := range entries {
+		full := filepath.Join(dir, ent.Name())
+		info, err := ent.Info()
+		if err != nil {
+			continue
+		}
+		if maxAge > 0 && info.ModTime().Before(cutoff) {
+			_ = os.RemoveAll(full)
+			continue
+		}
+		kept = append(kept, item{path: full, modTime: info.ModTime()})
+	}
+	if maxEntries <= 0 || len(kept) <= maxEntries {
+		return
+	}
+	slices.SortFunc(kept, func(a, b item) int {
+		if a.modTime.Before(b.modTime) {
+			return -1
+		}
+		if a.modTime.After(b.modTime) {
+			return 1
+		}
+		return strings.Compare(a.path, b.path)
+	})
+	for _, old := range kept[:len(kept)-maxEntries] {
+		_ = os.RemoveAll(old.path)
+	}
+}
+
 // trashItemHeadless moves a file or directory into the operating system's
 // Trash / Recycle Bin without requiring mygo's GUI event loop. It never
 // permanently deletes user files.
 func trashItemHeadless(target string) error {
+	if handled, err := trashIsolatedHome(target); handled {
+		return err
+	}
 	abs, err := filepath.Abs(target)
 	if err != nil {
 		return err
@@ -49,8 +130,7 @@ func trashDarwinHeadless(abs string) error {
 	if err == nil && home != "" {
 		trashDir := filepath.Join(home, ".Trash")
 		if mkErr := os.MkdirAll(trashDir, 0o700); mkErr == nil {
-			err = moveIntoDirUnique(abs, trashDir)
-			if err == nil {
+			if _, err = moveIntoDirUnique(abs, trashDir); err == nil {
 				return nil
 			}
 			if !errors.Is(err, syscall.EXDEV) {
@@ -142,7 +222,7 @@ func trashFreedesktopHeadless(abs string) error {
 	return errors.New("trash: too many colliding names in Trash")
 }
 
-func moveIntoDirUnique(abs, destDir string) error {
+func moveIntoDirUnique(abs, destDir string) (string, error) {
 	base := filepath.Base(abs)
 	ext := filepath.Ext(base)
 	stem := strings.TrimSuffix(base, ext)
@@ -155,7 +235,10 @@ func moveIntoDirUnique(abs, destDir string) error {
 		if _, err := os.Lstat(dst); err == nil {
 			continue
 		}
-		return os.Rename(abs, dst)
+		if err := os.Rename(abs, dst); err != nil {
+			return "", err
+		}
+		return dst, nil
 	}
-	return errors.New("trash: too many colliding names")
+	return "", errors.New("trash: too many colliding names")
 }
