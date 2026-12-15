@@ -1,4 +1,4 @@
-package main
+package cli
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 
 	"github.com/Ciao1019/ArcMD/internal/agentmcp"
@@ -17,6 +18,73 @@ import (
 	"github.com/Ciao1019/ArcMD/internal/i18n"
 	"github.com/Ciao1019/ArcMD/internal/prefs"
 )
+
+// ResolveConfig resolves ArcMD's ConfigDir and DocumentsDir, honoring the
+// ARCMD_HOME isolation override when non-empty.
+func ResolveConfig() (app.Config, error) {
+	if home := os.Getenv("ARCMD_HOME"); home != "" {
+		return app.Config{
+			ConfigDir:    filepath.Join(home, "config"),
+			DocumentsDir: filepath.Join(home, "spaces"),
+		}, nil
+	}
+	return app.DefaultConfig()
+}
+
+// DispatchDesktop handles CLI subcommands and Native Messaging invocations when
+// launched through the desktop binary. It returns handled=false when args are
+// empty or represent plain file paths meant to open the GUI window.
+func DispatchDesktop(args []string, cfg app.Config, stdin io.Reader, stdout, stderr io.Writer) (int, bool) {
+	return dispatchCLI(args, cfg, stdin, stdout, stderr)
+}
+
+// RunStandalone executes the standalone pure-CLI binary. With no arguments it
+// prints the categorized command overview and exits cleanly; unknown commands
+// return exit status 2 without ever attempting to open a GUI window.
+func RunStandalone(args []string, cfg app.Config, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		formatHelpOverview(stdout)
+		return 0
+	}
+	if code, handled := dispatchCLI(args, cfg, stdin, stdout, stderr); handled {
+		return code
+	}
+	if sp, ok := standaloneMissingCommandSpace(args); ok {
+		if sp != "" {
+			fmt.Fprintf(stderr, "arcmd: missing command after space=%q (run `arcmd help` or `arcmd space=%q shell`)\n", sp, sp)
+		} else {
+			fmt.Fprintf(stderr, "arcmd: missing value and command after %q (run `arcmd help`)\n", args[0])
+		}
+		return 2
+	}
+	_, restArgs := extractLeadingSpace(args)
+	cmdName := restArgs[0]
+	if looksLikeDocPath(cmdName) {
+		fmt.Fprintf(stderr, "arcmd: unknown command %q (hint: use `arcmd read %q` to read a document, or `arcmd help`)\n", cmdName, cmdName)
+		return 2
+	}
+	fmt.Fprintf(stderr, "arcmd: unknown command %q (run `arcmd help` for available commands)\n", cmdName)
+	return 2
+}
+
+func standaloneMissingCommandSpace(args []string) (string, bool) {
+	if len(args) == 1 {
+		if _, v, ok := splitLeadingSpaceKV(args[0]); ok {
+			return v, true
+		}
+		switch args[0] {
+		case "--space", "-space", "--vault", "-vault":
+			return "", true
+		}
+	}
+	if len(args) == 2 {
+		switch args[0] {
+		case "--space", "-space", "--vault", "-vault":
+			return args[1], true
+		}
+	}
+	return "", false
+}
 
 func dispatchCLI(args []string, cfg app.Config, stdin io.Reader, stdout, stderr io.Writer) (int, bool) {
 	if len(args) == 0 {
@@ -60,7 +128,7 @@ func dispatchCLI(args []string, cfg app.Config, stdin io.Reader, stdout, stderr 
 		fmt.Fprintln(stdout, agentmcp.FormatGuide(topic))
 		return 0, true
 	case "skill":
-		return runSkill(subArgs, stdout, stderr), true
+		return runSkill(subArgs, cfg, stdout, stderr), true
 	case "space":
 		return runSpace(subArgs, cfg, stdout, stderr), true
 	case "spaces":
@@ -226,6 +294,10 @@ func runClipperCLI(args []string, cfg app.Config, stdout, stderr io.Writer) int 
 				}
 			}
 		}
+		if isFlagSetDryRun(fs) {
+			emitDryRunPreview(cfg, "clipper.install", map[string]any{"bin": binPath, "extensionIDs": extra}, *asJSON, stdout)
+			return 0
+		}
 		res, instErr := clipper.InstallHost(home, cfg.ConfigDir, binPath, extra)
 		if instErr != nil {
 			fmt.Fprintln(stderr, "arcmd clipper install:", instErr)
@@ -247,6 +319,10 @@ func runClipperCLI(args []string, cfg app.Config, stdout, stderr io.Writer) int 
 		asJSON := fs.Bool("json", false, "output JSON")
 		if err := parseFlexible(fs, rest); err != nil {
 			return 2
+		}
+		if isFlagSetDryRun(fs) {
+			emitDryRunPreview(cfg, "clipper.uninstall", nil, *asJSON, stdout)
+			return 0
 		}
 		removed, rmErr := clipper.UninstallHost(home, cfg.ConfigDir)
 		if rmErr != nil {
@@ -270,7 +346,7 @@ func currentBinaryCommand() string {
 	return agentmcp.ResolveBinaryCommand()
 }
 
-func runSkill(args []string, stdout, stderr io.Writer) int {
+func runSkill(args []string, cfg app.Config, stdout, stderr io.Writer) int {
 	sub := "print"
 	rest := args
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
@@ -293,6 +369,10 @@ func runSkill(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 		bin := currentBinaryCommand()
+		if isFlagSetDryRun(fs) {
+			emitDryRunPreview(cfg, "skill.install", map[string]any{"dir": strings.TrimSpace(*dir), "bin": bin}, *asJSON, stdout)
+			return 0
+		}
 		var paths []string
 		if strings.TrimSpace(*dir) != "" {
 			p, err := agentmcp.InstallSkillToDir(*dir, bin)
@@ -341,7 +421,7 @@ func runSpace(args []string, cfg app.Config, stdout, stderr io.Writer) int {
 		if err := parseFlexible(fs, rest); err != nil {
 			return 2
 		}
-		return execAndPrint(cfg, "space.list", nil, *asJSON, stdout, stderr)
+		return execAndPrint(fs, cfg, "space.list", nil, *asJSON, stdout, stderr)
 
 	case "create", "add":
 		fs := flag.NewFlagSet("space create", flag.ContinueOnError)
@@ -373,7 +453,7 @@ func runSpace(args []string, cfg app.Config, stdout, stderr io.Writer) int {
 		if strings.TrimSpace(*color) != "" {
 			params["colors"] = splitComma(*color)
 		}
-		return execAndPrint(cfg, "space.create", params, *asJSON, stdout, stderr)
+		return execAndPrint(fs, cfg, "space.create", params, *asJSON, stdout, stderr)
 
 	case "switch", "use":
 		fs := flag.NewFlagSet("space switch", flag.ContinueOnError)
@@ -386,7 +466,7 @@ func runSpace(args []string, cfg app.Config, stdout, stderr io.Writer) int {
 		if *spaceArg == "" && fs.NArg() > 0 {
 			*spaceArg = strings.Join(fs.Args(), " ")
 		}
-		return execAndPrint(cfg, "space.switch", map[string]any{"space": *spaceArg}, *asJSON, stdout, stderr)
+		return execAndPrint(fs, cfg, "space.switch", map[string]any{"space": *spaceArg}, *asJSON, stdout, stderr)
 
 	case "update", "set":
 		fs := flag.NewFlagSet("space update", flag.ContinueOnError)
@@ -425,7 +505,7 @@ func runSpace(args []string, cfg app.Config, stdout, stderr io.Writer) int {
 		if *attachments != "\x00" {
 			params["attachmentsDir"] = *attachments
 		}
-		return execAndPrint(cfg, "space.update", params, *asJSON, stdout, stderr)
+		return execAndPrint(fs, cfg, "space.update", params, *asJSON, stdout, stderr)
 
 	case "remove", "rm":
 		fs := flag.NewFlagSet("space remove", flag.ContinueOnError)
@@ -438,7 +518,7 @@ func runSpace(args []string, cfg app.Config, stdout, stderr io.Writer) int {
 		if *spaceArg == "" && fs.NArg() > 0 {
 			*spaceArg = strings.Join(fs.Args(), " ")
 		}
-		return execAndPrint(cfg, "space.remove", map[string]any{"space": *spaceArg}, *asJSON, stdout, stderr)
+		return execAndPrint(fs, cfg, "space.remove", map[string]any{"space": *spaceArg}, *asJSON, stdout, stderr)
 
 	default:
 		fmt.Fprintf(stderr, "arcmd space: unknown subcommand %q\n", sub)
@@ -466,7 +546,7 @@ func runDoc(args []string, cfg app.Config, stdin io.Reader, stdout, stderr io.Wr
 		if *dir == "" && fs.NArg() > 0 {
 			*dir = fs.Arg(0)
 		}
-		return execAndPrint(cfg, "doc.list", map[string]any{
+		return execAndPrint(fs, cfg, "doc.list", map[string]any{
 			"space": *spaceArg,
 			"dir":   *dir,
 			"kind":  *kind,
@@ -494,7 +574,7 @@ func runDoc(args []string, cfg app.Config, stdin io.Reader, stdout, stderr io.Wr
 			}
 		}
 		query := strings.TrimSpace(strings.Join(fs.Args(), " "))
-		return execAndPrint(cfg, "doc.search", map[string]any{
+		return execAndPrint(fs, cfg, "doc.search", map[string]any{
 			"space":   *spaceArg,
 			"query":   query,
 			"mode":    m,
@@ -521,17 +601,22 @@ func runDoc(args []string, cfg app.Config, stdin io.Reader, stdout, stderr io.Wr
 		if *docPath == "" && fs.NArg() > 0 {
 			*docPath = strings.Join(fs.Args(), " ")
 		}
+		readParams := map[string]any{
+			"space":           *spaceArg,
+			"path":            *docPath,
+			"startLine":       *from,
+			"endLine":         *to,
+			"withLineNumbers": *lines,
+			"includeOutline":  *outline,
+			"includeLinks":    *links,
+		}
+		if isFlagSetDryRun(fs) {
+			emitDryRunPreview(cfg, "doc.read", readParams, *asJSON, stdout)
+			return 0
+		}
 		res, _, err := app.ExecuteControl(context.Background(), cfg, app.ControlRequest{
 			Action: "doc.read",
-			Params: mustJSON(map[string]any{
-				"space":           *spaceArg,
-				"path":            *docPath,
-				"startLine":       *from,
-				"endLine":         *to,
-				"withLineNumbers": *lines,
-				"includeOutline":  *outline,
-				"includeLinks":    *links,
-			}),
+			Params: mustJSON(readParams),
 		})
 		if err != nil {
 			fmt.Fprintln(stderr, "arcmd:", err)
@@ -636,7 +721,7 @@ func runDoc(args []string, cfg app.Config, stdin io.Reader, stdout, stderr io.Wr
 			}
 			params["frontmatter"] = fm
 		}
-		return execAndPrint(cfg, "doc.create", params, *asJSON, stdout, stderr)
+		return execAndPrint(fs, cfg, "doc.create", params, *asJSON, stdout, stderr)
 
 	case "edit", "write", "append", "prepend", "patch":
 		fs := flag.NewFlagSet("doc edit", flag.ContinueOnError)
@@ -703,7 +788,7 @@ func runDoc(args []string, cfg app.Config, stdin io.Reader, stdout, stderr io.Wr
 			}
 			params["frontmatter"] = fm
 		}
-		return execAndPrint(cfg, "doc.edit", params, *asJSON, stdout, stderr)
+		return execAndPrint(fs, cfg, "doc.edit", params, *asJSON, stdout, stderr)
 
 	case "organize", "open", "mkdir", "rename", "move", "pin", "unpin", "favorite", "unfavorite":
 		fs := flag.NewFlagSet("doc organize", flag.ContinueOnError)
@@ -728,7 +813,7 @@ func runDoc(args []string, cfg app.Config, stdin io.Reader, stdout, stderr io.Wr
 				*newName = strings.Join(fs.Args()[1:], " ")
 			}
 		}
-		return execAndPrint(cfg, "doc.organize", map[string]any{
+		return execAndPrint(fs, cfg, "doc.organize", map[string]any{
 			"space":   *spaceArg,
 			"op":      *op,
 			"path":    *docPath,
@@ -757,7 +842,7 @@ func runDoc(args []string, cfg app.Config, stdin io.Reader, stdout, stderr io.Wr
 		if *docPath == "" && fs.NArg() > 0 {
 			*docPath = strings.Join(fs.Args(), " ")
 		}
-		return execAndPrint(cfg, "doc.delete", map[string]any{
+		return execAndPrint(fs, cfg, "doc.delete", map[string]any{
 			"space":   *spaceArg,
 			"op":      *op,
 			"path":    *docPath,
@@ -839,7 +924,7 @@ func runBoard(args []string, cfg app.Config, stdin io.Reader, stdout, stderr io.
 		if elems != nil {
 			params["elements"] = elems
 		}
-		return execAndPrint(cfg, "whiteboard.write", params, *asJSON, stdout, stderr)
+		return execAndPrint(fs, cfg, "whiteboard.write", params, *asJSON, stdout, stderr)
 
 	default:
 		fmt.Fprintf(stderr, "arcmd board: unknown subcommand %q (use read or write)\n", sub)
@@ -866,7 +951,7 @@ func runDB(args []string, cfg app.Config, stdin io.Reader, stdout, stderr io.Wri
 		if *dbPath == "" && fs.NArg() > 0 {
 			*dbPath = strings.Join(fs.Args(), " ")
 		}
-		return execAndPrint(cfg, "database.schema", map[string]any{
+		return execAndPrint(fs, cfg, "database.schema", map[string]any{
 			"space": *spaceArg,
 			"op":    "inspect",
 			"path":  *dbPath,
@@ -934,7 +1019,7 @@ func runDB(args []string, cfg app.Config, stdin io.Reader, stdout, stderr io.Wri
 				params["overwrite"] = true
 			}
 		}
-		return execAndPrint(cfg, "database.schema", params, *asJSON, stdout, stderr)
+		return execAndPrint(fs, cfg, "database.schema", params, *asJSON, stdout, stderr)
 
 	case "add-prop", "update-prop", "delete-prop":
 		fs := flag.NewFlagSet("db "+sub, flag.ContinueOnError)
@@ -974,7 +1059,7 @@ func runDB(args []string, cfg app.Config, stdin io.Reader, stdout, stderr io.Wri
 				propObj["type"] = "text"
 			}
 		}
-		return execAndPrint(cfg, "database.schema", map[string]any{
+		return execAndPrint(fs, cfg, "database.schema", map[string]any{
 			"space":    *spaceArg,
 			"op":       opMap[sub],
 			"path":     *dbPath,
@@ -1027,7 +1112,7 @@ func runDB(args []string, cfg app.Config, stdin io.Reader, stdout, stderr io.Wri
 				viewObj["type"] = "table"
 			}
 		}
-		return execAndPrint(cfg, "database.schema", map[string]any{
+		return execAndPrint(fs, cfg, "database.schema", map[string]any{
 			"space":      *spaceArg,
 			"op":         opMap[sub],
 			"path":       *dbPath,
@@ -1089,7 +1174,7 @@ func runDB(args []string, cfg app.Config, stdin io.Reader, stdout, stderr io.Wri
 		} else if *body != "\x00" {
 			params["body"] = *body
 		}
-		return execAndPrint(cfg, "database.records", params, *asJSON, stdout, stderr)
+		return execAndPrint(fs, cfg, "database.records", params, *asJSON, stdout, stderr)
 
 	default:
 		fmt.Fprintf(stderr, "arcmd db: unknown subcommand %q\n", sub)
@@ -1097,7 +1182,11 @@ func runDB(args []string, cfg app.Config, stdin io.Reader, stdout, stderr io.Wri
 	}
 }
 
-func execAndPrint(cfg app.Config, action string, params any, asJSON bool, stdout, stderr io.Writer) int {
+func execAndPrint(fs *flag.FlagSet, cfg app.Config, action string, params any, asJSON bool, stdout, stderr io.Writer) int {
+	if isFlagSetDryRun(fs) {
+		emitDryRunPreview(cfg, action, params, asJSON, stdout)
+		return 0
+	}
 	res, live, err := app.ExecuteControl(context.Background(), cfg, app.ControlRequest{
 		Action: action,
 		Params: mustJSON(params),
@@ -1117,7 +1206,7 @@ func execAndPrint(cfg app.Config, action string, params any, asJSON bool, stdout
 			return 0
 		}
 	}
-	writeJSON(stdout, res)
+	writeJSON(stdout, map[string]any{"ok": true, "liveWindow": live, "result": res})
 	return 0
 }
 
@@ -1149,9 +1238,20 @@ type boolFlag interface {
 	IsBoolFlag() bool
 }
 
+func isFlagSetDryRun(fs *flag.FlagSet) bool {
+	if fs == nil {
+		return false
+	}
+	f := fs.Lookup("dry-run")
+	return f != nil && f.Value.String() == "true"
+}
+
 // parseFlexible allows flags to appear either before or after positional
 // arguments, matching how local CLI agents invoke subcommands.
 func parseFlexible(fs *flag.FlagSet, args []string) error {
+	if fs != nil && fs.Lookup("dry-run") == nil {
+		fs.Bool("dry-run", false, "preview action without modifying files or window")
+	}
 	var flags []string
 	var pos []string
 	for i := 0; i < len(args); i++ {

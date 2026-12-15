@@ -45,7 +45,7 @@ func resolveBinaryCommand(
 	if err != nil || strings.TrimSpace(lp) == "" {
 		return resolved
 	}
-	if sameBinaryPath(lp, resolved, evalSymlinks) {
+	if sameBinaryPath(lp, resolved, evalSymlinks) || sameBinaryPath(lp, exe, evalSymlinks) {
 		return "arcmd"
 	}
 	return resolved
@@ -79,6 +79,17 @@ func resolveBinaryPath(exe string) string {
 		strings.HasSuffix(slash, ".test") ||
 		strings.HasSuffix(slash, ".test.exe") {
 		return "arcmd"
+	}
+	base := filepath.Base(exe)
+	companion := "arcmd-cli"
+	if strings.HasSuffix(strings.ToLower(base), ".exe") {
+		companion = "arcmd-cli.exe"
+	}
+	if !strings.EqualFold(base, companion) {
+		cand := filepath.Join(filepath.Dir(exe), companion)
+		if fi, err := os.Stat(cand); err == nil && !fi.IsDir() {
+			return cand
+		}
 	}
 	return exe
 }
@@ -238,6 +249,7 @@ fi
 ArcMD also supports Obsidian-style ` + "`key=value`" + ` syntax (` + "`arcmd [space=\"Name\"] <command> [key=value ...] [flags]`" + `, bare flags like ` + "`json`" + ` / ` + "`open`" + ` / ` + "`todo`" + ` / ` + "`counts`" + `, plus interactive TUI via ` + "`arcmd shell`" + `):
 ` + "```sh" + `
 arcmd help                                         # Categorized command overview (or: help <command>)
+arcmd schema [command]                             # Machine-readable JSON parameter schema for AI agents
 arcmd version                                      # Version, runtime, live/offline mode
 arcmd spaces                                       # List Spaces (* marks active)
 arcmd space="研发规范" files kind=markdown          # List Markdown docs in a Space
@@ -249,6 +261,8 @@ arcmd backlinks file="架构设计.md"                  # Incoming backlinks & s
 arcmd unresolved                                   # Broken [[wikilinks]]
 arcmd orphans                                      # Notes with zero backlinks
 arcmd property:set file="Q4 规划.md" name=status value=active
+arcmd move file="草稿.md" to="归档" --dry-run       # Preview any mutating command without modifying files
+arcmd ctl doc.comments.list '{"path":"Q4 规划.md"}' # Low-level control bus escape hatch (ctl --list)
 arcmd history:diff file="Q4 规划.md"                # Unified diff vs latest snapshot
 arcmd export file="Q4 规划.md" format=pdf out="/tmp/q4.pdf"
 arcmd cli status                                   # Check/manage PATH registration (cli install|uninstall)

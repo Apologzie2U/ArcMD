@@ -374,11 +374,17 @@ func (b *Board) RestoreViewport(panX, panY, zoom float32) {
 
 // RewriteWikiLinks updates [[from]] links across elements, recording an undo step.
 func (b *Board) RewriteWikiLinks(from, to string) bool {
-	if b == nil || b.Scene == nil {
+	return b.RewriteWikiLinkPairs([][2]string{{from, to}})
+}
+
+// RewriteWikiLinkPairs updates wikilinks matching any [from, to] pair across
+// elements in a single undo step.
+func (b *Board) RewriteWikiLinkPairs(pairs [][2]string) bool {
+	if b == nil || b.Scene == nil || len(pairs) == 0 {
 		return false
 	}
 	before := b.Scene.Clone()
-	if !b.Scene.RewriteWikiLinks(from, to) {
+	if !b.Scene.RewriteWikiLinkPairs(pairs) {
 		return false
 	}
 	b.History.Record(before)

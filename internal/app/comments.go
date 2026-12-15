@@ -937,11 +937,15 @@ func formatCommentTime(t, now time.Time) string {
 
 func commentAuthorDisplay(reply comments.Reply) string {
 	author := strings.TrimSpace(reply.Author)
-	if reply.Source == "mcp" {
-		if author == "" || author == "agent" {
-			return "Agent"
+	if reply.Source == "mcp" || reply.Source == "cli" {
+		prefix := "Agent"
+		if reply.Source == "cli" {
+			prefix = "CLI"
 		}
-		return "Agent · " + author
+		if author == "" || author == "agent" {
+			return prefix
+		}
+		return prefix + " · " + author
 	}
 	switch strings.TrimSpace(author) {
 	case "", "me":
@@ -1248,7 +1252,7 @@ func (a *App) commentThreadView(d *document, threadID string, inPopover bool, pa
 					ui.Column().Key("comment-reply:" + reply.ID).Style(s.Gap(0)).Children(func() {
 						// Author header row.
 						ui.Row().Style(s.Gap(7), s.Align(s.Center), s.MinHeight(22)).Children(func() {
-							if reply.Source == "mcp" {
+							if reply.Source == "mcp" || reply.Source == "cli" {
 								commentAvatar("agent", pal)
 							} else {
 								commentAvatar(reply.Author, pal)

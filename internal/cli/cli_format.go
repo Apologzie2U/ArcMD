@@ -1,4 +1,4 @@
-package main
+package cli
 
 import (
 	"encoding/json"
@@ -160,9 +160,9 @@ func formatHelpOverview(w io.Writer) {
 	fmt.Fprintln(w, "ArcMD CLI — Native rich-document workspace & knowledge base")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Usage:")
-	fmt.Fprintln(w, "  arcmd [file.md ...]                               Open ArcMD desktop app")
 	fmt.Fprintln(w, "  arcmd [space=\"Name\"] <command> [key=value ...]    Run a CLI command (live IPC or offline)")
-	fmt.Fprintln(w, "  arcmd shell                                       Launch interactive TUI shell")
+	fmt.Fprintln(w, "  arcmd shell                                       Launch interactive TUI shell (aliases: tui, -i)")
+	fmt.Fprintln(w, "  arcmd schema [command]                            Print JSON schema for AI agents & tooling")
 	fmt.Fprintln(w)
 
 	cmds := allCommands()
@@ -185,8 +185,9 @@ func formatHelpOverview(w io.Writer) {
 	}
 	fmt.Fprintln(w, "Tips:")
 	fmt.Fprintln(w, "  • Pass `json` or `format=json` (or `--json`) to any command for structured JSON output.")
+	fmt.Fprintln(w, "  • Pass `--dry-run` (or `dry-run`) to preview mutating commands without modifying files.")
 	fmt.Fprintln(w, "  • Use `space=\"Name\"` before or after a command to target a specific Space.")
-	fmt.Fprintln(w, "  • Run `arcmd help <command>` for detailed parameters, flags, and examples.")
+	fmt.Fprintln(w, "  • Run `arcmd help <command>` or `arcmd schema <command>` for detailed parameters.")
 }
 
 func formatCommandHelp(w io.Writer, spec *CommandSpec) {

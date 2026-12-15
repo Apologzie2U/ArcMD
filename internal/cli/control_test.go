@@ -1,4 +1,4 @@
-package main
+package cli
 
 import (
 	"bytes"
@@ -43,11 +43,28 @@ func TestLocalAgentCLISubcommandsAndMCP(t *testing.T) {
 	}
 
 	// 2. Doc create with stdin + flexible flag ordering after positional path.
+	assertEnvelope := func(label, raw string) {
+		t.Helper()
+		var env map[string]any
+		if err := json.Unmarshal([]byte(raw), &env); err != nil {
+			t.Fatalf("%s invalid JSON: %v\n%s", label, err, raw)
+		}
+		if ok, _ := env["ok"].(bool); !ok {
+			t.Fatalf("%s missing ok=true envelope: %s", label, raw)
+		}
+		if _, hasLive := env["liveWindow"]; !hasLive {
+			t.Fatalf("%s missing liveWindow in envelope: %s", label, raw)
+		}
+		if _, hasRes := env["result"]; !hasRes {
+			t.Fatalf("%s missing result in envelope: %s", label, raw)
+		}
+	}
 	richBody := "# 迭代周报\n\n> [!IMPORTANT]\n> 核心目标：<mark>零延迟体验</mark> 与 <span style=\"border-bottom:1.5px solid #D83931\" data-mark=\"box\" data-mark-color=\"red\">高可靠持久化</span>。\n\n## 进展\n\n- 初版完成\n"
-	_, errStr, code = runTestCLI(t, cfg, richBody, "doc", "create", "Weekly/周报.md", "-space", "工程笔记", "-icon", "📅", "-stdin")
+	docCreateOut, errStr, code := runTestCLI(t, cfg, richBody, "doc", "create", "Weekly/周报.md", "-space", "工程笔记", "-icon", "📅", "-stdin")
 	if code != 0 {
 		t.Fatalf("doc create failed (%d): %s", code, errStr)
 	}
+	assertEnvelope("doc create", docCreateOut)
 
 	_, errStr, code = runTestCLI(t, cfg, "- 接入 MCP 与 CLI", "doc", "append", "Weekly/周报.md", "-space", "工程笔记", "-heading", "## 进展", "-stdin")
 	if code != 0 {
@@ -69,21 +86,24 @@ func TestLocalAgentCLISubcommandsAndMCP(t *testing.T) {
 
 	// 3. Whiteboard CLI (-mermaid + -embed).
 	mermaidSrc := "flowchart LR\n  U[Agent] --> A[ArcMD]"
-	_, errStr, code = runTestCLI(t, cfg, mermaidSrc, "board", "write", "-space", "工程笔记", "-path", "Weekly/assets/flow.excalidraw.svg", "-embed", "Weekly/周报.md", "-mermaid")
+	boardOut, errStr, code := runTestCLI(t, cfg, mermaidSrc, "board", "write", "-space", "工程笔记", "-path", "Weekly/assets/flow.excalidraw.svg", "-embed", "Weekly/周报.md", "-mermaid")
 	if code != 0 {
 		t.Fatalf("board write failed (%d): %s", code, errStr)
 	}
+	assertEnvelope("board write", boardOut)
 
 	// 4. Database CLI (create, add-record, query).
 	dbSpec := `{"title":"版本排期","properties":[{"name":"状态","type":"status"},{"name":"进度","type":"number"}]}`
-	_, errStr, code = runTestCLI(t, cfg, dbSpec, "db", "create", "排期表.db.md", "-space", "工程笔记", "-spec-stdin")
+	dbCreateOut, errStr, code := runTestCLI(t, cfg, dbSpec, "db", "create", "排期表.db.md", "-space", "工程笔记", "-spec-stdin")
 	if code != 0 {
 		t.Fatalf("db create failed (%d): %s", code, errStr)
 	}
-	_, errStr, code = runTestCLI(t, cfg, "", "db", "add-record", "-space", "工程笔记", "-db", "排期表.db.md", "-title", "v0.4 发布", "-fields", `{"状态":"进行中","进度":80}`)
+	assertEnvelope("db create", dbCreateOut)
+	dbAddOut, errStr, code := runTestCLI(t, cfg, "", "db", "add-record", "-space", "工程笔记", "-db", "排期表.db.md", "-title", "v0.4 发布", "-fields", `{"状态":"进行中","进度":80}`)
 	if code != 0 {
 		t.Fatalf("db add-record failed (%d): %s", code, errStr)
 	}
+	assertEnvelope("db add-record", dbAddOut)
 	qOut, errStr, code := runTestCLI(t, cfg, "", "db", "query", "排期表.db.md", "-space", "工程笔记")
 	if code != 0 || !strings.Contains(qOut, "v0.4 发布") {
 		t.Fatalf("db query failed (%d): out=%s err=%s", code, qOut, errStr)

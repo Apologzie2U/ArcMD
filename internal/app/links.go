@@ -458,22 +458,119 @@ func (a *App) relink(from, to string, allowed map[string]bool) {
 	if wiki.Same(from, to) || from == "" || to == "" {
 		return
 	}
-	rename := func(s string) string {
-		out, _ := wiki.Rename(s, from, to)
-		return out
+	pairsBySpace := map[string][][2]string{}
+	for spaceID, ok := range allowed {
+		if ok {
+			pairsBySpace[spaceID] = [][2]string{{from, to}}
+		}
+	}
+	if len(pairsBySpace) == 0 {
+		return
+	}
+	a.relinkSpacePairs(pairsBySpace, to)
+}
+
+// relinkDoc updates wikilinks and note embeds referencing the document moved or
+// renamed from fromRel to toRel within sp. Path-based links (such as
+// [[Notes/Ref]] and [[Notes/Ref.md]]) are rewritten in sp and in any allowed
+// space that does not contain its own file at fromRel; bare title links
+// ([[Ref]]) follow titleAllowed to preserve same-title disambiguation.
+func (a *App) relinkDoc(sp *space.Space, fromRel, toRel string, titleAllowed map[string]bool) {
+	if sp == nil || fromRel == "" || toRel == "" || fromRel == toRel {
+		return
+	}
+	fromTitle := vault.Title(fromRel)
+	toTitle := vault.Title(toRel)
+	fromNoExt := strings.TrimSuffix(fromRel, vault.FileExt(fromRel))
+	toNoExt := strings.TrimSuffix(toRel, vault.FileExt(toRel))
+
+	var pathPairs [][2]string
+	addPathPair := func(from, to string) {
+		if from == "" || to == "" || wiki.Same(from, to) {
+			return
+		}
+		for _, p := range pathPairs {
+			if wiki.Same(p[0], from) {
+				return
+			}
+		}
+		pathPairs = append(pathPairs, [2]string{from, to})
+	}
+	if strings.Contains(fromNoExt, "/") || strings.Contains(toNoExt, "/") {
+		addPathPair(fromNoExt, toNoExt)
+	}
+	if vault.FileExt(fromRel) != "" {
+		addPathPair(fromRel, toRel)
+	}
+
+	hasTitleChange := fromTitle != "" && toTitle != "" && !wiki.Same(fromTitle, toTitle)
+
+	pairsBySpace := map[string][][2]string{}
+	addSpacePair := func(spaceID, from, to string) {
+		if from == "" || to == "" || wiki.Same(from, to) {
+			return
+		}
+		for _, p := range pairsBySpace[spaceID] {
+			if wiki.Same(p[0], from) {
+				return
+			}
+		}
+		pairsBySpace[spaceID] = append(pairsBySpace[spaceID], [2]string{from, to})
+	}
+
+	for _, p := range pathPairs {
+		addSpacePair(sp.ID, p[0], p[1])
+	}
+	for spaceID, ok := range titleAllowed {
+		if !ok {
+			continue
+		}
+		if spaceID != sp.ID {
+			if other := a.state.Get(spaceID); other != nil && !a.exists(other, fromRel) {
+				for _, p := range pathPairs {
+					addSpacePair(spaceID, p[0], p[1])
+				}
+			}
+		}
+		if hasTitleChange {
+			addSpacePair(spaceID, fromTitle, toTitle)
+		}
+	}
+	if len(pairsBySpace) == 0 {
+		return
+	}
+	a.relinkSpacePairs(pairsBySpace, toTitle)
+}
+
+func (a *App) relinkSpacePairs(pairsBySpace map[string][][2]string, displayTo string) {
+	if len(pairsBySpace) == 0 {
+		return
+	}
+	namesBySpace := make(map[string][]string, len(pairsBySpace))
+	for spaceID, pairs := range pairsBySpace {
+		names := make([]string, 0, len(pairs))
+		for _, p := range pairs {
+			names = append(names, p[0])
+		}
+		namesBySpace[spaceID] = names
 	}
 	changed := 0
 	resident := map[place]bool{}
 	for _, d := range a.residentDocuments() {
 		resident[place{d.space.ID, d.rel}] = true
-		if allowed[d.space.ID] && d.loadErr == nil && !d.isDatabase() && wiki.LinksTo(d.plainText(), from) {
+		pairs := pairsBySpace[d.space.ID]
+		if len(pairs) > 0 && d.loadErr == nil && !d.isDatabase() && wiki.ReferencesAny(d.plainText(), namesBySpace[d.space.ID]...) {
 			if d.isWhiteboard() {
-				if !d.boardReadOnly && d.board.RewriteWikiLinks(from, to) {
+				if !d.boardReadOnly && d.board.RewriteWikiLinkPairs(pairs) {
 					changed++
 				}
 			} else {
 				if d.sourceHasPendingEdits() {
 					d.syncSourceToModel()
+				}
+				rename := func(s string) string {
+					out, _ := wiki.RenameMany(s, pairs)
+					return out
 				}
 				if d.ed.Engine.MapText(rename) {
 					if d.source {
@@ -487,7 +584,7 @@ func (a *App) relink(from, to string, allowed map[string]bool) {
 	var files []place
 	seenFile := map[place]bool{}
 	a.eachDoc(func(sp *space.Space, n *vault.Node) bool {
-		if allowed[sp.ID] {
+		if len(pairsBySpace[sp.ID]) > 0 {
 			p := place{sp.ID, n.Path}
 			seenFile[p] = true
 			files = append(files, p)
@@ -495,7 +592,7 @@ func (a *App) relink(from, to string, allowed map[string]bool) {
 		return true
 	})
 	for _, sp := range a.state.Spaces {
-		if !allowed[sp.ID] || sp.IsExternal() {
+		if len(pairsBySpace[sp.ID]) == 0 || sp.IsExternal() {
 			continue
 		}
 		if docs, err := vault.List(sp.Root); err == nil {
@@ -513,21 +610,27 @@ func (a *App) relink(from, to string, allowed map[string]bool) {
 			continue
 		}
 		sp := a.state.Get(file.space)
+		pairs := pairsBySpace[file.space]
+		names := namesBySpace[file.space]
 		text, err := readFile(sp, file.rel)
-		if err != nil || (!vault.IsWhiteboard(file.rel) && !wiki.LinksTo(text, from)) {
+		if err != nil || (!vault.IsWhiteboard(file.rel) && !wiki.ReferencesAny(text, names...)) {
 			continue
 		}
 		d := a.openDoc(sp, file.rel, text, false)
 		if d.loadErr != nil {
 			continue
 		}
-		if vault.IsWhiteboard(file.rel) && !wiki.LinksTo(d.plainText(), from) {
+		if vault.IsWhiteboard(file.rel) && !wiki.ReferencesAny(d.plainText(), names...) {
 			continue
 		}
 		var ok bool
 		if d.isWhiteboard() {
-			ok = d.board.RewriteWikiLinks(from, to)
+			ok = d.board.RewriteWikiLinkPairs(pairs)
 		} else {
+			rename := func(s string) string {
+				out, _ := wiki.RenameMany(s, pairs)
+				return out
+			}
 			ok = d.ed.Engine.MapText(rename)
 		}
 		if !ok {
@@ -542,7 +645,7 @@ func (a *App) relink(from, to string, allowed map[string]bool) {
 
 	if changed > 0 {
 		a.refreshSearch()
-		a.notify("已更新 %d 篇文档中指向「%s」的链接。", changed, to)
+		a.notify("已更新 %d 篇文档中指向「%s」的链接。", changed, displayTo)
 	}
 }
 

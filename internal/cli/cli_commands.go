@@ -1,4 +1,4 @@
-package main
+package cli
 
 import (
 	"context"
@@ -125,10 +125,18 @@ func runRegisteredCommand(spec *CommandSpec, rawArgs []string, leadSpace string,
 		rawArgs: rawArgs,
 		spec:    spec,
 	}
-	return spec.Handler(ctx)
+	code := spec.Handler(ctx)
+	if code == dryRunDoneCode {
+		return 0
+	}
+	return code
 }
 
 func execControlAction(ctx cliExecContext, action string, params any) (any, bool, int) {
+	if ctx.kv != nil && ctx.kv.DryRun {
+		live := emitDryRunPreview(ctx.cfg, action, params, ctx.kv.JSON, ctx.stdout)
+		return nil, live, dryRunDoneCode
+	}
 	res, live, err := app.ExecuteControl(context.Background(), ctx.cfg, app.ControlRequest{
 		Action: action,
 		Params: mustJSON(params),
@@ -239,6 +247,10 @@ func handleCLIInstallCmd(sub string) func(ctx cliExecContext) int {
 			return 0
 		case "install":
 			bin := strings.TrimSpace(ctx.kv.get("bin"))
+			if ctx.kv.DryRun {
+				emitDryRunPreview(ctx.cfg, "cli.install", map[string]any{"bin": bin, "dir": opts.TargetDir, "force": opts.Force}, ctx.kv.JSON, ctx.stdout)
+				return 0
+			}
 			info, err := cliinstall.Install(bin, opts)
 			if err != nil {
 				fmt.Fprintln(ctx.stderr, "arcmd cli install:", err)
@@ -251,6 +263,10 @@ func handleCLIInstallCmd(sub string) func(ctx cliExecContext) int {
 			formatCLIInstallOutput(ctx.stdout, info)
 			return 0
 		case "uninstall":
+			if ctx.kv.DryRun {
+				emitDryRunPreview(ctx.cfg, "cli.uninstall", map[string]any{"dir": opts.TargetDir, "force": opts.Force}, ctx.kv.JSON, ctx.stdout)
+				return 0
+			}
 			info, err := cliinstall.Uninstall(opts)
 			if err != nil {
 				fmt.Fprintln(ctx.stderr, "arcmd cli uninstall:", err)
@@ -1536,6 +1552,17 @@ func buildCLIRegistry() []CommandSpec {
 			Handler:     handleHelp,
 		},
 		{
+			Name:        "schema",
+			Category:    "General",
+			Summary:     "Print machine-readable JSON schema for one command, action, or all commands",
+			Usage:       "schema [command|action]",
+			Params:      []ParamSpec{{Name: "command", Aliases: []string{"action", "name"}, ValueHint: "<command|action>", Complete: "command", Description: "Command or control action to inspect"}},
+			Positional:  []string{"command"},
+			Examples:    []string{"arcmd schema", "arcmd schema property:set", "arcmd schema doc.comments.create"},
+			NoSpaceHint: true,
+			Handler:     handleSchema,
+		},
+		{
 			Name:        "status",
 			Category:    "General",
 			Summary:     "Show version, live/offline mode, active Space, and open document",
@@ -2610,6 +2637,27 @@ func buildCLIRegistry() []CommandSpec {
 			Examples: []string{`ARCMD_AI_KEY=sk-xxx arcmd ask -space Work "Why was the release delayed?"`},
 		},
 		{
+			Name:     "doc",
+			Aliases:  []string{"docs"},
+			Category: "ArcMD Exclusives",
+			Summary:  "Grouped Unix-flag document subcommands (list, search, read, create, edit, organize, delete)",
+			Usage:    "doc <list|search|read|create|daily|edit|organize|open|mkdir|rename|move|pin|unpin|favorite|unfavorite|delete|trash-list|restore> [flags]",
+			Examples: []string{
+				`arcmd doc create -space Work -path "Docs/Spec.md" -content "# Spec"`,
+				`arcmd doc edit -space Work -mode patch -old "Draft" -new "Final" "Docs/Spec.md"`,
+			},
+		},
+		{
+			Name:     "space",
+			Category: "ArcMD Exclusives",
+			Summary:  "Grouped Unix-flag Space subcommands (list, create, switch, update, remove)",
+			Usage:    "space <list|create|switch|update|remove> [flags]",
+			Examples: []string{
+				`arcmd space list -json`,
+				`arcmd space create -name "Work" -color "#245BDB" -switch`,
+			},
+		},
+		{
 			Name:     "db",
 			Aliases:  []string{"database"},
 			Category: "ArcMD Exclusives",
@@ -2666,6 +2714,29 @@ func buildCLIRegistry() []CommandSpec {
 			Positional:  []string{"topic"},
 			Examples:    []string{"arcmd format-guide", "arcmd format-guide tables"},
 			NoSpaceHint: true,
+		},
+		{
+			Name:     "ctl",
+			Aliases:  []string{"api"},
+			Category: "ArcMD Exclusives",
+			Summary:  "Invoke any low-level ArcMD control bus action with JSON parameters",
+			Usage:    "ctl <action|--list> [params=<json>] [stdin] [--dry-run]",
+			Params: []ParamSpec{
+				{Name: "action", ValueHint: "<action>", Description: "Control action name (e.g. doc.comments.list, status)"},
+				{Name: "params", Aliases: []string{"data", "payload"}, ValueHint: "<json>", Description: "JSON object of control parameters"},
+			},
+			Flags: []FlagSpec{
+				{Name: "list", Aliases: []string{"ls"}, Description: "List all available low-level control actions"},
+				{Name: "stdin", Description: "Read JSON parameters from stdin"},
+				{Name: "json", Description: "Output structured JSON"},
+			},
+			Positional: []string{"action", "params"},
+			Examples: []string{
+				"arcmd ctl --list",
+				`arcmd ctl doc.comments.list '{"path":"Spec.md"}'`,
+				`arcmd space="Work" ctl doc.comments.create '{"path":"Spec.md","quote":"Draft","body":"Review this"}' --dry-run`,
+			},
+			Handler: handleControlRaw,
 		},
 	}
 }

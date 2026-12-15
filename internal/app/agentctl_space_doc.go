@@ -1565,7 +1565,7 @@ func (a *App) ctlDocOrganize(raw []byte) (any, error) {
 		if to != rel {
 			a.moved(sp, rel, to)
 			if vault.IsDocument(rel) {
-				a.relink(vault.Title(rel), vault.Title(to), sources)
+				a.relinkDoc(sp, rel, to, sources)
 			}
 		} else {
 			a.reopenResidentPDFs(sp, rel)

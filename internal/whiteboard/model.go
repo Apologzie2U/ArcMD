@@ -1000,7 +1000,13 @@ func (s *Scene) Tags() []string {
 
 // RewriteWikiLinks renames [[from]] links across all elements' Text and Link fields.
 func (s *Scene) RewriteWikiLinks(from, to string) bool {
-	if s == nil || wiki.Same(from, to) || from == "" || to == "" {
+	return s.RewriteWikiLinkPairs([][2]string{{from, to}})
+}
+
+// RewriteWikiLinkPairs renames wikilinks matching any [from, to] pair in a
+// single pass across all elements' Text and Link fields.
+func (s *Scene) RewriteWikiLinkPairs(pairs [][2]string) bool {
+	if s == nil || len(pairs) == 0 {
 		return false
 	}
 	changed := false
@@ -1008,12 +1014,12 @@ func (s *Scene) RewriteWikiLinks(from, to string) bool {
 		if el == nil {
 			continue
 		}
-		if next, ok := wiki.Rename(el.Text, from, to); ok {
+		if next, ok := wiki.RenameMany(el.Text, pairs); ok {
 			el.Text = next
 			el.Version++
 			changed = true
 		}
-		if next, ok := wiki.Rename(el.Link, from, to); ok {
+		if next, ok := wiki.RenameMany(el.Link, pairs); ok {
 			el.Link = next
 			el.Version++
 			changed = true

@@ -1,4 +1,4 @@
-package main
+package cli
 
 import (
 	"fmt"
@@ -179,6 +179,7 @@ func commandCompletionWords(cmd CommandSpec) []completionOption {
 	}
 	add("json", "Output structured JSON")
 	add("format=json", "Output structured JSON")
+	add("--dry-run", "Preview action without applying changes")
 	add("--help", "Show help for "+cmd.Name)
 	return out
 }

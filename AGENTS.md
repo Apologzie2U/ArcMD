@@ -19,8 +19,11 @@ ArcMD 是一个开源的原生富文本文档编辑器，交互和气质参考 A
 ## 目录结构
 
 ```
-cmd/arcmd/            程序入口与 CLI（桌面窗口、ask 空间问答、mcp 本地服务与 space/doc/board/db/skill 控制子命令）；ARCMD_HOME 隔离配置与数据目录（开发用）
-internal/app/         UI 层：App 状态 + 保留式视图（view/sidebar/palette/dialogs/document/theme/icons）
+cmd/arcmd/            桌面主程序入口（原生窗口启动，兼容转发 CLI 子命令）；ARCMD_HOME 隔离配置与数据目录（开发用）
+cmd/arcmd-cli/        独立纯命令行 CLI 入口（无窗口启动逻辑，桌面在线走本地 IPC、未安装或未打开桌面端直接离线读写磁盘）
+internal/cli/         CLI 核心层：Obsidian 式 key=value 与 Unix flag 双语法、命令注册表、TUI Shell、schema 自省、ctl 总线调用、--dry-run 预演、ask 问答与 mcp/clipper 桥接
+internal/cliinstall/  跨平台零 CGO 注册/卸载 arcmd 到系统或用户 PATH（优先探测伴随 Console CLI 二进制）
+internal/app/         UI 层：App 状态 + 保留式视图（view/sidebar/palette/dialogs/document/theme/icons）及双模控制总线（agentctl）
 internal/document/    独立的结构化文档模型、JSON 编解码、编辑事务与撤销（不依赖 UI）
 internal/editor/      自研富文本视图、UTF-16 输入协议、Markdown 导入导出、排版与交互
 internal/space/       Space 模型与 spaces.json 存储（不依赖 UI）
@@ -56,12 +59,13 @@ internal/mindmap/     原生文档思维导图排版与交互视图：单/双侧
 docs/                 architecture.md（架构）、plugins.md（插件与市场规范）
 ```
 
-**依赖方向**：`cmd → {internal/app, internal/agent, internal/agentmcp, internal/clipper, internal/spacefs, internal/sysproxy}`，`internal/app → {space, vault, plugin, document, editor, fuzzy, pinyin, search, fsutil, wiki, tex, mermaid, history, merge, trashbin, prefs, pdf, pdfdoc, bookdoc, mdz, update, templates, i18n, agent, agentmcp, clipper, spacefs, whiteboard, database, dbview}`，`editor → {document, wiki, tex, mermaid, pdf, pdfdoc, bookdoc, i18n, whiteboard, mindmap, database, dbview}`，`dbview → {database, i18n, ui}`，`database → {vault, wiki, pinyin, i18n}`，`mindmap → ui`，`whiteboard → wiki`，`fuzzy → pinyin`，`search → {fsutil, vault, wiki}`，`merge → history`，`history → {fsutil, vault}`，`trashbin → {document, fsutil, vault}`，`plugin → {fsutil, vault}`，`agentmcp → fsutil`，`clipper → fsutil`，`templates → document`，`update → i18n`，`agent → spacefs`，`spacefs → {vault, wiki}`；`i18n`、`mdz` 与 `sysproxy` 不依赖任何项目包，谁都可以用。领域包（document/space/vault/plugin/fuzzy/pinyin/search/fsutil/wiki/tex/mermaid/history/merge/trashbin/prefs/pdf/pdfdoc/bookdoc/mdz/update/templates/i18n/agent/agentmcp/clipper/sysproxy/spacefs/whiteboard/database）**不得** import `mygo` 或 `mygo/ui`，这样它们可以独立测试，也能被 CLI、MCP 或插件 Host 复用。`editor`、`dbview` 与 `mindmap` 依赖 `ui` 的绘图与输入原语，可通过 `ui.Tester` 无窗口测试。
+**依赖方向**：`cmd → {internal/cli, internal/app, internal/agent, internal/sysproxy}`，`internal/cli → {app, agent, agentmcp, cliinstall, clipper, i18n, prefs, space, spacefs, fsutil}`，`internal/app → {space, vault, plugin, document, editor, fuzzy, pinyin, search, fsutil, wiki, tex, mermaid, history, merge, trashbin, prefs, pdf, pdfdoc, bookdoc, mdz, update, templates, i18n, agent, agentmcp, cliinstall, clipper, spacefs, whiteboard, database, dbview}`，`editor → {document, wiki, tex, mermaid, pdf, pdfdoc, bookdoc, i18n, whiteboard, mindmap, database, dbview}`，`dbview → {database, i18n, ui}`，`database → {vault, wiki, pinyin, i18n}`，`mindmap → ui`，`whiteboard → wiki`，`fuzzy → pinyin`，`search → {fsutil, vault, wiki}`，`merge → history`，`history → {fsutil, vault}`，`trashbin → {document, fsutil, vault}`，`plugin → {fsutil, vault}`，`agentmcp → fsutil`，`clipper → fsutil`，`templates → document`，`update → i18n`，`agent → spacefs`，`spacefs → {vault, wiki}`；`i18n`、`mdz` 与 `sysproxy` 不依赖任何项目包，谁都可以用。领域包（document/space/vault/plugin/fuzzy/pinyin/search/fsutil/wiki/tex/mermaid/history/merge/trashbin/prefs/pdf/pdfdoc/bookdoc/mdz/update/templates/i18n/agent/agentmcp/clipper/sysproxy/spacefs/whiteboard/database）**不得** import `mygo` 或 `mygo/ui`，这样它们可以独立测试，也能被 CLI、MCP 或插件 Host 复用。`editor`、`dbview` 与 `mindmap` 依赖 `ui` 的绘图与输入原语，可通过 `ui.Tester` 无窗口测试。
 
 ## 常用命令
 
 ```sh
-go run ./cmd/arcmd                                   # 运行（使用真实的 ~/.arcmd/spaces 与系统配置目录）
+go run ./cmd/arcmd                                   # 运行桌面应用（使用真实的 ~/.arcmd/spaces 与系统配置目录）
+go run ./cmd/arcmd-cli help                          # 运行独立纯命令行 CLI（支持 schema / ctl / --dry-run / shell TUI）
 ARCMD_HOME=/tmp/arcmd-dev go run ./cmd/arcmd         # 开发运行：数据隔离在 /tmp/arcmd-dev
 go test ./...                                        # 全部测试（UI 测试通过 ui.Tester 无窗口运行）
 go vet ./...

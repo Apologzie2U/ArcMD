@@ -69,8 +69,9 @@ func Uninstall(opts Options) (StatusInfo, error) {
 }
 
 func resolveBinPath(binPath string) (string, error) {
+	explicit := strings.TrimSpace(binPath) != ""
 	p := strings.TrimSpace(binPath)
-	if p == "" {
+	if !explicit {
 		exe, err := fsutil.Executable()
 		if err != nil {
 			return "", fmt.Errorf("cliinstall: resolve current executable: %w", err)
@@ -84,6 +85,9 @@ func resolveBinPath(binPath string) (string, error) {
 	if realPath, err := filepath.EvalSymlinks(abs); err == nil {
 		abs = realPath
 	}
+	if !explicit {
+		abs = preferCompanionCLI(abs)
+	}
 	fi, err := os.Stat(abs)
 	if err != nil {
 		return "", fmt.Errorf("cliinstall: binary %q is not accessible: %w", abs, err)
@@ -92,6 +96,28 @@ func resolveBinPath(binPath string) (string, error) {
 		return "", fmt.Errorf("cliinstall: binary path %q is a directory", abs)
 	}
 	return abs, nil
+}
+
+// preferCompanionCLI checks whether a standalone pure-console CLI binary
+// (arcmd-cli / arcmd-cli.exe) sits alongside the desktop executable and
+// prefers registering it when present.
+func preferCompanionCLI(exeAbs string) string {
+	if exeAbs == "" {
+		return exeAbs
+	}
+	base := filepath.Base(exeAbs)
+	companion := "arcmd-cli"
+	if strings.HasSuffix(strings.ToLower(base), ".exe") {
+		companion = "arcmd-cli.exe"
+	}
+	if strings.EqualFold(base, companion) {
+		return exeAbs
+	}
+	cand := filepath.Join(filepath.Dir(exeAbs), companion)
+	if fi, err := os.Stat(cand); err == nil && !fi.IsDir() {
+		return cand
+	}
+	return exeAbs
 }
 
 func effectiveHomeDir(opts Options) string {

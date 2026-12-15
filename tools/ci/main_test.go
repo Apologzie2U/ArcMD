@@ -1,7 +1,10 @@
 package main
 
 import (
+	"archive/tar"
 	"archive/zip"
+	"compress/gzip"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -251,4 +254,106 @@ func TestMygoBuildArgs(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestStandaloneCLIPackagingAndCollect(t *testing.T) {
+	c := config{Name: "ArcMD", Slug: "arcmd", Version: "0.9.0"}
+
+	t.Run("darwin tar.gz", func(t *testing.T) {
+		root := t.TempDir()
+		write(t, root, "LICENSE", "MIT License")
+		write(t, root, "dist/darwin-arm64/arcmd-0.9.0-arm64.dmg", "dmg")
+		fakeBin := filepath.Join(root, "fake-arcmd")
+		if err := os.WriteFile(fakeBin, []byte("cli-bin"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		cliArchive := filepath.Join(root, "dist/darwin-arm64", cliArchiveName(c, "darwin", "darwin-arm64"))
+		if err := packageStandaloneCLIArchive(cliArchive, "darwin", fakeBin, "arcmd", filepath.Join(root, "LICENSE")); err != nil {
+			t.Fatalf("packageStandaloneCLIArchive darwin: %v", err)
+		}
+		names, err := collect(root, c, "darwin/arm64")
+		if err != nil {
+			t.Fatalf("collect darwin: %v", err)
+		}
+		want := []string{"arcmd-0.9.0-arm64.dmg", "arcmd-cli-0.9.0-darwin-arm64.tar.gz"}
+		if !slices.Equal(names, want) {
+			t.Fatalf("names = %v, want %v", names, want)
+		}
+		verifyChecksums(t, root, "darwin-arm64", names)
+
+		// Verify tar.gz entries and executable mode.
+		f, err := os.Open(filepath.Join(root, "dist/release/arcmd-cli-0.9.0-darwin-arm64.tar.gz"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		gr, err := gzip.NewReader(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer gr.Close()
+		tr := tar.NewReader(gr)
+		seen := map[string]int64{}
+		for {
+			hdr, err := tr.Next()
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			seen[hdr.Name] = hdr.Mode
+		}
+		if seen["arcmd"] != 0o755 || seen["LICENSE"] != 0o644 {
+			t.Fatalf("unexpected tar entries/modes: %v", seen)
+		}
+	})
+
+	t.Run("windows zip and portable companion", func(t *testing.T) {
+		root := t.TempDir()
+		write(t, root, "LICENSE", "MIT License")
+		write(t, root, "dist/windows-amd64/ArcMD.exe", "gui-app")
+		write(t, root, "dist/windows-amd64/arcmd-cli.exe", "console-cli")
+		write(t, root, "dist/windows-amd64/arcmd-setup-0.9.0-amd64.exe", "installer")
+
+		cliArchive := filepath.Join(root, "dist/windows-amd64", cliArchiveName(c, "windows", "windows-amd64"))
+		if err := packageStandaloneCLIArchive(
+			cliArchive,
+			"windows",
+			filepath.Join(root, "dist/windows-amd64/arcmd-cli.exe"),
+			"arcmd.exe",
+			filepath.Join(root, "LICENSE"),
+		); err != nil {
+			t.Fatalf("packageStandaloneCLIArchive windows: %v", err)
+		}
+
+		names, err := collect(root, c, "windows/amd64")
+		if err != nil {
+			t.Fatalf("collect windows: %v", err)
+		}
+		want := []string{
+			"arcmd-0.9.0-windows-amd64.zip",
+			"arcmd-cli-0.9.0-windows-amd64.zip",
+			"arcmd-setup-0.9.0-amd64.exe",
+		}
+		if !slices.Equal(names, want) {
+			t.Fatalf("names = %v, want %v", names, want)
+		}
+		verifyChecksums(t, root, "windows-amd64", names)
+
+		// Portable ZIP must contain arcmd-cli.exe companion, NOT the standalone CLI zip itself.
+		portZip, err := zip.OpenReader(filepath.Join(root, "dist/release/arcmd-0.9.0-windows-amd64.zip"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer portZip.Close()
+		var portEntries []string
+		for _, f := range portZip.File {
+			portEntries = append(portEntries, f.Name)
+		}
+		slices.Sort(portEntries)
+		if !slices.Equal(portEntries, []string{"ArcMD.exe", "arcmd-cli.exe"}) {
+			t.Fatalf("unexpected portable zip contents: %v", portEntries)
+		}
+	})
 }
