@@ -1003,3 +1003,33 @@ func TestPruneIsolatedTrashAndMtimeRefresh(t *testing.T) {
 		t.Fatalf("expected newly trashed ancient.md retained in os-trash: %v", err)
 	}
 }
+
+func TestRelinkDocRootMovePreservesSameTitleDisambiguation(t *testing.T) {
+	cfg := testControlConfig(t)
+	spRes, _ := mustControl(t, cfg, "space.create", map[string]any{"name": "Disambig", "switch": true})
+	root := spRes["root"].(string)
+
+	mustControl(t, cfg, "doc.create", map[string]any{"space": "Disambig", "path": "Ref.md", "content": "# Root Ref\n"})
+	mustControl(t, cfg, "doc.create", map[string]any{"space": "Disambig", "path": "Other/Ref.md", "content": "# Other Ref\n"})
+	mustControl(t, cfg, "doc.create", map[string]any{"space": "Disambig", "path": "Index.md", "content": "Bare [[Ref]] and explicit [[Ref.md]].\n"})
+
+	// Moving root Ref.md into Archive/Ref.md when Other/Ref.md also exists must NOT rewrite bare [[Ref]].
+	mustControl(t, cfg, "doc.organize", map[string]any{
+		"space": "Disambig",
+		"op":    "move",
+		"path":  "Ref.md",
+		"toDir": "Archive",
+	})
+
+	gotBytes, err := os.ReadFile(filepath.Join(root, "Index.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(gotBytes)
+	if !strings.Contains(got, "Bare [[Ref]]") {
+		t.Fatalf("bare [[Ref]] should not be rewritten when same-title sibling exists, got:\n%s", got)
+	}
+	if !strings.Contains(got, "[[Archive/Ref.md]]") {
+		t.Fatalf("explicit [[Ref.md]] should be rewritten to [[Archive/Ref.md]], got:\n%s", got)
+	}
+}

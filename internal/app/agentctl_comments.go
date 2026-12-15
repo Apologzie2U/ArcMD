@@ -445,6 +445,7 @@ func (a *App) ctlDocCommentsEdit(raw []byte) (any, error) {
 		ThreadID    string  `json:"threadId"`
 		ReplyID     string  `json:"replyId"`
 		Body        string  `json:"body"`
+		Source      string  `json:"source"`
 		ExpectedRev *uint64 `json:"expectedRev"`
 	}
 	if err := decodeParams(raw, &p); err != nil {
@@ -493,7 +494,7 @@ func (a *App) ctlDocCommentsEdit(raw []byte) (any, error) {
 			}
 			dc.Threads[i].Replies[targetIdx].Body = body
 			dc.Threads[i].Replies[targetIdx].Edited = true
-			dc.Threads[i].Replies[targetIdx].EditedSource = "mcp"
+			dc.Threads[i].Replies[targetIdx].EditedSource = normalizeControlCommentSource(p.Source)
 			dc.Threads[i].Replies[targetIdx].UpdatedAt = now
 			dc.Threads[i].UpdatedAt = now
 			outThread = dc.Threads[i]

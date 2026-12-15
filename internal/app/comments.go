@@ -1261,7 +1261,7 @@ func (a *App) commentThreadView(d *document, threadID string, inPopover bool, pa
 							ui.Text(formatCommentTime(reply.CreatedAt, c.Now())).Style(s.FontSize(11), s.TextColor(pal.muted), s.NoWrap(true))
 							if reply.Edited {
 								label := i18n.T("(已编辑)")
-								if reply.EditedSource == "mcp" {
+								if reply.EditedSource == "mcp" || reply.EditedSource == "cli" {
 									label = i18n.T("(由 Agent 编辑)")
 								}
 								ui.Text(label).Style(s.FontSize(10.5), s.TextColor(pal.muted), s.NoWrap(true))

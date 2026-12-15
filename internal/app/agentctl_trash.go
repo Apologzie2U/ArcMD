@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/url"
 	"os"
@@ -40,25 +41,37 @@ func trashIsolatedHome(target string) (handled bool, err error) {
 	if err != nil {
 		return true, err
 	}
-	if _, err := os.Lstat(abs); err != nil {
+	fi, err := os.Lstat(abs)
+	if err != nil {
 		return true, err
 	}
 	isolatedTrash := filepath.Join(arcmdHome, "os-trash")
 	if err := os.MkdirAll(isolatedTrash, 0o700); err != nil {
 		return true, err
 	}
-	if dst, err := moveIntoDirUnique(abs, isolatedTrash); err == nil {
-		now := time.Now()
-		_ = os.Chtimes(dst, now, now)
-		pruneIsolatedTrash(isolatedTrash, now, isolatedTrashMaxAge, isolatedTrashMaxEntries)
-		return true, nil
-	} else if !errors.Is(err, syscall.EXDEV) {
-		return true, err
+	dst, err := moveIntoDirUnique(abs, isolatedTrash)
+	if err != nil {
+		if !errors.Is(err, syscall.EXDEV) {
+			return true, err
+		}
+		// Cross-device fallback under ARCMD_HOME: copy into $ARCMD_HOME/os-trash
+		// before removing the original so callers without a prior trashbin backup
+		// never permanently lose data and host OS Trash is still untouched.
+		dst, err = copyIntoDirUnique(abs, isolatedTrash)
+		if err != nil {
+			return true, err
+		}
+		if rmErr := os.RemoveAll(abs); rmErr != nil {
+			_ = os.RemoveAll(dst)
+			return true, rmErr
+		}
 	}
-	// Cross-device fallback under ARCMD_HOME: ArcMD's 30-day trashbin backup
-	// already stored a copy under ConfigDir/trash, so remove the original
-	// without falling back to the host OS Trash.
-	return true, os.RemoveAll(abs)
+	now := time.Now()
+	if fi.Mode()&os.ModeSymlink == 0 {
+		_ = os.Chtimes(dst, now, now)
+	}
+	pruneIsolatedTrash(isolatedTrash, now, isolatedTrashMaxAge, isolatedTrashMaxEntries)
+	return true, nil
 }
 
 func pruneIsolatedTrash(dir string, now time.Time, maxAge time.Duration, maxEntries int) {
@@ -223,6 +236,46 @@ func trashFreedesktopHeadless(abs string) error {
 }
 
 func moveIntoDirUnique(abs, destDir string) (string, error) {
+	fi, err := os.Lstat(abs)
+	if err != nil {
+		return "", err
+	}
+	isReg := fi.Mode().IsRegular()
+	base := filepath.Base(abs)
+	ext := filepath.Ext(base)
+	stem := strings.TrimSuffix(base, ext)
+	for i := 1; i < 10000; i++ {
+		cand := base
+		if i > 1 {
+			cand = fmt.Sprintf("%s %d%s", stem, i, ext)
+		}
+		dst := filepath.Join(destDir, cand)
+		if isReg {
+			if err := os.Link(abs, dst); err == nil {
+				if rmErr := os.Remove(abs); rmErr != nil {
+					_ = os.Remove(dst)
+					return "", rmErr
+				}
+				return dst, nil
+			} else if errors.Is(err, os.ErrExist) {
+				continue
+			} else if errors.Is(err, syscall.EXDEV) {
+				return "", err
+			}
+			// Filesystem may not support hard links; fall through to Lstat+Rename.
+		}
+		if _, err := os.Lstat(dst); err == nil {
+			continue
+		}
+		if err := os.Rename(abs, dst); err != nil {
+			return "", err
+		}
+		return dst, nil
+	}
+	return "", errors.New("trash: too many colliding names")
+}
+
+func copyIntoDirUnique(abs, destDir string) (string, error) {
 	base := filepath.Base(abs)
 	ext := filepath.Ext(base)
 	stem := strings.TrimSuffix(base, ext)
@@ -235,10 +288,54 @@ func moveIntoDirUnique(abs, destDir string) (string, error) {
 		if _, err := os.Lstat(dst); err == nil {
 			continue
 		}
-		if err := os.Rename(abs, dst); err != nil {
+		if err := copyEntryRecursive(abs, dst); err != nil {
+			_ = os.RemoveAll(dst)
 			return "", err
 		}
 		return dst, nil
 	}
 	return "", errors.New("trash: too many colliding names")
+}
+
+func copyEntryRecursive(src, dst string) error {
+	fi, err := os.Lstat(src)
+	if err != nil {
+		return err
+	}
+	if fi.Mode()&os.ModeSymlink != 0 {
+		target, err := os.Readlink(src)
+		if err != nil {
+			return err
+		}
+		return os.Symlink(target, dst)
+	}
+	if fi.IsDir() {
+		if err := os.Mkdir(dst, fi.Mode().Perm()|0o700); err != nil {
+			return err
+		}
+		entries, err := os.ReadDir(src)
+		if err != nil {
+			return err
+		}
+		for _, ent := range entries {
+			if err := copyEntryRecursive(filepath.Join(src, ent.Name()), filepath.Join(dst, ent.Name())); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, fi.Mode().Perm())
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		_ = out.Close()
+		return err
+	}
+	return out.Close()
 }

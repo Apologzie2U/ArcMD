@@ -359,7 +359,10 @@ func handleControlRaw(ctx cliExecContext) int {
 			parsedParams["space"] = ctx.space
 		}
 	}
-	if strings.EqualFold(action, "doc.comments.create") || strings.EqualFold(action, "doc.comments.reply") {
+	if info, ok := findControlActionInfo(action); ok {
+		action = info.Action
+	}
+	if strings.EqualFold(action, "doc.comments.create") || strings.EqualFold(action, "doc.comments.reply") || strings.EqualFold(action, "doc.comments.edit") {
 		if parsedParams == nil {
 			parsedParams = map[string]any{"source": "cli"}
 		} else if _, hasSource := parsedParams["source"]; !hasSource {

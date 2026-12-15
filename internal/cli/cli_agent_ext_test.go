@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -294,5 +295,64 @@ func TestHeadlessDeleteIsolatesTrashUnderArcmdHome(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(spaceDir, "Secret.md")); err != nil {
 		t.Fatalf("expected Secret.md restored: %v", err)
+	}
+}
+
+func TestCLICtlCaseInsensitiveActionAndCommentEditSource(t *testing.T) {
+	cfg := newTestCLIConfig(t)
+
+	// Uppercase action name should match schema behavior and normalize to canonical action.
+	out, errStr, code := runTestCLI(t, cfg, "", "ctl", "STATUS")
+	if code != 0 {
+		t.Fatalf("ctl STATUS failed (code=%d): %s", code, errStr)
+	}
+	var env map[string]any
+	if err := json.Unmarshal([]byte(out), &env); err != nil {
+		t.Fatalf("ctl STATUS invalid JSON: %v\n%s", err, out)
+	}
+	if ok, _ := env["ok"].(bool); !ok {
+		t.Fatalf("expected ok=true, got %+v", env)
+	}
+
+	// Create space/doc, add comment, edit via ctl doc.comments.edit, verify EditedSource == "cli".
+	if _, errStr, code := runTestCLI(t, cfg, "", "space:create", "name=Notes"); code != 0 {
+		t.Fatalf("space:create failed: %s", errStr)
+	}
+	if _, errStr, code := runTestCLI(t, cfg, "", "space=Notes", "create", "path=Doc.md", "content=hello world"); code != 0 {
+		t.Fatalf("create failed: %s", errStr)
+	}
+	createOut, errStr, code := runTestCLI(t, cfg, "", "space=Notes", "ctl", "doc.comments.create", `{"path":"Doc.md","quote":"hello","body":"initial"}`)
+	if code != 0 {
+		t.Fatalf("ctl doc.comments.create failed: %s", errStr)
+	}
+	var createEnv struct {
+		Result struct {
+			Thread struct {
+				ID string `json:"id"`
+			} `json:"thread"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(createOut), &createEnv); err != nil {
+		t.Fatalf("decode create comment: %v\n%s", err, createOut)
+	}
+	editPayload := fmt.Sprintf(`{"path":"Doc.md","threadId":%q,"body":"updated"}`, createEnv.Result.Thread.ID)
+	editOut, errStr, code := runTestCLI(t, cfg, "", "space=Notes", "ctl", "doc.comments.edit", editPayload)
+	if code != 0 {
+		t.Fatalf("ctl doc.comments.edit failed: %s", errStr)
+	}
+	var editEnv struct {
+		Result struct {
+			Thread struct {
+				Replies []struct {
+					EditedSource string `json:"editedSource"`
+				} `json:"replies"`
+			} `json:"thread"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(editOut), &editEnv); err != nil {
+		t.Fatalf("decode edit comment: %v\n%s", err, editOut)
+	}
+	if len(editEnv.Result.Thread.Replies) == 0 || editEnv.Result.Thread.Replies[0].EditedSource != "cli" {
+		t.Fatalf("expected editedSource=\"cli\", got %+v", editEnv.Result.Thread.Replies)
 	}
 }

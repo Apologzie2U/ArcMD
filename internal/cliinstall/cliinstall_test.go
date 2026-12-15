@@ -581,3 +581,44 @@ func TestUnixSymlinkProfilePreservedOnInstallAndUninstall(t *testing.T) {
 		t.Fatalf("failed install left newly created bin dir behind: err=%v", err)
 	}
 }
+
+func TestUnixTargetDirTildeExpansion(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("unix-only test")
+	}
+	tmp := t.TempDir()
+	home := filepath.Join(tmp, "home")
+	appDir := filepath.Join(tmp, "app")
+	if err := os.MkdirAll(home, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(appDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	bin := createFakeArcMDBinary(t, appDir, "arcmd")
+	opts := Options{
+		HomeDir:      home,
+		TargetDir:    "~/mybin",
+		SystemBinDir: filepath.Join(tmp, "missing-sysbin"),
+		PathEnv:      "/usr/bin:/bin",
+		PathEnvSet:   true,
+		Shell:        "/bin/zsh",
+	}
+	st, err := Install(bin, opts)
+	if err != nil {
+		t.Fatalf("Install with ~/mybin: %v", err)
+	}
+	wantLink := filepath.Join(home, "mybin", "arcmd")
+	if !st.Installed || st.LinkPath != wantLink {
+		t.Fatalf("Install status = %+v, want Installed=true LinkPath=%q", st, wantLink)
+	}
+	if _, err := os.Lstat(wantLink); err != nil {
+		t.Fatalf("expected symlink at %q: %v", wantLink, err)
+	}
+	if _, err := Uninstall(opts); err != nil {
+		t.Fatalf("Uninstall with ~/mybin: %v", err)
+	}
+	if _, err := os.Lstat(wantLink); !os.IsNotExist(err) {
+		t.Fatalf("expected symlink removed after uninstall, err=%v", err)
+	}
+}

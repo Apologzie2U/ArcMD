@@ -945,7 +945,7 @@ func (e *Editor) bodyContextMenu(surface ui.Element, o Options, read func() stri
 						btn = m.Item()
 					}
 					mainPill.Bind(btn, pal.highlight, contextRowRadius)
-					btn.Style(s.Width(28), s.Height(28)).Style(s.Radius(contextRowRadius)).Style(s.Align(s.Center), s.Justify(s.Center)).
+					btn.Style(s.Width(27), s.Height(28)).Style(s.Radius(contextRowRadius)).Style(s.Align(s.Center), s.Justify(s.Center)).
 						Label(label).Tooltip(tip).Style(s.Cursor(s.CursorPointer))
 					icColor := pal.icon
 					if active {

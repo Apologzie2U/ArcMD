@@ -315,3 +315,68 @@ func TestHighlightMenusAndShortcut(t *testing.T) {
 		t.Fatalf("context menu 高亮 click left Highlight = %q, want light-yellow", got)
 	}
 }
+
+func TestHighlightSyntaxDoesNotCrossInlineHTMLBoundaries(t *testing.T) {
+	// 1. Overlapping == and <u> must not leak highlight onto trailing text.
+	doc := ImportMarkdown("==a<u>b==</u> c")
+	runs := doc.Blocks[0].Runs
+	if got := doc.Blocks[0].Text(); got != "==ab== c" {
+		t.Fatalf("overlapping ==/<u> plain = %q, want %q", got, "==ab== c")
+	}
+	for _, r := range runs {
+		if r.Style.Highlight != "" {
+			t.Fatalf("overlapping ==/<u> leaked highlight %q on run %q", r.Style.Highlight, r.Text)
+		}
+	}
+
+	// 2. <mark> containing == must not cross </mark> or leak blue highlight onto trailing text.
+	doc2 := ImportMarkdown(`<mark data-bg="light-blue">==a</mark>b== c`)
+	if got := doc2.Blocks[0].Text(); got != "==ab== c" {
+		t.Fatalf("mark+== plain = %q, want %q", got, "==ab== c")
+	}
+	for _, r := range doc2.Blocks[0].Runs {
+		if strings.Contains(r.Text, "c") && r.Style.Highlight != "" {
+			t.Fatalf("mark+== leaked highlight %q onto trailing run %q", r.Style.Highlight, r.Text)
+		}
+	}
+
+	// 3. <u>==a</u>b== must keep literal == and not highlight.
+	doc3 := ImportMarkdown("<u>==a</u>b==")
+	if got := doc3.Blocks[0].Text(); got != "==ab==" {
+		t.Fatalf("<u>==a</u>b== plain = %q, want %q", got, "==ab==")
+	}
+	for _, r := range doc3.Blocks[0].Runs {
+		if r.Style.Highlight != "" {
+			t.Fatalf("<u>==a</u>b== unexpectedly highlighted run %q", r.Text)
+		}
+	}
+
+	// 4. Properly nested ==<u>a</u>== highlights the underlined span cleanly.
+	doc4 := ImportMarkdown("==<u>a</u>== tail")
+	if got := doc4.Blocks[0].Text(); got != "a tail" {
+		t.Fatalf("==<u>a</u>== plain = %q, want %q", got, "a tail")
+	}
+	if len(doc4.Blocks[0].Runs) < 2 || doc4.Blocks[0].Runs[0].Style.Highlight != "light-yellow" || !doc4.Blocks[0].Runs[0].Style.Underline {
+		t.Fatalf("==<u>a</u>== first run = %+v, want underlined light-yellow", doc4.Blocks[0].Runs)
+	}
+	if doc4.Blocks[0].Runs[1].Style.Highlight != "" {
+		t.Fatalf("==<u>a</u>== leaked highlight onto tail: %+v", doc4.Blocks[0].Runs)
+	}
+
+	// 5. Round-trip literal == across inline HTML boundaries without data loss.
+	orig := document.New()
+	orig.Blocks[0].Runs = []document.Run{
+		{Text: "==a", Style: document.Style{Underline: true}},
+		{Text: "b=="},
+	}
+	md := ExportMarkdown(orig)
+	rt := ImportMarkdown(md)
+	if got := rt.Blocks[0].Text(); got != "==ab==" {
+		t.Fatalf("round-trip underline literal == lost text: md=%q plain=%q", md, got)
+	}
+	for _, r := range rt.Blocks[0].Runs {
+		if r.Style.Highlight != "" {
+			t.Fatalf("round-trip underline literal == introduced highlight: md=%q runs=%+v", md, rt.Blocks[0].Runs)
+		}
+	}
+}

@@ -41,7 +41,11 @@ func userLocalBinDir(home string) string {
 
 func candidateLinkPaths(opts Options, home string) []string {
 	if d := strings.TrimSpace(opts.TargetDir); d != "" {
-		return []string{filepath.Join(filepath.Clean(d), unixBinName)}
+		norm := normalizeDir(d, home)
+		if norm == "" {
+			norm = filepath.Clean(d)
+		}
+		return []string{filepath.Join(norm, unixBinName)}
 	}
 	var dirs []string
 	addDir := func(d string) {
@@ -177,8 +181,16 @@ func installPlatform(binPath string, opts Options) (StatusInfo, error) {
 	}
 
 	linkPath := filepath.Join(installDir, unixBinName)
-	_, linkStatErr := os.Lstat(linkPath)
+	var prevLinkTarget string
+	var linkWasSymlink bool
+	lfi, linkStatErr := os.Lstat(linkPath)
 	linkExisted := linkStatErr == nil
+	if linkExisted && lfi.Mode()&os.ModeSymlink != 0 {
+		if t, rErr := os.Readlink(linkPath); rErr == nil {
+			prevLinkTarget = t
+			linkWasSymlink = true
+		}
+	}
 	if err := ensureSymlink(linkPath, binPath, opts.Force); err != nil {
 		if !dirExisted {
 			_ = os.Remove(installDir)
@@ -186,16 +198,48 @@ func installPlatform(binPath string, opts Options) (StatusInfo, error) {
 		return StatusInfo{}, err
 	}
 
+	type profileSnapshot struct {
+		target  string
+		existed bool
+		data    []byte
+		perm    os.FileMode
+	}
 	var updatedProfiles []string
+	var snapshots []profileSnapshot
 	if len(targets) > 0 {
 		block := buildProfileBlock(installDir, home)
 		for _, prof := range targets {
+			snap := profileSnapshot{}
+			if target, _, rErr := resolveProfileTarget(prof); rErr == nil {
+				snap.target = target
+				if fi, sErr := os.Stat(target); sErr == nil {
+					snap.existed = true
+					snap.perm = fi.Mode().Perm()
+					if snap.perm == 0 {
+						snap.perm = 0o644
+					}
+					if raw, readErr := os.ReadFile(target); readErr == nil {
+						snap.data = raw
+					}
+				}
+			}
 			if err := upsertProfileBlock(prof, block); err != nil {
-				for i := len(updatedProfiles) - 1; i >= 0; i-- {
-					_ = removeProfileBlock(updatedProfiles[i])
+				for i := len(snapshots) - 1; i >= 0; i-- {
+					s := snapshots[i]
+					if s.target == "" {
+						continue
+					}
+					if s.existed {
+						_ = fsutil.WriteFileAtomic(s.target, s.data, s.perm)
+					} else {
+						_ = os.Remove(s.target)
+					}
 				}
 				if !linkExisted {
 					_ = os.Remove(linkPath)
+				} else if linkWasSymlink {
+					_ = os.Remove(linkPath)
+					_ = os.Symlink(prevLinkTarget, linkPath)
 				}
 				if !dirExisted {
 					_ = os.Remove(installDir)
@@ -203,6 +247,7 @@ func installPlatform(binPath string, opts Options) (StatusInfo, error) {
 				return StatusInfo{}, fmt.Errorf("cliinstall: update shell profile %q: %w", prof, err)
 			}
 			updatedProfiles = append(updatedProfiles, prof)
+			snapshots = append(snapshots, snap)
 		}
 	}
 
@@ -264,7 +309,11 @@ func uninstallPlatform(opts Options) (StatusInfo, error) {
 
 func chooseInstallDir(opts Options, home string) (string, error) {
 	if d := strings.TrimSpace(opts.TargetDir); d != "" {
-		return filepath.Clean(d), nil
+		norm := normalizeDir(d, home)
+		if norm == "" {
+			norm = filepath.Clean(d)
+		}
+		return norm, nil
 	}
 	sysDir := effectiveSystemBinDir(opts)
 	if isDirWritable(sysDir) {

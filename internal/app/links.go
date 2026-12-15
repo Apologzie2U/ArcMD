@@ -496,7 +496,7 @@ func (a *App) relinkDoc(sp *space.Space, fromRel, toRel string, titleAllowed map
 		}
 		pathPairs = append(pathPairs, [2]string{from, to})
 	}
-	if strings.Contains(fromNoExt, "/") || strings.Contains(toNoExt, "/") {
+	if strings.Contains(fromNoExt, "/") {
 		addPathPair(fromNoExt, toNoExt)
 	}
 	if vault.FileExt(fromRel) != "" {

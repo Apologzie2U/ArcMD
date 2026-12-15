@@ -2833,6 +2833,7 @@ func importRunsAndCommentsWithBreak(in []parser.Inline, inSrc string, base docum
 		var stack []htmlStyleFrame
 		hlOpen := false
 		hlPrev := ""
+		hlDepth := 0
 		for i := start; i < stop; {
 			node := in[i]
 			end := min(stop, max(i+1, node.Next))
@@ -2882,15 +2883,21 @@ func importRunsAndCommentsWithBreak(in []parser.Inline, inSrc string, base docum
 				s := node.Text
 				esc := textNodeEscapedEquals(node, inSrc)
 				if hlOpen {
-					if closeIdx := findCrossHighlightCloser(s, esc, i > start); closeIdx >= 0 {
-						if closeIdx > 0 {
-							addNoMathText(&acc, s[:closeIdx], next)
+					if len(stack) == hlDepth {
+						if closeIdx := findCrossHighlightCloser(s, esc, i > start); closeIdx >= 0 {
+							if closeIdx > 0 {
+								addNoMathText(&acc, s[:closeIdx], next)
+							}
+							style.Highlight = hlPrev
+							hlOpen = false
+							next.Highlight = hlPrev
+							s = s[closeIdx+2:]
+							esc = sliceEscaped(esc, closeIdx+2)
+						} else {
+							addNoMathText(&acc, s, next)
+							i = end
+							continue
 						}
-						style.Highlight = hlPrev
-						hlOpen = false
-						next.Highlight = hlPrev
-						s = s[closeIdx+2:]
-						esc = sliceEscaped(esc, closeIdx+2)
 					} else {
 						addNoMathText(&acc, s, next)
 						i = end
@@ -2899,12 +2906,13 @@ func importRunsAndCommentsWithBreak(in []parser.Inline, inSrc string, base docum
 				}
 				tail, tailEsc := writeHighlightSyntaxTail(&acc, s, esc, next)
 				if tail != "" {
-					if openIdx := findCrossHighlightOpener(tail, tailEsc, end < stop && canStartCrossHighlight(in[end])); openIdx >= 0 && hasCrossHighlightCloser(in, inSrc, end, stop) {
+					if openIdx := findCrossHighlightOpener(tail, tailEsc, end < stop && canStartCrossHighlight(in[end])); openIdx >= 0 && hasCrossHighlightCloser(in, inSrc, end, stop, stack, style) {
 						if openIdx > 0 {
 							addNoMathText(&acc, tail[:openIdx], next)
 						}
 						hlPrev = style.Highlight
 						hlOpen = true
+						hlDepth = len(stack)
 						if style.Highlight == "" {
 							style.Highlight = "light-yellow"
 						}
@@ -3051,8 +3059,10 @@ func writeHighlightSyntaxTail(acc *runAccumulator, s string, escaped []bool, sty
 			continue
 		}
 		closeIdx := -1
+		scanEnd := len(s)
 		for j := i + 2; j+1 < len(s); j++ {
 			if s[j] == '\n' {
+				scanEnd = j
 				break
 			}
 			if s[j] == '=' && s[j+1] == '=' {
@@ -3064,6 +3074,7 @@ func writeHighlightSyntaxTail(acc *runAccumulator, s string, escaped []bool, sty
 			}
 		}
 		if closeIdx < 0 {
+			i = scanEnd
 			continue
 		}
 		if i > pos {
@@ -3134,16 +3145,34 @@ func findCrossHighlightCloser(s string, escaped []bool, allowAtStart bool) int {
 	return -1
 }
 
-func hasCrossHighlightCloser(in []parser.Inline, inSrc string, start, stop int) bool {
+func hasCrossHighlightCloser(in []parser.Inline, inSrc string, start, stop int, stack []htmlStyleFrame, style document.Style) bool {
+	simStack := append([]htmlStyleFrame(nil), stack...)
+	simStyle := style
+	baseDepth := len(simStack)
 	for i := start; i < stop; {
 		node := in[i]
 		end := min(stop, max(i+1, node.Next))
 		switch node.Kind {
 		case parser.LineBreak, parser.SoftBreak:
 			return false
+		case parser.HTML:
+			if _, _, ok := parseInlineImgHTMLToken(node.Text); ok {
+				i = end
+				continue
+			}
+			if _, _, picEnd, ok := matchInlinePictureSequence(in, i, stop); ok {
+				i = picEnd
+				continue
+			}
+			applyInlineHTMLToken(node.Text, &simStack, &simStyle, "\n")
+			if len(simStack) < baseDepth {
+				return false
+			}
 		case parser.Text:
-			if findCrossHighlightCloser(node.Text, textNodeEscapedEquals(node, inSrc), i > start) >= 0 {
-				return true
+			if len(simStack) == baseDepth && !simStyle.Code && !simStyle.Kbd {
+				if findCrossHighlightCloser(node.Text, textNodeEscapedEquals(node, inSrc), i > start) >= 0 {
+					return true
+				}
 			}
 		}
 		i = end
