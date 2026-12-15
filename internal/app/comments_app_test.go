@@ -294,6 +294,77 @@ func TestCommentsFloatingPopoverAndSidePanelUI(t *testing.T) {
 	}
 }
 
+func TestCommentsResolvedTabClickAcrossFrames(t *testing.T) {
+	a, tt := newTestApp(t)
+	tt.Resize(1320, 840)
+	sp := a.state.ActiveSpace()
+	if err := vault.Write(sp.Root, "ResolvedTab.md", "# ResolvedTab\n\nTarget sentence for resolved comment.\n"); err != nil {
+		t.Fatal(err)
+	}
+	a.refreshTree()
+	a.open("ResolvedTab.md")
+	settle(tt)
+
+	clickAcrossFrames := func(label string) {
+		t.Helper()
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("element %q not found", label)
+		}
+		p := r.Center()
+		tt.PressButton(p, 0, 1)
+		tt.Advance(20 * time.Millisecond)
+		tt.Frame()
+		tt.ReleaseButton(p, 0)
+		settle(tt)
+	}
+
+	// Open side panel, create a comment, and resolve it.
+	a.toggleCommentsPanel()
+	settle(tt)
+	leaf := a.doc.ed.Doc.Leaves()[1]
+	a.doc.ed.Focus()
+	a.doc.ed.SetSelection(leaf.Start, leaf.Start+6)
+	tt.Frame()
+	if !a.doc.ed.TriggerCommentSelection() {
+		t.Fatal("expected TriggerCommentSelection to succeed")
+	}
+	settle(tt)
+	a.doc.commentsDraftText = "Resolved tab regression note"
+	a.modelChanged()
+	settle(tt)
+	clickAcrossFrames("发送")
+	if len(a.doc.comments.Threads) != 1 {
+		t.Fatalf("expected 1 thread after submit, got %d", len(a.doc.comments.Threads))
+	}
+
+	clickAcrossFrames("解决")
+	if a.doc.comments.Threads[0].Status != comments.StatusResolved {
+		t.Fatal("expected thread resolved")
+	}
+
+	// Issue #363: clicking "已解决" with a frame rendered between PointerDown and
+	// PointerUp must still switch tabs (observeWindowInput triggers modelChanged
+	// on PointerDown, which must not tear down the segmented tab buttons).
+	clickAcrossFrames("已解决")
+	if a.doc.commentsFilter != "resolved" {
+		t.Fatalf("expected commentsFilter == %q after clicking resolved tab across frames, got %q", "resolved", a.doc.commentsFilter)
+	}
+
+	// Expand collapsed resolved row and verify content + reopen across frames.
+	clickAcrossFrames("Target")
+	if !tt.HasText("Resolved tab regression note") {
+		t.Fatal("expected expanded resolved card showing reply body")
+	}
+	clickAcrossFrames("重新打开")
+	if a.doc.comments.Threads[0].Status != comments.StatusOpen {
+		t.Fatal("expected thread reopened back to open")
+	}
+	if !tt.HasText("暂无已解决批注") {
+		t.Fatal("expected resolved empty state after reopening last resolved comment")
+	}
+}
+
 func TestSyncSavePendingAndIncrementalMerge(t *testing.T) {
 	a, tt := newTestApp(t)
 	sp := a.state.ActiveSpace()

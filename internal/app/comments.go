@@ -1569,13 +1569,24 @@ func (a *App) commentsPanel(d *document, targetW, shown func() float32) {
 				s.Overflow(s.Clip),
 			).Children(func() {
 				// Segmented filter pill bar: 未解决 (N) | 已解决 (M)
-				ui.Dynamic(func() {
+				type commentsFilterKey struct {
+					filter      string
+					openCnt     int
+					resolvedCnt int
+				}
+				ui.DynamicOn(func() commentsFilterKey {
 					a.watchModel()
 					openCnt, resolvedCnt := a.commentCounts(d)
 					curFilter := d.commentsFilter
 					if curFilter == "" {
 						curFilter = "open"
 					}
+					return commentsFilterKey{
+						filter:      curFilter,
+						openCnt:     openCnt,
+						resolvedCnt: resolvedCnt,
+					}
+				}, func(st commentsFilterKey) {
 					ui.Box().Style(s.Padding(10, 12, 8, 12), s.BorderWidth(0, 0, 1, 0), s.BorderColor(pal.line)).Children(func() {
 						ui.Row().Style(
 							s.Height(30), s.Padding(2.5), s.Gap(2), s.Radius(8.5),
@@ -1583,7 +1594,7 @@ func (a *App) commentsPanel(d *document, targetW, shown func() float32) {
 							s.Align(s.Stretch),
 						).Children(func() {
 							seg := func(id, label string, count int) {
-								selected := curFilter == id
+								selected := st.filter == id
 								btn := ui.ButtonBase().Key("comments-tab:"+id).Label(label).Style(
 									s.Basis(0), s.Grow(1), s.MinWidth(0), s.Radius(6.5),
 									s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
@@ -1607,8 +1618,8 @@ func (a *App) commentsPanel(d *document, targetW, shown func() float32) {
 									ui.Textf("%s (%d)", label, count).Style(s.FontSize(12), s.FontWeight(wt), s.TextColor(ink), s.NoWrap(true))
 								})
 							}
-							seg("open", i18n.T("未解决"), openCnt)
-							seg("resolved", i18n.T("已解决"), resolvedCnt)
+							seg("open", i18n.T("未解决"), st.openCnt)
+							seg("resolved", i18n.T("已解决"), st.resolvedCnt)
 						})
 					})
 				})
@@ -1653,15 +1664,24 @@ func (a *App) commentsPanel(d *document, targetW, shown func() float32) {
 							a.commentThreadView(d, threadID, false, pal)
 						})
 
-						ui.Show(func() bool {
+						ui.DynamicOn(func() string {
 							a.watchModel()
-							return !d.commentsComposing && len(a.visibleThreadIDs(d)) == 0
-						}, func() {
+							if d.commentsComposing || len(a.visibleThreadIDs(d)) != 0 {
+								return ""
+							}
+							if d.commentsFilter == "resolved" {
+								return "resolved"
+							}
+							return "open"
+						}, func(emptyKind string) {
+							if emptyKind == "" {
+								return
+							}
 							ui.Column().Style(s.Padding(44, 16), s.Gap(8), s.Align(s.Center)).Children(func() {
 								ui.Icon(iconMessageSquareText).Style(s.FontSize(22), s.TextColor(pal.muted.Alpha(0.55)))
 								emptyTitle := i18n.T("暂无未解决批注")
 								emptyHint := i18n.T("选中正文文字后点击批注按钮即可添加")
-								if d.commentsFilter == "resolved" {
+								if emptyKind == "resolved" {
 									emptyTitle = i18n.T("暂无已解决批注")
 									emptyHint = i18n.T("解决批注后会归档在这里")
 								}
