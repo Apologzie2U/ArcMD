@@ -728,7 +728,16 @@ func (p *parser) commandNode(name string) (*node, error) {
 		return &node{kind: "sqrt", args: [][]*node{radicand, index}}, nil
 	case "emptyset", "varnothing":
 		return &node{kind: "ord", text: "∅", face: FaceAMS}, nil
-	case "text", "textrm", "mathrm", "operatorname", "textit", "mbox", "mathbf", "textbf", "mathit", "mathsf", "mathtt", "mathcal", "mathbb":
+	case "mathrm":
+		roman := p.roman
+		p.roman = true
+		body, err := p.argument()
+		p.roman = roman
+		if err != nil {
+			return nil, err
+		}
+		return &node{kind: "group", args: [][]*node{mergePlainOrd(body)}}, nil
+	case "text", "textrm", "operatorname", "textit", "mbox", "mathbf", "textbf", "mathit", "mathsf", "mathtt", "mathcal", "mathbb":
 		raw, err := p.textRawArgument()
 		if err != nil {
 			return nil, err
@@ -956,6 +965,30 @@ func (p *parser) optionalBracketArg() ([]*node, bool, error) {
 		}
 	}
 	return nil, false, errors.New("tex: unclosed [")
+}
+
+// mergePlainOrd combines adjacent unscripted upright ordinary runs that share
+// the same font face so identifiers like \mathrm{max\_num\_reqs} stay a single
+// text run while preserving scripts, operators, and spaces inside \mathrm{...}.
+func mergePlainOrd(nodes []*node) []*node {
+	if len(nodes) < 2 {
+		return nodes
+	}
+	canMerge := func(n *node) bool {
+		return n.kind == "ord" && !n.italic && !n.hasSup && !n.hasSub && n.text != "" && n.text != "∉"
+	}
+	out := make([]*node, 0, len(nodes))
+	for _, n := range nodes {
+		if len(out) > 0 {
+			prev := out[len(out)-1]
+			if canMerge(prev) && canMerge(n) && prev.face == n.face {
+				prev.text += n.text
+				continue
+			}
+		}
+		out = append(out, n)
+	}
+	return out
 }
 
 func linesToRows(lines []parsedLine) ([][][]*node, []float32) {

@@ -938,7 +938,6 @@ func TestTextCommandEscapes(t *testing.T) {
 		{`\text{a\_b}`, "a_b"},
 		{`\textrm{a\_b}`, "a_b"},
 		{`\mathrm{a\_b}`, "a_b"},
-		{`\mathrm{a\;b}`, "a\u2004b"},
 		{`\text{a\;b}`, "a\u2004b"},
 		{`\text{a\\;b}`, `a\\;b`},
 		{`\operatorname{max\_val}`, "max_val"},
@@ -962,8 +961,6 @@ func TestTextCommandEscapes(t *testing.T) {
 		{`\mathrm\_`, "_"},
 		{`\mathrm\_x`, "_x"},
 		{`\text\%`, "%"},
-		{`\mathrm\foo`, `\foo`},
-		{`\mathrm\`, `\`},
 		{`a\_b`, "a_b"},
 		{`\text{a & b}`, "a & b"},
 		{`\text{cost 5$}`, "cost 5$"},
@@ -993,5 +990,87 @@ func TestTextCommandEscapes(t *testing.T) {
 		if _, err := Layout(src, 20, fixed); err == nil || !strings.Contains(err.Error(), "missing argument") {
 			t.Errorf("%s: expected missing argument error, got %v", src, err)
 		}
+	}
+}
+
+func TestMathrmMathMode(t *testing.T) {
+	// Issue #359: \mathrm{m/s^2} must parse math scripts in upright mode.
+	for _, render := range []func(string, float32, Measure) (Box, error){LayoutInline, Layout} {
+		b, err := render(`\mathrm{m/s^2}`, 20, fixed)
+		if err != nil {
+			t.Fatalf("layout failed: %v", err)
+		}
+		if got := strings.Join(texts(b), ""); got != "m/s2" {
+			t.Fatalf("texts = %q, want %q", got, "m/s2")
+		}
+		var base, sup Op
+		for _, op := range b.Ops {
+			if op.Error {
+				t.Fatalf("unexpected error op: %+v", op)
+			}
+			if op.Kind == "text" && op.Italic {
+				t.Fatalf("expected upright op inside \\mathrm: %+v", op)
+			}
+			switch op.Text {
+			case "s":
+				base = op
+			case "2":
+				sup = op
+			}
+		}
+		if base.Text != "s" || sup.Text != "2" {
+			t.Fatalf("missing s or superscript 2: %+v", b.Ops)
+		}
+		if sup.Size >= base.Size || sup.Y >= base.Y || sup.X <= base.X {
+			t.Fatalf("superscript 2 not placed above and right of s: sup=%+v base=%+v", sup, base)
+		}
+	}
+
+	// Chemical formula and compound unit with binary dot and negative exponent.
+	chem := layout(t, `\mathrm{H_2O}`)
+	if got := strings.Join(texts(chem), ""); got != "H2O" {
+		t.Fatalf("\\mathrm{H_2O} texts = %q, want %q", got, "H2O")
+	}
+	var hOp, sub2 Op
+	for _, op := range chem.Ops {
+		if op.Kind == "text" && op.Italic {
+			t.Fatalf("expected upright op in \\mathrm{H_2O}: %+v", op)
+		}
+		if op.Text == "H" {
+			hOp = op
+		}
+		if op.Text == "2" {
+			sub2 = op
+		}
+	}
+	if sub2.Size >= hOp.Size || sub2.Y <= hOp.Y {
+		t.Fatalf("subscript 2 not placed below H: sub=%+v base=%+v", sub2, hOp)
+	}
+
+	unit := layout(t, `\mathrm{m\cdot s^{-2}}`)
+	if got := strings.Join(texts(unit), ""); got != "m·s−2" {
+		t.Fatalf("\\mathrm{m\\cdot s^{-2}} texts = %q, want %q", got, "m·s−2")
+	}
+
+	// Scope of \mathrm does not leak to following variables.
+	diff := layout(t, `\mathrm{d}x`)
+	if len(diff.Ops) != 2 || diff.Ops[0].Text != "d" || diff.Ops[0].Italic || diff.Ops[1].Text != "x" || !diff.Ops[1].Italic {
+		t.Fatalf("\\mathrm{d}x ops = %+v", diff.Ops)
+	}
+
+	// Explicit math spacing inside \mathrm adds width instead of literal text.
+	tight := layout(t, `\mathrm{ab}`)
+	spaced := layout(t, `\mathrm{a\;b}`)
+	if want := 5.0 * 20 / 18; math.Abs(float64(spaced.W-tight.W)-want) > 0.01 {
+		t.Fatalf("\\mathrm{a\\;b} added width = %g, want %g", spaced.W-tight.W, want)
+	}
+
+	// Empty argument and unknown command inside \mathrm behave like math mode.
+	if _, err := Layout(`\mathrm{}`, 20, fixed); err != nil {
+		t.Fatalf("\\mathrm{} failed: %v", err)
+	}
+	unk := layout(t, `\mathrm\foo`)
+	if len(unk.Ops) != 1 || unk.Ops[0].Text != `\foo` || !unk.Ops[0].Error {
+		t.Fatalf("\\mathrm\\foo ops = %+v", unk.Ops)
 	}
 }

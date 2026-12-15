@@ -820,6 +820,14 @@ func TestOMMLTextCommandEscapes(t *testing.T) {
 	if !strings.Contains(escOMML, "&amp;") {
 		t.Fatalf("expected XML-escaped ampersand in OMML: %s", escOMML)
 	}
+
+	unitOMML, unitDOM := mustOMML(t, `\mathrm{m/s^2}`, false)
+	if got := unitDOM.allText(); got != "m/s2" {
+		t.Fatalf("issue #359 OMML text = %q, want %q\nomml: %s", got, "m/s2", unitOMML)
+	}
+	if !strings.Contains(unitOMML, "<m:sSup>") {
+		t.Fatalf("expected superscript in OMML for \\mathrm{m/s^2}: %s", unitOMML)
+	}
 }
 
 func TestOMMLTextArgumentInvalidUTF8(t *testing.T) {
