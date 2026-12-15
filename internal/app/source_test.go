@@ -1357,3 +1357,113 @@ func TestCachedSourceCaretLineHitsAndInvalidates(t *testing.T) {
 		t.Fatalf("after sourceVersion bump got=%d ver=%d, want line 1 ver 2", got, d.sourceCaretLineVer)
 	}
 }
+
+func TestSourceModeRemembersSplitAndSwapAcrossRestart(t *testing.T) {
+	dir := t.TempDir()
+	cfg := Config{ConfigDir: filepath.Join(dir, "config"), DocumentsDir: filepath.Join(dir, "docs")}
+	startApp := func() (*App, *ui.Tester) {
+		t.Helper()
+		a, err := New(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.tour = tour{}
+		a.tourSeen()
+		if sp := a.state.ActiveSpace(); sp != nil && sp.Theme != nil {
+			sp.Theme.TimeGradient = false
+			sp.Theme.Noise = 0
+		}
+		if a.prefs != nil {
+			a.prefs.PetHidden = true
+		}
+		t.Cleanup(a.closePlugins)
+		tt := ui.NewTester(a.View, 1240, 820)
+		tt.SetLocale("zh-Hans")
+		tt.SetTitleBar(ui.TitleBar{Height: 46, Left: 78})
+		return a, tt
+	}
+
+	// Session 1: default enters pure source; enable split preview and swap left/right.
+	a1, tt1 := startApp()
+	if err := vault.Write(root(a1), "One.md", "# One\n\nFirst doc.\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := vault.Write(root(a1), "Two.md", "# Two\n\nSecond doc.\n"); err != nil {
+		t.Fatal(err)
+	}
+	a1.refreshTree()
+	a1.open("One.md")
+	tt1.Frame()
+
+	tt1.Key(ui.Cmd|ui.Shift, ui.KeyM)
+	tt1.Frame()
+	if !a1.doc.source || a1.doc.sourceSplit {
+		t.Fatalf("expected pure source by default: source=%v split=%v", a1.doc.source, a1.doc.sourceSplit)
+	}
+	if err := tt1.Click("分栏预览"); err != nil {
+		t.Fatal(err)
+	}
+	tt1.Frame()
+	if err := tt1.Click("对调左右"); err != nil {
+		t.Fatal(err)
+	}
+	tt1.Frame()
+	if !a1.prefs.SourceSplit || !a1.prefs.SourceSplitSwapped {
+		t.Fatalf("expected split and swap persisted in prefs: split=%v swapped=%v", a1.prefs.SourceSplit, a1.prefs.SourceSplitSwapped)
+	}
+
+	// Opening another document and entering source mode inherits split preview.
+	a1.open("Two.md")
+	tt1.Frame()
+	tt1.Key(ui.Cmd|ui.Shift, ui.KeyM)
+	tt1.Frame()
+	if !a1.doc.source || !a1.doc.sourceSplit || a1.doc.sourcePreviewEd == nil {
+		t.Fatalf("second doc did not inherit split preview: source=%v split=%v ed=%v", a1.doc.source, a1.doc.sourceSplit, a1.doc.sourcePreviewEd)
+	}
+
+	// Session 2 (restart): entering source mode restores split preview + swapped layout.
+	a2, tt2 := startApp()
+	a2.open("One.md")
+	tt2.Frame()
+	tt2.Key(ui.Cmd|ui.Shift, ui.KeyM)
+	tt2.Frame()
+	if !a2.doc.source || !a2.doc.sourceSplit || a2.doc.sourcePreviewEd == nil {
+		t.Fatalf("restarted app did not restore split preview: source=%v split=%v ed=%v", a2.doc.source, a2.doc.sourceSplit, a2.doc.sourcePreviewEd)
+	}
+	if !a2.prefs.SourceSplitSwapped {
+		t.Fatal("restarted app did not restore SourceSplitSwapped")
+	}
+	prevRect, ok1 := tt2.Find("文档")
+	srcRect, ok2 := tt2.Find("Markdown 源码视口")
+	if !ok1 || !ok2 {
+		t.Fatalf("split panes missing after restart: preview=%v source=%v", ok1, ok2)
+	}
+	if srcRect.X >= prevRect.X {
+		t.Fatalf("expected swapped layout (source left, preview right) after restart: source=%+v preview=%+v", srcRect, prevRect)
+	}
+
+	// Reloading while in source mode also keeps split preview active.
+	a2.reload()
+	tt2.Frame()
+	if !a2.doc.source || !a2.doc.sourceSplit || a2.doc.sourcePreviewEd == nil {
+		t.Fatalf("reload in source mode did not keep split preview: source=%v split=%v ed=%v", a2.doc.source, a2.doc.sourceSplit, a2.doc.sourcePreviewEd)
+	}
+
+	// Turn off split preview and verify restart restores pure source mode.
+	if err := tt2.Click("分栏预览"); err != nil {
+		t.Fatal(err)
+	}
+	tt2.Frame()
+	if a2.doc.sourceSplit || a2.prefs.SourceSplit {
+		t.Fatalf("disabling split preview did not persist false: doc=%v pref=%v", a2.doc.sourceSplit, a2.prefs.SourceSplit)
+	}
+
+	a3, tt3 := startApp()
+	a3.open("One.md")
+	tt3.Frame()
+	tt3.Key(ui.Cmd|ui.Shift, ui.KeyM)
+	tt3.Frame()
+	if !a3.doc.source || a3.doc.sourceSplit {
+		t.Fatalf("restarted app should open pure source after disabling split: source=%v split=%v", a3.doc.source, a3.doc.sourceSplit)
+	}
+}

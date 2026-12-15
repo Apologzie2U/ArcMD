@@ -153,6 +153,7 @@ type Prefs struct {
 	Minimap            bool `json:"minimap,omitempty"`
 	MindMapBothSides   bool `json:"mindMapBothSides,omitempty"`
 	MindMapOpen        bool `json:"mindMapOpen,omitempty"`
+	SourceSplit        bool `json:"sourceSplit,omitempty"`
 	SourceSplitSwapped bool `json:"sourceSplitSwapped,omitempty"`
 	// Keys rebind commands, by their IDs, to shortcuts written as
 	// "Cmd+Shift+K"; a command left out keeps its default.

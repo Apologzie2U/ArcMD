@@ -207,7 +207,12 @@ func (a *App) toggleSourceSplit(d *document) {
 		// Reflow keeps a zero offset valid at either pane width.
 		d.previewScroll.native.Set(d.previewScroll.Y() <= 0.5)
 	}
-	a.modelChanged()
+	if a.prefs != nil {
+		a.prefs.SourceSplit = d.sourceSplit
+		a.savePrefs()
+	} else {
+		a.modelChanged()
+	}
 	if !d.sourceSplit {
 		d.flushSourcePreviewEdits(true)
 		d.releaseSourcePreview()

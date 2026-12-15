@@ -45,6 +45,23 @@ func TestMinimapDefaultAndRoundTrip(t *testing.T) {
 	}
 }
 
+func TestSourceSplitPrefsDefaultAndRoundTrip(t *testing.T) {
+	s := Store{Path: filepath.Join(t.TempDir(), "prefs.json")}
+	p, err := s.Load()
+	if err != nil || p.SourceSplit || p.SourceSplitSwapped {
+		t.Fatalf("source split defaults = (%v, %v), %v", p.SourceSplit, p.SourceSplitSwapped, err)
+	}
+	p.SourceSplit = true
+	p.SourceSplitSwapped = true
+	if err := s.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	q, err := s.Load()
+	if err != nil || !q.SourceSplit || !q.SourceSplitSwapped {
+		t.Fatalf("source split prefs did not round-trip: (%v, %v), %v", q.SourceSplit, q.SourceSplitSwapped, err)
+	}
+}
+
 func TestReadingPreferencesDefaultsAndRoundTrip(t *testing.T) {
 	s := Store{Path: filepath.Join(t.TempDir(), "prefs.json")}
 	p, _ := s.Load()

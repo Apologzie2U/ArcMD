@@ -297,6 +297,9 @@ func (a *App) openDoc(sp *space.Space, rel, text string, preferSource bool) *doc
 		d.prefs = a.prefs
 		d.historyRoot = a.historyRoot(sp)
 		d.baseZoom = a.defaultPageZoom()
+		if d.source && a.prefs != nil && a.prefs.SourceSplit {
+			d.sourceSplit = true
+		}
 		a.initDocComments(d)
 	}
 	return d
@@ -994,6 +997,15 @@ func (d *document) toggleMode() {
 		d.sourceFocusPending = true
 		d.previewEnteredY = -1
 		d.source = true
+		d.sourceSplit = d.prefs != nil && d.prefs.SourceSplit
+		if d.sourceSplit {
+			d.sourcePreviewLine = 0
+			d.sourcePreviewCaret = -1
+			d.sourcePreviewBlock = ""
+			d.sourceActiveSide = sourceSideCode
+			d.sourceClickPending = false
+			d.previewClickPending = false
+		}
 		// The source preview has its own editor, but shares this document's
 		// image cache. Don't let the hidden rich view pin entries it evicts.
 		if len(d.imgCache) > 0 {
@@ -1038,6 +1050,7 @@ func (d *document) toggleMode() {
 		}
 	}
 	d.source = false
+	d.sourceSplit = false
 	d.ed.Focus()
 }
 
