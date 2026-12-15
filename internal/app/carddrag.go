@@ -92,13 +92,22 @@ func (a *App) movedCardX(now time.Time) (float32, bool) {
 
 // cardGrip is the handle at a card's foot that drags it: pressed and
 // moved, the card follows; ← and → move it one place.
-func (a *App) cardGrip(s *space.Space) {
-	c := ui.Current()
-	t := c.Theme()
+func (a *App) cardGrip(s *space.Space, cardTheme *ui.Signal[*ui.Theme]) ui.Element {
 	l := &a.library
 	grip := ui.Box().Key("grip").Style(style.Width(28), style.Height(28)).Style(style.Radius(8), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorGrab)).Focusable().
 		Role(ui.RoleButton).Label(i18n.T("移动空间 ") + s.Name).Tooltip(i18n.T("拖动以调整空间顺序"))
-	grip.Style(style.Hover(style.Background(hoverFill(t))), style.Pressed(style.Background(hoverFill(t)), style.Cursor(style.CursorGrabbing)))
+	over := hoverState(grip)
+	pressed := ui.NewSignal(false)
+	grip.OnPress(pressed.Set)
+	grip.Style(
+		style.Background(func() style.Color {
+			if over.Get() || pressed.Get() {
+				return hoverFill(cardTheme.Get())
+			}
+			return style.Transparent
+		}),
+		style.Pressed(style.Cursor(style.CursorGrabbing)),
+	)
 	grip.Children(func() { ui.Icon(iconMove).Style(style.FontSize(16), style.TextColor(style.Palette.Text.Alpha(.72))) })
 	var origin float32
 	var index int
@@ -142,7 +151,7 @@ func (a *App) cardGrip(s *space.Space) {
 			a.moveSpaceTo(s.ID, index+1)
 		}
 	})
-
+	return grip
 }
 
 // dropCard lets the dragged card go: the spaces take the order shown, and

@@ -96,6 +96,7 @@ func (a *App) View() {
 		reduced  bool
 	}
 	ui.Watch(func() appearance { return appearance{a.watchModel(), c.Theme(), c.Preferences().ReduceMotion} }, func(v, _ appearance) {
+		prevDocDark := a.docTheme != nil && a.docTheme.Dark
 		a.now, a.reduceMotion = c.Now(), v.reduced
 		prevLook := a.look
 		next := a.updateWindowTheme(c, v.base)
@@ -104,6 +105,8 @@ func (a *App) View() {
 		}
 		if !reflect.DeepEqual(chrome.Peek(), next) {
 			chrome.Set(next)
+			a.modelChanged()
+		} else if prevDocDark != (a.docTheme != nil && a.docTheme.Dark) {
 			a.modelChanged()
 		}
 		a.maintainWindow(c)
