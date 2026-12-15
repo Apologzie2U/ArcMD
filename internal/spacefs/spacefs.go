@@ -13,6 +13,7 @@
 package spacefs
 
 import (
+	"container/list"
 	"errors"
 	"fmt"
 	"html"
@@ -24,7 +25,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/Ciao1019/ArcMD/internal/vault"
 )
@@ -103,7 +103,9 @@ func PageOf(name string, parts []Part) *Page {
 	for _, l := range p.Lines {
 		if t, ok := strings.CutPrefix(l, "# "); ok {
 			if clean := strings.TrimSpace(stripInlineMarkup(t)); clean != "" {
-				p.Title = clean
+				// A citation can outlive its page. Don't pin the full chapter
+				// through a short heading sliced from a plain line.
+				p.Title = strings.Clone(clean)
 				break
 			}
 		}
@@ -160,7 +162,7 @@ func (p *Page) SectionAt(n int) string {
 			}
 		}
 	}
-	return heading
+	return strings.Clone(heading)
 }
 
 // Describe summarizes lines [from, to] (1-based, inclusive) with their
@@ -217,9 +219,13 @@ func (p *Page) Describe(from, to int) Location {
 		collect(clampedFrom, clampedTo, false)
 	}
 	excerpt := strings.Join(pieces, " ")
-	if utf8.RuneCountInString(excerpt) > 96 {
-		rs := []rune(excerpt)
-		excerpt = strings.TrimSpace(string(rs[:96])) + "…"
+	n := 0
+	for i := range excerpt {
+		if n == 96 {
+			excerpt = strings.TrimSpace(excerpt[:i]) + "…"
+			break
+		}
+		n++
 	}
 	return Location{
 		Title:   p.Title,
@@ -240,19 +246,21 @@ var (
 	alertPrefixRe   = regexp.MustCompile(`^\[![A-Za-z]+\]\s*`)
 	orderedMarkerRe = regexp.MustCompile(`^\d+[.)]\s+`)
 	multiSpaceRe    = regexp.MustCompile(`\s+`)
+	inlineMarkers   = strings.NewReplacer("**", "", "__", "", "~~", "", "==", "", "`", "")
 )
 
 func stripInlineMarkup(s string) string {
-	if s == "" {
-		return ""
+	// Reuse plain lines in both views instead of allocating a second
+	// copy of the text and compiling a replacer for every line.
+	if !strings.ContainsAny(s, "<&[*_~=`") {
+		return s
 	}
 	out := htmlTagStripRe.ReplaceAllString(s, "")
 	out = html.UnescapeString(out)
 	out = mdLinkStripRe.ReplaceAllString(out, "$1")
 	out = wikiAliasRe.ReplaceAllString(out, "$2")
 	out = wikiSimpleRe.ReplaceAllString(out, "$1")
-	out = strings.NewReplacer("**", "", "__", "", "~~", "", "==", "", "`", "").Replace(out)
-	return out
+	return inlineMarkers.Replace(out)
 }
 
 func excerptLine(s string) string {
@@ -304,10 +312,40 @@ type Doc struct {
 }
 
 type cached struct {
+	path string
+	cost int64
 	size int64
 	mod  time.Time
 	page *Page
 	err  error
+}
+
+// A single overview or grep may read the whole space. Keep a working set of
+// recently read pages, independently of live edits and any in-flight readers.
+const (
+	pageCacheBudget = 8 << 20
+	pageCacheLimit  = 256
+)
+
+// Pages include two line indexes and block spans. Account for their backing
+// arrays as well as text, since short paragraphs can cost more than the file.
+// Plain lines may share text with Lines, so this is a conservative estimate.
+func pageCost(p *Page, fileSize int64) int64 {
+	if p == nil {
+		return 0
+	}
+	var text, plain int64
+	for _, s := range p.Lines {
+		text += int64(len(s))
+	}
+	for _, s := range p.PlainLines {
+		plain += int64(len(s))
+	}
+	cost := int64(cap(p.Lines)+cap(p.PlainLines))*16 + int64(cap(p.Spans))*40
+	for _, s := range p.Spans {
+		cost += int64(len(s.Block))
+	}
+	return cost + max(text, fileSize) + plain + int64(len(p.Title))
 }
 
 // FS is the documents of one space folder. It is safe for concurrent use:
@@ -317,15 +355,18 @@ type FS struct {
 	Root   string
 	render Render
 
-	mu    sync.Mutex
-	cache map[string]cached
-	live  map[string]*Page
-	files vault.Files
+	mu         sync.Mutex
+	cache      map[string]*list.Element
+	recent     list.List // *cached, most recently used first
+	cacheBytes int64
+	generation uint64
+	live       map[string]*Page
+	files      vault.Files
 }
 
 // New returns the view of the space folder at root.
 func New(root string, render Render) *FS {
-	return &FS{Root: root, render: render, cache: map[string]cached{}}
+	return &FS{Root: root, render: render, cache: map[string]*list.Element{}}
 }
 
 // SetFiles limits this view to explicitly opened files. Passing an empty map
@@ -335,6 +376,9 @@ func (f *FS) SetFiles(files map[string]string) {
 	defer f.mu.Unlock()
 	if !maps.Equal(f.files, files) || (f.files == nil) != (files == nil) {
 		clear(f.cache)
+		f.recent.Init()
+		f.cacheBytes = 0
+		f.generation++
 	}
 	f.files = maps.Clone(files)
 }
@@ -427,6 +471,7 @@ func (f *FS) Page(rel string) (*Page, error) {
 		f.mu.Unlock()
 		return p, nil
 	}
+	generation := f.generation
 	f.mu.Unlock()
 	root, name, err := f.location(rel)
 	if err != nil {
@@ -447,20 +492,48 @@ func (f *FS) Page(rel string) (*Page, error) {
 		return nil, fmt.Errorf("%s: %w", rel, ErrNotDocument)
 	}
 	f.mu.Lock()
-	c, ok := f.cache[rel]
-	f.mu.Unlock()
-	if ok && c.size == info.Size() && c.mod.Equal(info.ModTime()) {
-		return c.page, c.err
+	if elem := f.cache[rel]; elem != nil && generation == f.generation {
+		c := elem.Value.(*cached)
+		if c.size == info.Size() && c.mod.Equal(info.ModTime()) {
+			f.recent.MoveToFront(elem)
+			f.mu.Unlock()
+			return c.page, c.err
+		}
+		f.evict(elem)
 	}
+	f.mu.Unlock()
 	content, err := vault.Read(root, name)
 	var page *Page
 	if err == nil {
 		page, err = f.render(rel, content)
 	}
-	f.mu.Lock()
-	f.cache[rel] = cached{size: info.Size(), mod: info.ModTime(), page: page, err: err}
-	f.mu.Unlock()
+	// Text lines can slice the input string. Binary formats keep only
+	// extracted text, even if the original contains many megabytes of images.
+	backing := info.Size()
+	if vault.IsPDF(name) || vault.IsEPUB(name) || vault.IsMDZ(name) {
+		backing = 0
+	}
+	if cost := pageCost(page, backing); cost <= pageCacheBudget {
+		f.mu.Lock()
+		// A concurrent read may have populated the entry or SetFiles
+		// may have switched to a different collection while we rendered.
+		if generation == f.generation && f.cache[rel] == nil {
+			for len(f.cache) >= pageCacheLimit || f.cacheBytes+cost > pageCacheBudget {
+				f.evict(f.recent.Back())
+			}
+			f.cache[rel] = f.recent.PushFront(&cached{path: rel, cost: cost, size: info.Size(), mod: info.ModTime(), page: page, err: err})
+			f.cacheBytes += cost
+		}
+		f.mu.Unlock()
+	}
 	return page, err
+}
+
+// evict removes one cached page with f.mu held.
+func (f *FS) evict(elem *list.Element) {
+	c := f.recent.Remove(elem).(*cached)
+	delete(f.cache, c.path)
+	f.cacheBytes -= c.cost
 }
 
 // hidden reports a path inside a hidden folder, as the space's own

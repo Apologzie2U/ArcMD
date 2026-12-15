@@ -43,6 +43,43 @@ func runGC() {
 	}
 }
 
+func TestHeapTrimWaitsForIdleAfterNavigation(t *testing.T) {
+	a, tt := newTestApp(t)
+	a.doc.ed.Focus()
+	tt.Frame()
+	h := &a.heapTrim
+	checks := 0
+	schedule := func() {
+		h.schedule(a.mainCtx, func() bool { checks++; return true })
+	}
+	for range 20 {
+		schedule()
+		tt.Advance(200 * time.Millisecond)
+	}
+	tt.Advance(time.Second)
+	tt.Type("中")
+	tt.Advance(2 * time.Second)
+	if checks != 0 {
+		t.Fatal("trimmed during navigation or recent input")
+	}
+	tt.Advance(time.Second)
+	if checks != 1 || h.cancel != nil {
+		t.Fatalf("expected one idle check after a burst, got %d", checks)
+	}
+	schedule()
+	tt.Advance(3 * time.Second)
+	if checks != 1 {
+		t.Fatal("repeated trim too soon")
+	}
+	tt.Advance(20 * time.Second)
+	schedule()
+	h.stop()
+	tt.Advance(5 * time.Second)
+	if checks != 1 {
+		t.Fatal("trimmed after cancellation")
+	}
+}
+
 func setupAsyncHarness(a *App) (drain func()) {
 	var mu sync.Mutex
 	var queue []func()
@@ -182,6 +219,46 @@ func TestSwitchMarkdownFilesReclaimsClosedDocumentsAndBitmaps(t *testing.T) {
 	heapDeltaMB := float64(int64(mAfter.HeapAlloc)-int64(mBefore.HeapAlloc)) / (1024 * 1024)
 	if heapDeltaMB > 12 {
 		t.Fatalf("expected bounded heap delta after %d switches, got +%.2f MB", switches, heapDeltaMB)
+	}
+	runtime.KeepAlive(tt)
+}
+
+// The window caches drag sources and animation styles across page changes.
+// Neither cache should own the editor that originally built an outline row.
+func TestSwitchDocumentsWithOutlinesReleasesClosedEditors(t *testing.T) {
+	a, tt := newTestApp(t)
+	const count = 36
+	for i := range count {
+		text := fmt.Sprintf("# Note %d\n\n## Section %d\n\nBody\n\n## Area $x^2$\n\nMore text.\n", i, i)
+		if err := vault.Write(root(a), fmt.Sprintf("Note%02d.md", i), text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.refreshTree()
+	var docs []weak.Pointer[document]
+	var editors []weak.Pointer[editor.Editor]
+	for i := range count {
+		a.open(fmt.Sprintf("Note%02d.md", i))
+		tt.Frame()
+		tt.Advance(100 * time.Millisecond)
+		if !tt.HasText(fmt.Sprintf("Section %d", i)) {
+			t.Fatalf("outline for note %d did not mount", i)
+		}
+		docs = append(docs, weak.Make(a.doc))
+		editors = append(editors, weak.Make(a.doc.ed))
+	}
+	for range 8 {
+		tt.Advance(50 * time.Millisecond)
+		tt.Frame()
+	}
+	runGC()
+	for i := range count - 1 {
+		if docs[i].Value() != nil || editors[i].Value() != nil {
+			t.Fatalf("closed note %d or its editor is still reachable", i)
+		}
+	}
+	if docs[count-1].Value() != a.doc || editors[count-1].Value() != a.doc.ed {
+		t.Fatal("lost the active document or editor")
 	}
 	runtime.KeepAlive(tt)
 }

@@ -662,19 +662,15 @@ func bestMultiSnippetAnchor(text string, runes [][]rune, terms []string, firstHi
 	runePos = firstHits[termIdx]
 	bestDistinct = 1
 
-	docRunes := []rune(text)
+	// Scan UTF-8 lines in place, stopping as soon as one contains every
+	// term. snip expects a rune offset even when earlier lines are non-ASCII.
 	lineStart := 0
-	for lineStart <= len(docRunes) {
-		lineEnd := lineStart
-		for lineEnd < len(docRunes) && docRunes[lineEnd] != '\n' {
-			lineEnd++
-		}
-		line := docRunes[lineStart:lineEnd]
+	for line := range strings.SplitSeq(text, "\n") {
 		distinct := 0
 		earliestIdx := -1
-		earliestPos := len(line) + 1
+		earliestPos := 0
 		for i, q := range runes {
-			if pos := findRunesFirst(line, q); pos >= 0 {
+			if _, pos := scanMatches(line, q, true); pos >= 0 {
 				distinct++
 				if earliestIdx < 0 || pos < earliestPos || (pos == earliestPos && Worth(terms[i]) && !Worth(terms[earliestIdx])) {
 					earliestIdx = i
@@ -690,28 +686,9 @@ func bestMultiSnippetAnchor(text string, runes [][]rune, terms []string, firstHi
 				break
 			}
 		}
-		lineStart = lineEnd + 1
+		lineStart += utf8.RuneCountInString(line) + 1
 	}
 	return termIdx, runePos, bestDistinct
-}
-
-func findRunesFirst(hay, needle []rune) int {
-	if len(needle) == 0 || len(needle) > len(hay) {
-		return -1
-	}
-	for i := 0; i <= len(hay)-len(needle); i++ {
-		ok := true
-		for j, r := range needle {
-			if unicode.ToLower(hay[i+j]) != r {
-				ok = false
-				break
-			}
-		}
-		if ok {
-			return i
-		}
-	}
-	return -1
 }
 
 func lowerRune(r rune) rune {
@@ -743,6 +720,10 @@ func decodeRuneBytesAt(b []byte, pos int) (rune, int) {
 // find counts the non-overlapping matches of q (lowered) in text and
 // returns the rune index of the first without allocating a []rune copy of text.
 func find(text string, q []rune) (count, first int) {
+	return scanMatches(text, q, false)
+}
+
+func scanMatches(text string, q []rune, firstOnly bool) (count, first int) {
 	first = -1
 	qLen := len(q)
 	if qLen == 0 || len(text) < qLen {
@@ -768,6 +749,9 @@ func find(text string, q []rune) (count, first int) {
 				curByte += wj
 			}
 			if ok {
+				if firstOnly {
+					return 1, runeIdx
+				}
 				if first < 0 {
 					first = runeIdx
 				}

@@ -65,6 +65,7 @@ func (a *App) View() {
 	ui.OnCleanup(func() {
 		a.stopStyleConfigPoll()
 		if a.mainCtx == c {
+			a.heapTrim.stop()
 			a.mainCtx = nil
 		}
 		if a.cancelMaintenance != nil {
@@ -397,8 +398,8 @@ func (a *App) maintainDocuments(c *ui.Context) {
 			a.followTitle()
 			a.syncExcerpts(a.doc)
 		})
-		if !visibleDocs[d] {
-			d.evictBackgroundImages()
+		if !visibleDocs[d] && !a.inWindow(d) {
+			d.suspendRendering()
 		} else if a.win != nil {
 			d.releaseShownImagePixels(c.Now())
 		}

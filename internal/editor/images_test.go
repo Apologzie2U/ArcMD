@@ -92,7 +92,7 @@ func TestMissingImageCardWrapsAndActionsWork(t *testing.T) {
 
 func TestImagePreviewKeyboardAndEscape(t *testing.T) {
 	bitmap := ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 1200, 1600)))
-	e, tt := imageTester("![description](photo.png)", 900, ImageResource{Bitmap: bitmap}, nil, nil)
+	e, tt := imageTester("![description](photo.png)", 900, ImageResource{Bitmap: bitmap, BitmapDark: bitmap}, nil, nil)
 	if err := tt.Click("查看图片：photo.png"); err != nil {
 		t.Fatal(err)
 	}
@@ -106,6 +106,50 @@ func TestImagePreviewKeyboardAndEscape(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	if e.imageViewer.open {
 		t.Fatal("Escape did not close preview")
+	}
+	if e.imageViewer.bitmapDark != nil || e.imageViewer.gallery != nil || e.imageViewer.lightboxOpts.LoadImage != nil {
+		t.Fatal("closed preview retained gallery resources")
+	}
+}
+
+func TestGallerySkipsMissingAndRemoteDeferredPictures(t *testing.T) {
+	e := New("![one](one.png)\n\n" + strings.Repeat("line\n\n", 110) +
+		"![remote](https://example.com/remote.png)\n\n![missing](gone.png)\n\n![two](two.png)")
+	bmp := ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 100, 80)))
+	loaded := false
+	tt := ui.NewTester(func() {
+		View(e, Options{
+			Width: 900, Theme: ui.Current().Theme(),
+			ProbeImage: func(src string) ImageResource {
+				return ImageResource{Deferred: true, Local: !isRemoteHTTPImageURL(src), Width: 100, Height: 80}
+			},
+			LoadImage: func(src string) ImageResource {
+				switch src {
+				case "one.png":
+				case "two.png":
+					loaded = true
+				case "gone.png":
+					return ImageResource{Problem: ImageMissing, Local: true}
+				default:
+					t.Fatalf("unexpected network request for %s", src)
+				}
+				return ImageResource{Bitmap: bmp, Local: true, Width: 100, Height: 80}
+			},
+		})
+	}, 900, 760)
+	tt.Frame()
+	if err := tt.Click("查看图片：one.png"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeyEnter)
+	if !e.imageViewer.open || loaded {
+		t.Fatal("opening the gallery should leave offscreen pictures unloaded")
+	}
+	if err := tt.Click("下一张"); err != nil {
+		t.Fatal(err)
+	}
+	if !loaded || e.imageViewer.name != "two.png" {
+		t.Fatal("gallery did not skip the unavailable picture")
 	}
 }
 

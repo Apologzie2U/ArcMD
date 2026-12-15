@@ -299,6 +299,92 @@ func TestLiveOverlayAndCache(t *testing.T) {
 	}
 }
 
+func TestPageCacheBudgetAndRecency(t *testing.T) {
+	fs := space(t, map[string]string{"a.md": "a", "b.md": "b", "c.md": "c", "large.md": "large"})
+	// A renderer can expand small inputs, e.g. compressed book chapters.
+	// Size each page so that only two fit, independently of file size.
+	body := strings.Repeat("x", pageCacheBudget/5)
+	fs.render = func(name, content string) (*Page, error) {
+		lines := []string{body}
+		if name == "large.md" {
+			lines = []string{body, body, body}
+		}
+		return &Page{Title: content, Lines: lines, PlainLines: lines}, nil
+	}
+	read := func(name string) *Page {
+		t.Helper()
+		p, err := fs.Page(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	a := read("a.md")
+	b := read("b.md")
+	if read("a.md") != a {
+		t.Fatal("expected a cache hit")
+	}
+	c := read("c.md")
+	if fs.cache["b.md"] != nil || fs.cacheBytes > pageCacheBudget || len(fs.cache) != 2 {
+		t.Fatalf("least recently used page was not evicted: %d bytes, %v", fs.cacheBytes, fs.cache)
+	}
+	if read("large.md").Title != "large" || fs.cache["large.md"] != nil || read("a.md") != a || read("c.md") != c {
+		t.Fatal("oversized pages should bypass the cache without flushing it")
+	}
+	if read("b.md") == b {
+		t.Fatal("evicted page was not read again")
+	}
+	fs.SetFiles(map[string]string{})
+	if len(fs.cache) != 0 || fs.cacheBytes != 0 || fs.recent.Len() != 0 {
+		t.Fatal("collection change retained cached pages")
+	}
+}
+
+func TestPageCacheCountsExtractedTextOfLargePDF(t *testing.T) {
+	fs := space(t, map[string]string{"large.pdf": strings.Repeat("x", pageCacheBudget+1)})
+	renders := 0
+	fs.render = func(name, content string) (*Page, error) {
+		renders++
+		return paragraphs(name, "## Page 1\nA short caption.")
+	}
+	for range 2 {
+		if _, err := fs.Page("large.pdf"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if renders != 1 {
+		t.Fatalf("rendered the same PDF %d times", renders)
+	}
+}
+
+func TestPageCacheIgnoresRenderFromOldCollection(t *testing.T) {
+	fs := space(t, map[string]string{"note.md": "first"})
+	fs.render = func(name, content string) (*Page, error) {
+		fs.SetFiles(map[string]string{})
+		return paragraphs(name, content)
+	}
+	if _, err := fs.Page("note.md"); err != nil {
+		t.Fatal(err)
+	}
+	if len(fs.cache) != 0 {
+		t.Fatal("a read from the previous collection repopulated the cache")
+	}
+}
+
+func TestOverviewBoundsSmallPageCache(t *testing.T) {
+	files := make(map[string]string)
+	for i := range pageCacheLimit + 10 {
+		files[fmt.Sprintf("%03d.md", i)] = "small"
+	}
+	fs := space(t, files)
+	if _, err := fs.Overview(1 << 20); err != nil {
+		t.Fatal(err)
+	}
+	if len(fs.cache) != pageCacheLimit || fs.recent.Len() != pageCacheLimit {
+		t.Fatalf("overview retained %d pages, %d recency entries", len(fs.cache), fs.recent.Len())
+	}
+}
+
 func TestOverviewFitsBudget(t *testing.T) {
 	files := map[string]string{}
 	for i := range 300 {

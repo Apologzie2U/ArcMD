@@ -4,13 +4,17 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 	"unicode"
+	"unsafe"
+	"weak"
 
 	"github.com/Ciao1019/ArcMD/internal/editor"
 	"github.com/Ciao1019/ArcMD/internal/i18n"
+	"github.com/Ciao1019/ArcMD/internal/search"
 	"github.com/Ciao1019/ArcMD/internal/space"
 	"github.com/Ciao1019/ArcMD/internal/templates"
 	"github.com/Ciao1019/ArcMD/internal/vault"
@@ -1408,6 +1412,34 @@ func TestSpaceHomeBackgroundResultsFollowNavigation(t *testing.T) {
 	if data.loading || data.err != nil || data.totalDocs != 0 || a.home.cacheKey.spaceID != second.ID {
 		t.Fatal("current space never received its own result")
 	}
+}
+
+func TestSpaceHomeCacheReleasesIndexedText(t *testing.T) {
+	sp := &space.Space{ID: "notes", Root: t.TempDir()}
+	if err := vault.Write(sp.Root, "entry.md", "#Topic [[Missing]]\n\n"+strings.Repeat("note ", 8000)); err != nil {
+		t.Fatal(err)
+	}
+	var a App
+	a.search.index = search.Refresh(nil, []search.Root{{Space: sp.ID, Path: sp.Root}}, extractText)
+	previous := weak.Make(a.liveIndex())
+	text, ok := a.search.index.TextOf(sp.ID, "entry.md")
+	data := a.ensureSpaceHomeData(sp, today())
+	if !ok || len(data.tags) != 1 || data.tags[0].Name != "Topic" || len(data.unlinked) != 1 || data.unlinked[0] != "Missing" {
+		t.Fatalf("expected cached tag and missing link, got %v, %v", data.tags, data.unlinked)
+	}
+	// Use an inline index so we can compare the underlying text allocation.
+	// With disk-backed indexes each TextOf call creates a new page buffer.
+	for _, name := range []string{data.tags[0].Name, data.unlinked[0]} {
+		if at := strings.Index(text, name); at < 0 || unsafe.StringData(name) == unsafe.StringData(text[at:]) {
+			t.Fatalf("%q was not detached from the indexed page", name)
+		}
+	}
+	a.search = searchState{}
+	runGC()
+	if previous.Value() != nil {
+		t.Fatal("space home cache retained the previous search index")
+	}
+	runtime.KeepAlive(&a)
 }
 
 func TestSpaceHomeDatabasePreviewReadsOnlySnapshot(t *testing.T) {

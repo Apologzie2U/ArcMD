@@ -395,6 +395,7 @@ type App struct {
 	pointer              *ui.Signal[windowPointer]
 	nextMaintenance      time.Time
 	cancelMaintenance    func()
+	heapTrim             heapTrim
 	shortcutRevision     *ui.Signal[uint64]
 	keysCacheGen         uint64
 	keysCachePrefs       *prefs.Prefs
@@ -1104,6 +1105,7 @@ func (a *App) retireClosedDocuments(candidates ...*document) {
 		if d != nil && !resident[d] {
 			a.destroyHTMLWebViewsForDoc(d)
 			d.close()
+			a.scheduleHeapTrim()
 		}
 	}
 	if len(a.imgResolved) > 0 {
