@@ -3335,4 +3335,9 @@ var zhHant = map[string]string{
 	"替换为结果":        "替換為結果",
 	"替换为结果 (⇧Tab)": "替換為結果 (⇧Tab)",
 	"复制结果":         "複製結果",
+
+	// Text highlight syntax and menu shortcuts.
+	"高亮":              "高亮",
+	"文字高亮":            "文字高亮",
+	"Markdown：==文本==": "Markdown：==文字==",
 }

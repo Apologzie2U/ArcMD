@@ -68,8 +68,9 @@ var toolbarItemDefs = []toolbarItemDef{
 	{id: "italic", label: "斜体", tip: "斜体", shortcut: "italic", icon: iconItalic, group: "文字与视图"},
 	{id: "underline", label: "下划线", tip: "下划线", shortcut: "underline", icon: iconUnderline, group: "文字与视图"},
 	{id: "strike", label: "删除线", tip: "删除线", shortcut: "strike", icon: iconStrikethrough, group: "文字与视图"},
+	{id: "highlight", label: "高亮", tip: "文字高亮", shortcut: "highlight", icon: iconHighlighter, group: "文字与视图"},
 	{id: "inline-code", label: "行内代码", tip: "行内代码", shortcut: "code", icon: iconCode, group: "文字与视图"},
-	{id: "annotate", label: "手绘标注", tip: "手绘标注", icon: iconHighlighter, group: "文字与视图"},
+	{id: "annotate", label: "手绘标注", tip: "手绘标注", icon: iconPencil, group: "文字与视图"},
 	{id: "source", label: "源码模式", tip: "Markdown 源码模式", shortcut: "source", icon: iconFileCode, group: "文字与视图"},
 }
 
@@ -135,6 +136,8 @@ func (a *App) toolbarItemActive(d *document, id string) bool {
 		return style.Underline
 	case "strike":
 		return style.Strike
+	case "highlight":
+		return style.Highlight != ""
 	case "inline-code":
 		return style.Code
 	case "annotate":
@@ -239,6 +242,9 @@ func (a *App) runToolbarItem(d *document, id string) {
 			ed.Focus()
 		case "strike":
 			ed.Wrap("~~")
+			ed.Focus()
+		case "highlight":
+			ed.Wrap("==")
 			ed.Focus()
 		case "inline-code":
 			ed.Wrap("`")

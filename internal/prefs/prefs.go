@@ -414,7 +414,7 @@ var ValidToolbarItems = []string{
 	"table", "code-block", "link", "image", "math", "inline-math",
 	"callout", "task", "bullet", "numbered", "quote", "toggle",
 	"rule", "columns", "mermaid", "whiteboard", "bold", "italic",
-	"underline", "strike", "inline-code", "annotate", "source", ToolbarSeparator,
+	"underline", "strike", "highlight", "inline-code", "annotate", "source", ToolbarSeparator,
 }
 
 var validToolbarItemSet = func() map[string]struct{} {

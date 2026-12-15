@@ -3322,4 +3322,9 @@ var en = map[string]string{
 	"替换为结果":        "Replace with Result",
 	"替换为结果 (⇧Tab)": "Replace with Result (⇧Tab)",
 	"复制结果":         "Copy Result",
+
+	// Text highlight syntax and menu shortcuts.
+	"高亮":              "Highlight",
+	"文字高亮":            "Highlight Text",
+	"Markdown：==文本==": "Markdown: ==text==",
 }

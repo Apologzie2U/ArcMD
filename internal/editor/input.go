@@ -425,6 +425,8 @@ func (e *Editor) command(command string, read func() string, write func(string))
 		e.Wrap("_")
 	case "strikethrough":
 		e.Wrap("~~")
+	case "highlight":
+		e.Wrap("==")
 	case "clearFormatting":
 		e.ClearFormatting()
 	case "delete":
@@ -557,6 +559,10 @@ func (e *Editor) key(ev canvasinput.Event, read func() string, write func(string
 		return e.command("underline", read, write)
 	case "strike":
 		return e.command("strikethrough", read, write)
+	case "highlight":
+		e.Wrap("==")
+		e.reveal = true
+		return true
 	case "code":
 		e.Wrap("`")
 		e.reveal = true

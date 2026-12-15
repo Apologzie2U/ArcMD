@@ -1341,7 +1341,7 @@ func (e *Editor) selectionBar(surface ui.Element) {
 	}
 	last, _, _ := e.BoundsForRange(ui.TextInputRange{Start: sel.End, End: sel.End})
 	bounds := surface.Bounds()
-	width, height := float32(422), float32(42)
+	width, height := float32(454), float32(42)
 	if !canFormat {
 		width = 40
 	} else {
@@ -1458,6 +1458,12 @@ func (e *Editor) selectionBar(surface ui.Element) {
 				e.EditLink()
 			})
 			mark("float:`", iconCode, i18n.T("行内代码 (⌘E)\nMarkdown：`代码`"), "`", style.Code)
+			hlTip := i18n.T("高亮")
+			if combo := e.binding("highlight"); combo.Valid() {
+				hlTip = fmt.Sprintf("%s (%s)", hlTip, combo.Label())
+			}
+			hlTip += "\n" + i18n.T("Markdown：==文本==")
+			mark("float:==", iconHighlighter, hlTip, "==", style.Highlight != "")
 			sep()
 			e.annotateSplit()
 			clearTip := i18n.T("清除样式")

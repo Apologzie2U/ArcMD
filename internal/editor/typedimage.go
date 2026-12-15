@@ -68,7 +68,7 @@ func (e *Editor) typedImageRuns(l document.Leaf, end int) (start int, runs []doc
 		return 0, nil
 	}
 	md, _ := rewriteImageDestinations(src)
-	in, ok := reparseBlockInlineSource(md, nil)
+	in, _, ok := reparseBlockInlineSource(md, nil)
 	if !ok || len(in) == 0 || in[0].Kind != parser.Image || in[0].Next != len(in) || !validImportedImageSrc(in[0].Dest) {
 		return 0, nil
 	}
