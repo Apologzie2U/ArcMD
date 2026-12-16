@@ -106,8 +106,7 @@ func parseMarkdownSourceMode(source string, forSearch, captureSpans bool) parsed
 	result.HeadingNumbering = headingNumbering
 	result.ListNumbering = listNumbering
 
-	parsed := parser.New(arcmdMarkdownExtensions)
-	parsed.Set(text)
+	parsed, parseText, bracketEdits := parseMarkdownWithBracketMathGuard(text)
 
 	nextID := func() string {
 		if forSearch {
@@ -125,8 +124,8 @@ func parseMarkdownSourceMode(source string, forSearch, captureSpans bool) parsed
 		if blockSpans == nil || blk == nil || start < 0 {
 			return
 		}
-		start = min(start, len(text))
-		end = min(max(end, start), len(text))
+		start = min(start, len(parseText))
+		end = min(max(end, start), len(parseText))
 		blockSpans[blk] = [2]int{start, end}
 	}
 	var tailItem document.ListPlacement
@@ -177,7 +176,7 @@ func parseMarkdownSourceMode(source string, forSearch, captureSpans bool) parsed
 						}
 						continue
 					}
-					if split := splitObsidianImageParagraph(text, node.Start, node.End, origIn, indent, nextID, explicitLeft); len(split) > 0 {
+					if split := splitObsidianImageParagraph(parseText, node.Start, node.End, origIn, indent, nextID, explicitLeft); len(split) > 0 {
 						out = append(out, split...)
 						if blockSpans != nil {
 							for k := startCount; k < len(out); k++ {
@@ -202,14 +201,14 @@ func parseMarkdownSourceMode(source string, forSearch, captureSpans bool) parsed
 				b.Runs, b.Comments = importResolvedInlines(in, raw, inSrc, document.Style{}, "\u2028")
 				// ATX content omits trailing whitespace and optional closing hashes.
 				// Keep the full source span, and restore only editable whitespace.
-				if node.Kind == parser.Heading && text[node.Start] == '#' && parsed.LineCount(index) == 1 {
+				if node.Kind == parser.Heading && parseText[node.Start] == '#' && parsed.LineCount(index) == 1 {
 					line, offset := parsed.Line(index, 0)
 					contentEnd := offset + len(line)
 					endOff = contentEnd
-					for endOff < len(text) && text[endOff] != '\r' && text[endOff] != '\n' {
+					for endOff < len(parseText) && parseText[endOff] != '\r' && parseText[endOff] != '\n' {
 						endOff++
 					}
-					suffix := text[contentEnd:endOff]
+					suffix := parseText[contentEnd:endOff]
 					if line != "" && strings.Trim(suffix, " \t") == "" {
 						raw += suffix
 					}
@@ -234,24 +233,28 @@ func parseMarkdownSourceMode(source string, forSearch, captureSpans bool) parsed
 				}
 			case parser.Quote:
 				children := blocks(index, "paragraph", indent)
-				if color, emoji, align, ok := alertMetadata(children); ok {
-					for _, child := range children {
-						if len(child.Children) > 0 || (child.Kind != "quote" && child.Kind != "paragraph") {
-							continue
+				if quoteStartsWithRawAlert(parseText, parsed, index) {
+					if color, emoji, align, ok := alertMetadata(children); ok {
+						for _, child := range children {
+							if len(child.Children) > 0 || (child.Kind != "quote" && child.Kind != "paragraph") {
+								continue
+							}
+							child.Kind, child.Color, child.Emoji = "callout", color, emoji
+							child.Background = ""
+							if align != "" {
+								child.Align = align
+							}
 						}
-						child.Kind, child.Color, child.Emoji = "callout", color, emoji
-						child.Background = ""
-						if align != "" {
-							child.Align = align
+						if len(children) > 1 && children[0].Kind == "callout" && children[0].Text() == "" {
+							if len(children[0].Comments) == 0 {
+								children = children[1:]
+							} else if len(children[1].Children) == 0 && document.AllowsInlineComments(children[1].Kind) {
+								children[1].Comments = document.MergeComments(children[0].Comments, 0, children[1].Comments)
+								children = children[1:]
+							}
 						}
-					}
-					if len(children) > 1 && children[0].Kind == "callout" && children[0].Text() == "" {
-						if len(children[0].Comments) == 0 {
-							children = children[1:]
-						} else if len(children[1].Children) == 0 && document.AllowsInlineComments(children[1].Kind) {
-							children[1].Comments = document.MergeComments(children[0].Comments, 0, children[1].Comments)
-							children = children[1:]
-						}
+					} else {
+						children = quotedBlocks(children, b.ID, indent)
 					}
 				} else {
 					children = quotedBlocks(children, b.ID, indent)
@@ -260,7 +263,7 @@ func parseMarkdownSourceMode(source string, forSearch, captureSpans bool) parsed
 				if blockSpans != nil {
 					for _, child := range children {
 						if sp, ok := blockSpans[child]; ok {
-							sp[0] = expandQuoteLineStart(text, node.Start, sp[0])
+							sp[0] = expandQuoteLineStart(parseText, node.Start, sp[0])
 							blockSpans[child] = sp
 						} else if spanOK {
 							recordSpan(child, node.Start, resolvedEnd)
@@ -310,13 +313,13 @@ func parseMarkdownSourceMode(source string, forSearch, captureSpans bool) parsed
 					it := parsed.Block(item)
 					itemEnd, itemSpanOK := resolveContainerSpanEnd(parsed, item, it.End)
 					if !forSearch && parent == 0 && listSpanOK && prevItemEnd >= 0 && it.Start >= prevItemEnd && len(out) > segStartIdx {
-						gap := text[prevItemEnd:it.Start]
+						gap := parseText[prevItemEnd:it.Start]
 						if nl, ok := countWhitespaceNewlines(gap); ok && nl >= 3 {
 							emitListSeg(prevItemEnd)
 							count := clampBlankCount(nl - 2)
 							var blankOffs []int
 							if blockSpans != nil {
-								blankOffs = blankLineByteOffsets(text, prevItemEnd, it.Start, 2, count)
+								blankOffs = blankLineByteOffsets(parseText, prevItemEnd, it.Start, 2, count)
 							}
 							for bi := range count {
 								blank := &document.Block{ID: nextID(), Kind: "paragraph", Runs: []document.Run{{Text: ""}}}
@@ -349,7 +352,7 @@ func parseMarkdownSourceMode(source string, forSearch, captureSpans bool) parsed
 					}
 					if blockSpans != nil && len(children) > 0 {
 						if sp, ok := blockSpans[children[0]]; ok {
-							if it.Start <= sp[0] && it.Start >= 0 && sp[0] <= len(text) && !strings.ContainsRune(text[it.Start:sp[0]], '\n') {
+							if it.Start <= sp[0] && it.Start >= 0 && sp[0] <= len(parseText) && !strings.ContainsRune(parseText[it.Start:sp[0]], '\n') {
 								sp[0] = it.Start
 								blockSpans[children[0]] = sp
 							}
@@ -389,8 +392,8 @@ func parseMarkdownSourceMode(source string, forSearch, captureSpans bool) parsed
 					}
 					firstItem = false
 					out = append(out, children...)
-					if !forSearch && parent == 0 && itemSpanOK && len(children) > 0 && itemEnd >= it.Start && itemEnd <= len(text) {
-						rawItem := strings.TrimRight(text[it.Start:itemEnd], "\r\n")
+					if !forSearch && parent == 0 && itemSpanOK && len(children) > 0 && itemEnd >= it.Start && itemEnd <= len(parseText) {
+						rawItem := strings.TrimRight(parseText[it.Start:itemEnd], "\r\n")
 						if rawItem != "" {
 							prevItemEnd = it.Start + len(rawItem)
 						} else {
@@ -419,7 +422,7 @@ func parseMarkdownSourceMode(source string, forSearch, captureSpans bool) parsed
 				}
 			case parser.CodeBlock:
 				if !forSearch && node.Fenced && previousListEnd >= 0 && previousListEnd <= node.Start &&
-					strings.Trim(text[previousListEnd:node.Start], " \t\r") == "\n" {
+					strings.Trim(parseText[previousListEnd:node.Start], " \t\r") == "\n" {
 					placement := tailItem
 					b.MapList = &placement
 				}
@@ -435,8 +438,8 @@ func parseMarkdownSourceMode(source string, forSearch, captureSpans bool) parsed
 					if blockSpans != nil {
 						rn := parsed.Block(row)
 						rEnd := rn.End
-						if rEnd > rn.Start && rEnd <= len(text) && text[rEnd-1] != '\n' {
-							for rEnd < len(text) && text[rEnd] != '\n' && text[rEnd] != '\r' {
+						if rEnd > rn.Start && rEnd <= len(parseText) && parseText[rEnd-1] != '\n' {
+							for rEnd < len(parseText) && parseText[rEnd] != '\n' && parseText[rEnd] != '\r' {
 								rEnd++
 							}
 						}
@@ -478,14 +481,16 @@ func parseMarkdownSourceMode(source string, forSearch, captureSpans bool) parsed
 				b.Kind = "math"
 				b.Runs = []document.Run{{Text: strings.TrimSpace(parsed.Lines(index))}}
 			default:
-				raw := NormalizeLineEndings(text[node.Start:node.End], LineEndingLF)
+				rawStart := mapBracketGuardOrigOffset(node.Start, bracketEdits)
+				rawEnd := mapBracketGuardOrigOffset(node.End, bracketEdits)
+				raw := NormalizeLineEndings(text[rawStart:rawEnd], LineEndingLF)
 				if hbs, ok := tryImportHTMLBlocks(raw, indent, explicitLeft); ok && len(hbs) > 0 {
 					if context != "" && len(hbs) == 1 && hbs[0].Kind == "paragraph" && strings.HasPrefix(strings.TrimSpace(raw), "<!--") {
 						hbs[0].Kind = context
 					}
 					out = append(out, hbs...)
 					if blockSpans != nil {
-						recordHTMLBlockSpans(blockSpans, hbs, text, node.Start, node.End)
+						recordHTMLBlockSpans(blockSpans, hbs, parseText, node.Start, node.End)
 					}
 					if !forSearch && parent == 0 {
 						if len(hbs) == 1 {
@@ -508,8 +513,8 @@ func parseMarkdownSourceMode(source string, forSearch, captureSpans bool) parsed
 				includeSpan := true
 				switch node.Kind {
 				case parser.Heading:
-					if node.Start < len(text) && text[node.Start] != '#' {
-						endOff = extendSetextUnderline(text, endOff)
+					if node.Start < len(parseText) && parseText[node.Start] != '#' {
+						endOff = extendSetextUnderline(parseText, endOff)
 					}
 				case parser.MathBlock:
 					includeSpan = !node.Open
@@ -519,8 +524,8 @@ func parseMarkdownSourceMode(source string, forSearch, captureSpans bool) parsed
 					}
 				case parser.Table:
 					// mygo's parser.Table End can stop before the trailing " |" on the last row.
-					if endOff > node.Start && endOff <= len(text) && text[endOff-1] != '\n' {
-						for endOff < len(text) && text[endOff] != '\n' && text[endOff] != '\r' {
+					if endOff > node.Start && endOff <= len(parseText) && parseText[endOff-1] != '\n' {
+						for endOff < len(parseText) && parseText[endOff] != '\n' && parseText[endOff] != '\r' {
 							endOff++
 						}
 					}
@@ -537,6 +542,22 @@ func parseMarkdownSourceMode(source string, forSearch, captureSpans bool) parsed
 	}
 
 	rawBlocks := blocks(0, "", 0)
+	if len(bracketEdits) > 0 {
+		for i := range topSpans {
+			if topSpans[i].start >= 0 {
+				topSpans[i].start = mapBracketGuardOrigOffset(topSpans[i].start, bracketEdits)
+			}
+			if topSpans[i].end >= 0 {
+				topSpans[i].end = mapBracketGuardOrigOffset(topSpans[i].end, bracketEdits)
+			}
+		}
+		for blk, sp := range blockSpans {
+			blockSpans[blk] = [2]int{
+				mapBracketGuardOrigOffset(sp[0], bracketEdits),
+				mapBracketGuardOrigOffset(sp[1], bracketEdits),
+			}
+		}
+	}
 	structured, chunks := buildStructuredBlocks(rawBlocks, topSpans, text, forSearch, explicitLeft, blockSpans)
 	result.Blocks = structured
 	if len(result.Blocks) == 0 {
@@ -1201,8 +1222,7 @@ func splitObsidianImageParagraph(text string, start, end int, in []parser.Inline
 		}
 		snippet := strings.Join(prose, "\n")
 		prose = prose[:0]
-		sub := parser.New(arcmdMarkdownExtensions)
-		sub.Set(snippet)
+		sub, _, _ := parseMarkdownWithBracketMathGuard(snippet)
 		for cIdx := range sub.Children(0) {
 			cNode := sub.Block(cIdx)
 			switch cNode.Kind {
@@ -3744,6 +3764,12 @@ func renderSingleMarkdownItem(blocks []*document.Block, i int, numberedSeq, list
 	pad := strings.Repeat(" ", padCols)
 
 	inline := exportRunsWithComments(b.Runs, b.Comments, b.Kind != "heading")
+	switch b.Kind {
+	case "paragraph", "bullet", "numbered", "task", "quote", "footnote":
+		inline = escapeLeadingBlockSyntax(inline, false, leadingLiteralTildes(b.Runs))
+	case "callout":
+		inline = escapeLeadingBlockSyntax(inline, true, leadingLiteralTildes(b.Runs))
+	}
 	switch b.Kind {
 	case "toggle":
 		var body []*document.Block
