@@ -83,9 +83,9 @@ func (st *State) persistedCopy() *State {
 			out.Spaces = append(out.Spaces, cloneExternalWithoutTemp(sp, ext.TemporaryExternal))
 			continue
 		}
-		if sp.Split != nil && dropWholeExternal {
+		if sp.Split != nil && splitDropsAny(sp.Split, func(p SplitPane) bool { return isDropped(p.Space, p.Path) }) {
 			cp := *sp
-			cp.Split = cloneSplitWithout(sp.Split, func(p SplitPane) bool { return p.Space == ExternalID })
+			cp.Split = cloneSplitWithout(sp.Split, func(p SplitPane) bool { return isDropped(p.Space, p.Path) })
 			out.Spaces = append(out.Spaces, &cp)
 			continue
 		}
@@ -179,6 +179,18 @@ func cloneExternalWithoutTemp(sp *Space, temp map[string]bool) *Space {
 		cp.LastOpen = ""
 	}
 	return &cp
+}
+
+func splitDropsAny(s *Split, drop func(SplitPane) bool) bool {
+	if s == nil {
+		return false
+	}
+	for _, p := range s.Panes {
+		if drop(p) {
+			return true
+		}
+	}
+	return false
 }
 
 func cloneSplitWithout(s *Split, drop func(SplitPane) bool) *Split {

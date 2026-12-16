@@ -158,3 +158,49 @@ func TestMixedPermanentAndTemporaryExternalFilesOnSave(t *testing.T) {
 		t.Fatalf("expected 2 persisted external files after promote, got %+v", reloaded.Get(ExternalID).ExternalFiles)
 	}
 }
+
+func TestRegularSpaceSplitDropsTemporaryExternalOnSave(t *testing.T) {
+	st := &State{}
+	work := st.Add("Work", t.TempDir())
+	extRoot := t.TempDir()
+	ext := st.EnsureExternal("External", extRoot)
+
+	savedPath := filepath.Join(t.TempDir(), "Saved.md")
+	savedRel := ext.AddExternal(savedPath)
+	tempPath := filepath.Join(t.TempDir(), "Temp.md")
+	tempRel := ext.AddExternalTemporary(tempPath)
+
+	work.Split = &Split{
+		Panes: []SplitPane{
+			{Path: "Note.md"},
+			{Space: ExternalID, Path: savedRel},
+			{Space: ExternalID, Path: tempRel},
+		},
+	}
+
+	store := NewStore(filepath.Join(extRoot, "spaces.json"))
+	if err := store.Save(st); err != nil {
+		t.Fatal(err)
+	}
+	if len(work.Split.Panes) != 3 || work.Split.Panes[2].Path != tempRel {
+		t.Fatalf("Save mutated in-memory Work.Split: %+v", work.Split)
+	}
+
+	loaded, err := store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	loadedWork := loaded.Get(work.ID)
+	if loadedWork == nil || loadedWork.Split == nil || len(loadedWork.Split.Panes) != 3 {
+		t.Fatalf("unexpected loaded Work.Split: %+v", loadedWork)
+	}
+	if loadedWork.Split.Panes[0].Path != "Note.md" {
+		t.Fatalf("pane 0 lost: %+v", loadedWork.Split.Panes[0])
+	}
+	if loadedWork.Split.Panes[1].Space != ExternalID || loadedWork.Split.Panes[1].Path != savedRel {
+		t.Fatalf("permanent external pane 1 lost: %+v", loadedWork.Split.Panes[1])
+	}
+	if loadedWork.Split.Panes[2].Space != "" || loadedWork.Split.Panes[2].Path != "" {
+		t.Fatalf("temporary external pane 2 persisted on save: %+v", loadedWork.Split.Panes[2])
+	}
+}

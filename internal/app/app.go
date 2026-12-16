@@ -638,8 +638,7 @@ func (a *App) Run() error {
 	wd, _ := os.Getwd()
 	coldLaunch := parseLaunchArgs(os.Args[1:], wd)
 	var pending []string
-	var suppressColdOpenFiles map[string]int
-	suppressSecondOpenFiles := false
+	var suppressBatches []*map[string]int
 	normalizeOpenPath := func(p string) string {
 		if abs, err := filepath.Abs(p); err == nil {
 			p = abs
@@ -652,6 +651,29 @@ func (a *App) Run() error {
 			p = strings.ToLower(p)
 		}
 		return p
+	}
+	addSuppressedFiles := func(files []string) *map[string]int {
+		batch := make(map[string]int, len(files))
+		for _, f := range files {
+			if f == "" {
+				continue
+			}
+			batch[normalizeOpenPath(f)]++
+		}
+		if len(batch) == 0 {
+			return nil
+		}
+		bp := &batch
+		suppressBatches = append(suppressBatches, bp)
+		return bp
+	}
+	releaseSuppressedBatch := func(target *map[string]int) {
+		for i, b := range suppressBatches {
+			if b == target {
+				suppressBatches = append(suppressBatches[:i], suppressBatches[i+1:]...)
+				return
+			}
+		}
 	}
 	open := func(file string, mode OpenViewMode) {
 		if a.openSystemFileWithMode(file, mode) {
@@ -688,18 +710,18 @@ func (a *App) Run() error {
 		})
 	}
 	mygo.App.OnOpenFile(func(file string) {
-		if suppressSecondOpenFiles {
-			return
-		}
-		if len(suppressColdOpenFiles) > 0 {
+		if len(suppressBatches) > 0 {
 			key := normalizeOpenPath(file)
-			if n := suppressColdOpenFiles[key]; n > 0 {
-				if n == 1 {
-					delete(suppressColdOpenFiles, key)
-				} else {
-					suppressColdOpenFiles[key] = n - 1
+			for _, bp := range suppressBatches {
+				b := *bp
+				if n := b[key]; n > 0 {
+					if n == 1 {
+						delete(b, key)
+					} else {
+						b[key] = n - 1
+					}
+					return
 				}
-				return
 			}
 		}
 		if a.win == nil {
@@ -710,13 +732,14 @@ func (a *App) Run() error {
 	})
 	mygo.App.OnSecondInstance(func(args []string, workingDir string) {
 		req := parseLaunchArgs(args, workingDir)
-		if mygo.App.IsPackaged() {
+		if mygo.App.IsPackaged() && len(req.files) > 0 {
 			// MyGo runs deliverArgs(msg.Args, msg.WorkingDir) synchronously
 			// right after OnSecondInstance, which would re-fire OnOpenFile
-			// without our parsed mode. Suppress that immediate echo and clear
-			// on the next main-loop turn.
-			suppressSecondOpenFiles = true
-			mygo.App.WhenReady(func() { suppressSecondOpenFiles = false })
+			// without our parsed mode. Suppress only those forwarded paths and
+			// drop the batch on the next main-loop turn.
+			if batch := addSuppressedFiles(req.files); batch != nil {
+				mygo.App.WhenReady(func() { releaseSuppressedBatch(batch) })
+			}
 		}
 		if a.win == nil {
 			coldLaunch.files = append(coldLaunch.files, req.files...)
@@ -809,15 +832,13 @@ func (a *App) Run() error {
 		if mygo.App.IsPackaged() && len(coldLaunch.files) > 0 {
 			// MyGo schedules launchArgs() via postMain right after WhenReady;
 			// absorb its OnOpenFile echo for files already opened with coldLaunch.mode.
-			suppressColdOpenFiles = make(map[string]int, len(coldLaunch.files))
-			for _, f := range coldLaunch.files {
-				suppressColdOpenFiles[normalizeOpenPath(f)]++
-			}
-			mygo.App.WhenReady(func() {
+			if batch := addSuppressedFiles(coldLaunch.files); batch != nil {
 				mygo.App.WhenReady(func() {
-					suppressColdOpenFiles = nil
+					mygo.App.WhenReady(func() {
+						releaseSuppressedBatch(batch)
+					})
 				})
-			})
+			}
 		}
 		if len(coldLaunch.files) > 0 || coldLaunch.mode != OpenModeDefault || coldLaunch.invalidMode != "" || len(pending) > 0 {
 			req := coldLaunch

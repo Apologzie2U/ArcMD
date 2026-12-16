@@ -8,6 +8,7 @@ import (
 
 	"github.com/Ciao1019/ArcMD/internal/prefs"
 	"github.com/Ciao1019/ArcMD/internal/space"
+	"github.com/Ciao1019/ArcMD/internal/vault"
 )
 
 func TestExternalDefaultTemporaryOpenAndPromoteOrClose(t *testing.T) {
@@ -242,6 +243,14 @@ func TestExternalSiblingFolderSupportedDocsTempBrowseAndSwitch(t *testing.T) {
 
 	if !tt.HasText("同目录文档") || !tt.HasText("docs") || !tt.HasText("README") || !tt.HasText("Spec") || !tt.HasText("Tracker") || !tt.HasText("Sketch") {
 		t.Fatalf("missing expected supported entries in sibling tree: %q", tt.Texts())
+	}
+	for _, row := range a.externalFolder.rows {
+		if strings.Contains(row.rel, `\`) {
+			t.Fatalf("externalFolderRow.rel must use forward slashes, got %q", row.rel)
+		}
+		if filepath.Base(filepath.FromSlash(row.rel)) == "Guide.md" && vault.Title(row.rel) != "Guide" {
+			t.Fatalf("vault.Title(%q) = %q, want Guide", row.rel, vault.Title(row.rel))
+		}
 	}
 	for _, hidden := range []string{"notes.txt", "only-images", ".hidden", "node_modules", "assets", "Guide"} {
 		if tt.HasText(hidden) {

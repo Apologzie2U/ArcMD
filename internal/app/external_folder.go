@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/Ciao1019/ArcMD/internal/i18n"
@@ -47,7 +49,7 @@ func readExternalDocTree(ctx context.Context, root string) (rows []externalFolde
 		if depth > maxExternalFolderDepth {
 			return nil
 		}
-		entries, err := os.ReadDir(filepath.Join(root, parent))
+		entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(parent)))
 		if err != nil {
 			return err
 		}
@@ -61,7 +63,7 @@ func readExternalDocTree(ctx context.Context, root string) (rows []externalFolde
 			if strings.HasPrefix(name, ".") || entry.Type()&os.ModeSymlink != 0 {
 				continue
 			}
-			rel := filepath.Join(parent, name)
+			rel := path.Join(parent, name)
 			if entry.IsDir() {
 				if name == "node_modules" || name == "assets" || strings.HasSuffix(name, ".assets") {
 					continue
@@ -265,8 +267,8 @@ func (a *App) externalFolderSidebar(sp *space.Space, dir string) {
 				return nil
 			}
 			ui.List(rows, func(item externalFolderRow) string { return item.rel }, func(item externalFolderRow, _ ui.ListRow) {
-				name := filepath.Base(item.rel)
-				full := filepath.Join(dir, item.rel)
+				name := path.Base(item.rel)
+				full := filepath.Join(dir, filepath.FromSlash(item.rel))
 				expanded := func() bool {
 					a.watchModel()
 					f := a.externalFolder
@@ -274,7 +276,7 @@ func (a *App) externalFolderSidebar(sp *space.Space, dir string) {
 				}
 				selected := func() bool {
 					a.watchModel()
-					return a.doc != nil && a.doc.space == sp && sp.ExternalFiles[a.doc.rel] == full
+					return a.doc != nil && a.doc.space == sp && sameExternalFilePath(sp.ExternalFiles[a.doc.rel], full)
 				}
 				row := ui.ButtonBase().Focusable().Label(name).Tooltip(full).Style(style.Direction(style.Horizontal), style.Width(style.Fill),
 					style.Height(a.sidebarRowHeight()), style.Padding(0, 10, 0, 10+float32(min(item.depth, 6)*rowIndent)), style.Gap(8), style.Align(style.Center), style.Radius(a.sidebarRowRadius()),
@@ -318,4 +320,15 @@ func (a *App) externalFolderSidebar(sp *space.Space, dir string) {
 			}).RowHeight(a.sidebarRowHeight()).Style(style.Grow(1), style.MinHeight(0))
 		})
 	})
+}
+
+func sameExternalFilePath(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	ca, cb := filepath.Clean(a), filepath.Clean(b)
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(ca, cb)
+	}
+	return ca == cb
 }
