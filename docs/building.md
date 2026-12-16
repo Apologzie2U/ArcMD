@@ -156,6 +156,28 @@ targets and upload Actions artifacts, including the Arch Linux package in the
 `linux-amd64` artifact, but never create a Release. Do not push a version tag
 until publication is intended.
 
+## Homebrew tap
+
+[Ciao1019/homebrew-tap](https://github.com/Ciao1019/homebrew-tap) hosts both the
+macOS desktop cask (`Casks/arcmd.rb`) and the standalone macOS/Linux CLI formula
+(`Formula/arcmd-cli.rb`).
+
+After a stable `vX.Y.Z` tag release succeeds, the `homebrew` job in
+[CI and packages](../.github/workflows/build.yml) regenerates and pushes both
+files when the repository secret `HOMEBREW_TAP_TOKEN` is configured with a
+fine-grained PAT having `Contents: Read and write` access to
+`Ciao1019/homebrew-tap`:
+
+```sh
+gh secret set HOMEBREW_TAP_TOKEN --repo Ciao1019/ArcMD
+```
+
+To regenerate the tap files locally from a release `SHA256SUMS.txt`:
+
+```sh
+go run ./tools/ci homebrew 0.9.3 /path/to/SHA256SUMS.txt /path/to/homebrew-tap
+```
+
 To reproduce a CI build locally (Go required):
 
 ```sh

@@ -35,6 +35,20 @@ https://github.com/user-attachments/assets/3054c150-eaed-4c51-ad8c-69cd7e30afee
 >
 > When Arc entered maintenance mode, we couldn't let go of its vertical sidebar, vibrant Spaces, effortless Favorites, and calm breathing canvas — so we carried that craft into local Markdown with pure Go and [MyGo](https://github.com/egoist/mygo) Native UI. For everyone who believes software should have taste and touch.
 
+## Homebrew
+
+macOS desktop app (notarized native bundle; also symlinks the `arcmd` CLI):
+
+```sh
+brew install --cask ciao1019/tap/arcmd
+```
+
+Standalone CLI only (macOS & Linux; skip if you already installed the desktop cask above):
+
+```sh
+brew install ciao1019/tap/arcmd-cli
+```
+
 ## Performance
 
 Across **100 consecutive operations** in a mixed document of **1 million characters, 549 chapters, 500 tables, and 9,912 table cells** (median across three fresh processes):

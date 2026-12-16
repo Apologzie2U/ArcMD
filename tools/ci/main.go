@@ -425,11 +425,24 @@ func buildStandaloneCLI(root string, c config, platform string) error {
 
 func run(args []string) error {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
-		fmt.Println("Usage: go run ./tools/ci version | build <darwin/arm64|darwin/amd64|windows/amd64|linux/amd64|linux/arm64|android/arm64> [mygo-build-flags...]")
+		fmt.Println("Usage: go run ./tools/ci version | build <darwin/arm64|darwin/amd64|windows/amd64|linux/amd64|linux/arm64|android/arm64> [mygo-build-flags...] | homebrew <version> <checksums-file> <out-dir>")
+		return nil
+	}
+	if args[0] == "homebrew" {
+		if len(args) != 4 {
+			return fmt.Errorf("expected homebrew <version> <checksums-file> <out-dir>")
+		}
+		files, err := generateHomebrewTap(args[1], args[2], args[3])
+		if err != nil {
+			return err
+		}
+		for _, f := range files {
+			fmt.Println(f)
+		}
 		return nil
 	}
 	if !(len(args) == 1 && args[0] == "version") && !(len(args) >= 2 && args[0] == "build") {
-		return fmt.Errorf("expected version or build <platform> [flags...]")
+		return fmt.Errorf("expected version, build <platform> [flags...], or homebrew <version> <checksums-file> <out-dir>")
 	}
 	root, err := toolutil.Root()
 	if err != nil {

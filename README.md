@@ -35,6 +35,20 @@ https://github.com/user-attachments/assets/3054c150-eaed-4c51-ad8c-69cd7e30afee
 >
 > The Browser Company 宣布 Arc 步入维护模式的那天，我们不舍得那些竖向侧栏、多彩 Space、全局收藏与安静克制的呼吸感。于是用纯 Go 与 [MyGo](https://github.com/egoist/mygo) Native UI，在本地文档编辑的世界里把它延续下去——献给相信「软件应该有审美与触感」的创作者。
 
+## Homebrew
+
+macOS 桌面端（已公证的原生应用，并自动软链 `arcmd` 命令行工具）：
+
+```sh
+brew install --cask ciao1019/tap/arcmd
+```
+
+仅安装独立命令行工具（macOS / Linux，无需桌面端；若已安装上方 Cask 则自带 `arcmd` 命令，无需重复安装）：
+
+```sh
+brew install ciao1019/tap/arcmd-cli
+```
+
 ## 性能
 
 在包含 **100 万字符、549 个章节、500 张表格与 9,912 个单元格**的混合文档中，连续执行 **100 次**操作，在三个独立新进程中测量 CPU 单帧耗时与内存分配（取中位数）：
