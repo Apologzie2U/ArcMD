@@ -161,6 +161,7 @@ func formatHelpOverview(w io.Writer) {
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Usage:")
 	fmt.Fprintln(w, "  arcmd [space=\"Name\"] <command> [key=value ...]    Run a CLI command (live IPC or offline)")
+	fmt.Fprintln(w, "  arcmd open <file.md> [mode=rich|source|split]     Open a document in the desktop window in a view mode")
 	fmt.Fprintln(w, "  arcmd shell                                       Launch interactive TUI shell (aliases: tui, -i)")
 	fmt.Fprintln(w, "  arcmd schema [command]                            Print JSON schema for AI agents & tooling")
 	fmt.Fprintln(w)
@@ -188,6 +189,8 @@ func formatHelpOverview(w io.Writer) {
 	fmt.Fprintln(w, "  • Pass `--dry-run` (or `dry-run`) to preview mutating commands without modifying files.")
 	fmt.Fprintln(w, "  • Use `space=\"Name\"` before or after a command to target a specific Space.")
 	fmt.Fprintln(w, "  • Run `arcmd help <command>` or `arcmd schema <command>` for detailed parameters.")
+	fmt.Fprintln(w, "  • Launch flags (`--mode=rich|source|split`, `--source`, `--split`) belong to the ArcMD desktop app")
+	fmt.Fprintln(w, "    executable (e.g. `ArcMD --mode=source a.md`); the `arcmd` CLI uses `arcmd open` instead.")
 }
 
 func formatCommandHelp(w io.Writer, spec *CommandSpec) {

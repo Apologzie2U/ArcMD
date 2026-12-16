@@ -578,6 +578,55 @@ func handleAppendPrepend(mode string) func(ctx cliExecContext) int {
 	}
 }
 
+func handleOpen(ctx cliExecContext) int {
+	file := strings.TrimSpace(ctx.kv.get("file"))
+	if file == "" {
+		fmt.Fprintln(ctx.stderr, "arcmd open: file=<path> is required")
+		return 2
+	}
+	rawMode := strings.TrimSpace(ctx.kv.get("mode"))
+	switch {
+	case rawMode != "":
+	case ctx.kv.flag("split"):
+		rawMode = string(app.OpenModeSplit)
+	case ctx.kv.flag("source"):
+		rawMode = string(app.OpenModeSource)
+	case ctx.kv.flag("rich"):
+		rawMode = string(app.OpenModeRich)
+	}
+	mode, ok := app.ParseOpenViewMode(rawMode)
+	if !ok {
+		fmt.Fprintf(ctx.stderr, "arcmd open: invalid mode %q (supported: rich, source, split)\n", rawMode)
+		return 2
+	}
+	params := map[string]any{
+		"space": ctx.space,
+		"op":    "open",
+		"path":  file,
+	}
+	if mode != app.OpenModeDefault {
+		params["mode"] = string(mode)
+	}
+	res, live, code := execControlAction(ctx, "doc.organize", params)
+	if code != 0 {
+		return code
+	}
+	if ctx.kv.JSON {
+		return writeControlJSON(ctx, res, live)
+	}
+	m := normalizeMap(res)
+	p := strVal(m, "path")
+	if p == "" {
+		p = file
+	}
+	if mode != app.OpenModeDefault {
+		fmt.Fprintf(ctx.stdout, "Opened %s (%s)\n", p, mode)
+		return 0
+	}
+	fmt.Fprintf(ctx.stdout, "Opened %s\n", p)
+	return 0
+}
+
 func handleOrganizeSimple(op, verb string) func(ctx cliExecContext) int {
 	return func(ctx cliExecContext) int {
 		file := strings.TrimSpace(ctx.kv.get("file"))
@@ -1874,14 +1923,20 @@ func buildCLIRegistry() []CommandSpec {
 			Name:     "open",
 			Category: "Files & Notes",
 			Summary:  "Open a document in the ArcMD desktop window",
-			Usage:    "open file=<path> [json]",
+			Usage:    "open file=<path> [mode=rich|source|split] [rich|source|split] [json]",
 			Params: []ParamSpec{
 				{Name: "file", Aliases: []string{"path"}, ValueHint: "<path>", Complete: "file", Required: true, Description: "Document path"},
+				{Name: "mode", Values: []string{"rich", "source", "split"}, ValueHint: "rich|source|split", Description: "Editor view mode (rich, source, or split preview)"},
 			},
-			Flags:      []FlagSpec{{Name: "json", Description: "Output structured JSON"}},
+			Flags: []FlagSpec{
+				{Name: "rich", Description: "Open in rich-text editor mode"},
+				{Name: "source", Description: "Open in Markdown source mode"},
+				{Name: "split", Aliases: []string{"preview"}, Description: "Open in split source + preview mode"},
+				{Name: "json", Description: "Output structured JSON"},
+			},
 			Positional: []string{"file"},
-			Examples:   []string{`arcmd open "Roadmap.md"`},
-			Handler:    handleOrganizeSimple("open", "Opened"),
+			Examples:   []string{`arcmd open "Roadmap.md"`, `arcmd open "Roadmap.md" mode=split`, `arcmd open "Roadmap.md" --source`},
+			Handler:    handleOpen,
 		},
 		{
 			Name:     "move",

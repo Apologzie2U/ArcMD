@@ -1465,6 +1465,7 @@ func (a *App) ctlDocOrganize(raw []byte) (any, error) {
 		Space   string `json:"space"`
 		Op      string `json:"op"`
 		Path    string `json:"path"`
+		Mode    string `json:"mode"`
 		NewName string `json:"newName"`
 		ToSpace string `json:"toSpace"`
 		ToDir   string `json:"toDir"`
@@ -1501,6 +1502,10 @@ func (a *App) ctlDocOrganize(raw []byte) (any, error) {
 		return map[string]any{"space": sp.Name, "path": clean}, nil
 
 	case "open":
+		openMode, ok := ParseOpenViewMode(p.Mode)
+		if !ok {
+			return nil, fmt.Errorf("invalid open mode %q (supported: rich, source, split)", p.Mode)
+		}
 		rel, rErr := normalizeDocRel(sp, targetPath)
 		if rErr != nil {
 			return nil, rErr
@@ -1521,7 +1526,13 @@ func (a *App) ctlDocOrganize(raw []byte) (any, error) {
 			if a.state.ActiveSpace() != sp && !a.state.IsFavorite(sp.ID, rel) {
 				a.switchSpaceOnly(sp.ID)
 			}
-			a.openIn(sp, rel)
+			if openMode != OpenModeDefault {
+				a.openIn(sp, rel, func(d *document) {
+					a.applyDocumentOpenMode(d, openMode)
+				})
+			} else {
+				a.openIn(sp, rel)
+			}
 			if a.residentDocument(sp.ID, rel) == nil {
 				return nil, fmt.Errorf("failed to open %s", rel)
 			}
@@ -1534,7 +1545,11 @@ func (a *App) ctlDocOrganize(raw []byte) (any, error) {
 				return nil, err
 			}
 		}
-		return map[string]any{"space": sp.Name, "path": rel, "opened": true}, nil
+		res := map[string]any{"space": sp.Name, "path": rel, "opened": true}
+		if openMode != OpenModeDefault {
+			res["mode"] = string(openMode)
+		}
+		return res, nil
 
 	case "rename":
 		rel, rErr := normalizeDocRel(sp, targetPath)

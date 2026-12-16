@@ -45,6 +45,12 @@ func TestStandaloneCLINoDesktopWorkflow(t *testing.T) {
 		{[]string{"vault=Work"}, `missing command after space="Work"`},
 		{[]string{"--space", "Demo"}, `missing command after space="Demo"`},
 		{[]string{"--space"}, `missing value and command after "--space"`},
+		// Desktop launch flags point to `arcmd open` instead of "unknown command".
+		{[]string{"--mode=source", "a.md"}, "`arcmd open \"a.md\" mode=source`"},
+		{[]string{"--mode", "split", "a.md"}, "`arcmd open \"a.md\" mode=split`"},
+		{[]string{"a.md", "--preview"}, "`arcmd open \"a.md\" mode=split`"},
+		{[]string{"--rich"}, "`arcmd open <file.md> mode=rich`"},
+		{[]string{"--mode=bogus", "a.md"}, "mode=rich|source|split"},
 	} {
 		out.Reset()
 		errBuf.Reset()

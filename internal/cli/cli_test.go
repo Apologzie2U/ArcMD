@@ -559,6 +559,52 @@ func TestMCPAggregatedToolsEndToEnd(t *testing.T) {
 	}
 }
 
+func TestLaunchModeDesktopPassthroughAndCLIOpen(t *testing.T) {
+	cfg := newTestCLIConfig(t)
+	if _, errStr, code := runTestCLI(t, cfg, "", "space", "create", "Work"); code != 0 {
+		t.Fatalf("space create failed (%d): %s", code, errStr)
+	}
+	if _, errStr, code := runTestCLI(t, cfg, "", "space=Work", "create", "path=Notes.md", "content=# Hello"); code != 0 {
+		t.Fatalf("create failed (%d): %s", code, errStr)
+	}
+
+	// Desktop launch flags must fall through DispatchDesktop to the GUI launcher.
+	for _, argv := range [][]string{
+		{"--mode=source", "Notes.md"},
+		{"--mode", "split", "Notes.md"},
+		{"--source", "Notes.md"},
+		{"--split", "Notes.md"},
+		{"--preview", "Notes.md"},
+		{"--rich", "Notes.md"},
+		{"Notes.md", "--source"},
+		{"--source"},
+	} {
+		var out, errBuf bytes.Buffer
+		if code, handled := DispatchDesktop(argv, cfg, strings.NewReader(""), &out, &errBuf); handled {
+			t.Fatalf("DispatchDesktop(%q) unexpectedly handled launch args (code=%d out=%q err=%q)", argv, code, out.String(), errBuf.String())
+		}
+	}
+
+	// CLI `open` supports mode=rich|source|split and --rich/--source/--split flags.
+	for _, args := range [][]string{
+		{"space=Work", "open", "file=Notes.md", "mode=source"},
+		{"space=Work", "open", "Notes.md", "--split"},
+		{"space=Work", "open", "Notes.md", "--preview"},
+		{"space=Work", "open", "Notes.md", "--rich"},
+	} {
+		out, errStr, code := runTestCLI(t, cfg, "", args...)
+		if code != 0 || !strings.Contains(out, "Opened Notes.md") {
+			t.Fatalf("runTestCLI(%q) = code %d out=%q err=%q", args, code, out, errStr)
+		}
+	}
+
+	// Invalid mode fails fast with exit status 2.
+	_, errStr, code := runTestCLI(t, cfg, "", "space=Work", "open", "Notes.md", "mode=bogus")
+	if code != 2 || !strings.Contains(errStr, "invalid mode") {
+		t.Fatalf("invalid open mode = code %d err=%q, want code 2", code, errStr)
+	}
+}
+
 func itoa(n int) string {
 	return string(bytes.TrimSpace([]byte(jsonNumber(n))))
 }

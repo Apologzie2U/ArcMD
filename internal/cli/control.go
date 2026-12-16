@@ -58,6 +58,10 @@ func RunStandalone(args []string, cfg app.Config, stdin io.Reader, stdout, stder
 		return 2
 	}
 	_, restArgs := extractLeadingSpace(args)
+	if hint, ok := launchFlagHint(restArgs); ok {
+		fmt.Fprintln(stderr, hint)
+		return 2
+	}
 	cmdName := restArgs[0]
 	if looksLikeDocPath(cmdName) {
 		fmt.Fprintf(stderr, "arcmd: unknown command %q (hint: use `arcmd read %q` to read a document, or `arcmd help`)\n", cmdName, cmdName)
@@ -65,6 +69,57 @@ func RunStandalone(args []string, cfg app.Config, stdin io.Reader, stdout, stder
 	}
 	fmt.Fprintf(stderr, "arcmd: unknown command %q (run `arcmd help` for available commands)\n", cmdName)
 	return 2
+}
+
+// launchFlagHint explains desktop launch flags (--mode, --source, --split,
+// --rich, --preview) when they reach the standalone CLI. Those flags belong to
+// the ArcMD desktop executable; the `arcmd` command installed on PATH is the
+// standalone CLI, which opens documents through `arcmd open` instead. Without
+// this hint the user would only see "unknown command" after following the
+// usage shown by `arcmd help`.
+func launchFlagHint(args []string) (string, bool) {
+	var flag, rawMode, file string
+	found := false
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		body := strings.ToLower(strings.TrimLeft(arg, "-"))
+		if !strings.HasPrefix(arg, "-") || body == "" {
+			if file == "" {
+				file = arg
+			}
+			continue
+		}
+		name, val, hasVal := strings.Cut(body, "=")
+		switch name {
+		case "mode":
+			found, flag = true, arg
+			if hasVal {
+				rawMode = val
+			} else if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+				if _, ok := app.ParseOpenViewMode(args[i+1]); ok || !looksLikeDocPath(args[i+1]) {
+					i++
+					rawMode = args[i]
+				}
+			}
+		case "rich", "source", "split", "preview":
+			if !hasVal {
+				found, flag, rawMode = true, arg, name
+			}
+		}
+	}
+	if !found {
+		return "", false
+	}
+	modeArg := "mode=rich|source|split"
+	if m, ok := app.ParseOpenViewMode(rawMode); ok && m != app.OpenModeDefault {
+		modeArg = "mode=" + string(m)
+	}
+	if file == "" {
+		file = "<file.md>"
+	} else {
+		file = fmt.Sprintf("%q", file)
+	}
+	return fmt.Sprintf("arcmd: %q is a launch flag of the ArcMD desktop app, not of this CLI (hint: use `arcmd open %s %s`)", flag, file, modeArg), true
 }
 
 func standaloneMissingCommandSpace(args []string) (string, bool) {

@@ -635,15 +635,36 @@ func (a *App) Run() error {
 		return nil
 	}
 	a.styleCfg.portablePath = discoverPortableStylePathFor(a.cfg)
+	wd, _ := os.Getwd()
+	coldLaunch := parseLaunchArgs(os.Args[1:], wd)
 	var pending []string
-	if !mygo.App.IsPackaged() {
-		wd, _ := os.Getwd()
-		pending = documentArguments(os.Args[1:], wd)
+	var suppressColdOpenFiles map[string]int
+	suppressSecondOpenFiles := false
+	normalizeOpenPath := func(p string) string {
+		if abs, err := filepath.Abs(p); err == nil {
+			p = abs
+		}
+		if real, err := filepath.EvalSymlinks(p); err == nil {
+			p = real
+		}
+		p = filepath.Clean(p)
+		if runtime.GOOS == "windows" {
+			p = strings.ToLower(p)
+		}
+		return p
 	}
-	open := func(file string) {
-		if a.openSystemFile(file) {
+	open := func(file string, mode OpenViewMode) {
+		if a.openSystemFileWithMode(file, mode) {
 			a.showMainWindow()
 			_ = mygo.App.AddRecentDocument(file)
+		}
+	}
+	applyLaunch := func(req launchRequest) {
+		if a.applyLaunchRequest(req, func(file string) {
+			a.showMainWindow()
+			_ = mygo.App.AddRecentDocument(file)
+		}) {
+			a.showMainWindow()
 		}
 	}
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
@@ -667,22 +688,45 @@ func (a *App) Run() error {
 		})
 	}
 	mygo.App.OnOpenFile(func(file string) {
+		if suppressSecondOpenFiles {
+			return
+		}
+		if len(suppressColdOpenFiles) > 0 {
+			key := normalizeOpenPath(file)
+			if n := suppressColdOpenFiles[key]; n > 0 {
+				if n == 1 {
+					delete(suppressColdOpenFiles, key)
+				} else {
+					suppressColdOpenFiles[key] = n - 1
+				}
+				return
+			}
+		}
 		if a.win == nil {
 			pending = append(pending, file)
 			return
 		}
-		a.win.Update(func() { open(file) })
+		a.win.Update(func() { open(file, OpenModeDefault) })
 	})
 	mygo.App.OnSecondInstance(func(args []string, workingDir string) {
-		if !mygo.App.IsPackaged() {
-			// MyGo forwards os.Args[1:], so the first argument is a file.
-			for _, file := range documentArguments(args, workingDir) {
-				if a.win == nil {
-					pending = append(pending, file)
-				} else {
-					a.win.Update(func() { open(file) })
-				}
+		req := parseLaunchArgs(args, workingDir)
+		if mygo.App.IsPackaged() {
+			// MyGo runs deliverArgs(msg.Args, msg.WorkingDir) synchronously
+			// right after OnSecondInstance, which would re-fire OnOpenFile
+			// without our parsed mode. Suppress that immediate echo and clear
+			// on the next main-loop turn.
+			suppressSecondOpenFiles = true
+			mygo.App.WhenReady(func() { suppressSecondOpenFiles = false })
+		}
+		if a.win == nil {
+			coldLaunch.files = append(coldLaunch.files, req.files...)
+			if req.mode != OpenModeDefault {
+				coldLaunch.mode, coldLaunch.invalidMode = req.mode, ""
+			} else if req.invalidMode != "" {
+				coldLaunch.invalidMode = req.invalidMode
 			}
+		} else if len(req.files) > 0 || req.mode != OpenModeDefault || req.invalidMode != "" {
+			a.win.Update(func() { applyLaunch(req) })
 		}
 		a.showMainWindow()
 	})
@@ -762,12 +806,28 @@ func (a *App) Run() error {
 				}
 			}
 		})
-		if len(pending) > 0 {
-			files := pending
+		if mygo.App.IsPackaged() && len(coldLaunch.files) > 0 {
+			// MyGo schedules launchArgs() via postMain right after WhenReady;
+			// absorb its OnOpenFile echo for files already opened with coldLaunch.mode.
+			suppressColdOpenFiles = make(map[string]int, len(coldLaunch.files))
+			for _, f := range coldLaunch.files {
+				suppressColdOpenFiles[normalizeOpenPath(f)]++
+			}
+			mygo.App.WhenReady(func() {
+				mygo.App.WhenReady(func() {
+					suppressColdOpenFiles = nil
+				})
+			})
+		}
+		if len(coldLaunch.files) > 0 || coldLaunch.mode != OpenModeDefault || coldLaunch.invalidMode != "" || len(pending) > 0 {
+			req := coldLaunch
+			coldLaunch = launchRequest{}
+			extra := pending
 			pending = nil
 			a.win.Update(func() {
-				for _, file := range files {
-					open(file)
+				applyLaunch(req)
+				for _, file := range extra {
+					open(file, OpenModeDefault)
 				}
 			})
 		}
