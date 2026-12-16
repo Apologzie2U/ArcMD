@@ -842,6 +842,224 @@ func TestPrependMarkdownPrefixPreservesExistingContent(t *testing.T) {
 	}
 }
 
+func TestAutoformatChineseTaskAndBlockSwitching(t *testing.T) {
+	prepend := func(e *Engine, prefix string) {
+		for _, r := range prefix {
+			e.Replace(e.Caret, e.Caret, string(r))
+		}
+	}
+	mustValidRoundTrip := func(t *testing.T, e *Engine) {
+		t.Helper()
+		encoded := mustEncode(t, e.Doc)
+		decoded, err := Decode(encoded)
+		if err != nil {
+			t.Fatalf("Decode after autoformat: %v", err)
+		}
+		if !reflect.DeepEqual(e.Doc, decoded) {
+			t.Fatalf("round-trip mismatch:\n got: %+v\nwant: %+v", decoded.Blocks, e.Doc.Blocks)
+		}
+	}
+
+	t.Run("fullwidth-brackets-task-prefixes", func(t *testing.T) {
+		cases := []struct {
+			prefix  string
+			checked bool
+		}{
+			{prefix: "【】 ", checked: false},
+			{prefix: "【 】 ", checked: false},
+			{prefix: "  【】 ", checked: false},
+			{prefix: "【x】 ", checked: true},
+			{prefix: "【X】 ", checked: true},
+			{prefix: "   【x】 ", checked: true},
+		}
+		for _, tc := range cases {
+			e := textEngine("整理文档")
+			e.SetSelection(0, 0)
+			prepend(e, tc.prefix)
+			b := e.Doc.Blocks[0]
+			if b.Kind != "task" || b.Checked != tc.checked || b.Text() != "整理文档" || e.Caret != 0 {
+				t.Fatalf("prefix %q -> kind=%q checked=%v text=%q caret=%d", tc.prefix, b.Kind, b.Checked, b.Text(), e.Caret)
+			}
+			mustValidRoundTrip(t, e)
+		}
+
+		// 4 leading spaces before fullwidth brackets must stay literal.
+		indented := textEngine("保持正文")
+		indented.SetSelection(0, 0)
+		prepend(indented, "    【】 ")
+		if b := indented.Doc.Blocks[0]; b.Kind != "paragraph" || b.Text() != "    【】 保持正文" {
+			t.Fatalf("4 leading spaces before 【】 autoformatted unexpectedly: %+v", b)
+		}
+	})
+
+	t.Run("cross-kind-switching-matrix", func(t *testing.T) {
+		type tc struct {
+			name        string
+			startKind   string
+			startLevel  int
+			startCheck  bool
+			startNum    int
+			startIndent int
+			prefix      string
+			wantKind    string
+			wantLevel   int
+			wantCheck   bool
+			wantStart   int
+			wantText    string
+		}
+		cases := []tc{
+			// Issue #379 core: task -> bullet, numbered, quote, heading, code, math, checked toggle.
+			{name: "task-to-bullet-dash", startKind: "task", startCheck: true, startIndent: 1, prefix: "- ", wantKind: "bullet", wantText: "正文"},
+			{name: "task-to-bullet-star", startKind: "task", prefix: "* ", wantKind: "bullet", wantText: "正文"},
+			{name: "task-to-bullet-plus", startKind: "task", prefix: "+ ", wantKind: "bullet", wantText: "正文"},
+			{name: "task-to-numbered", startKind: "task", startCheck: true, startIndent: 1, prefix: "3. ", wantKind: "numbered", wantStart: 3, wantText: "正文"},
+			{name: "task-to-quote", startKind: "task", startCheck: true, prefix: "> ", wantKind: "quote", wantText: "正文"},
+			{name: "task-to-heading", startKind: "task", startCheck: true, prefix: "## ", wantKind: "heading", wantLevel: 2, wantText: "正文"},
+			{name: "task-to-code", startKind: "task", prefix: "``` ", wantKind: "code", wantText: "正文"},
+			{name: "task-to-math", startKind: "task", prefix: "$$ ", wantKind: "math", wantText: "正文"},
+			{name: "task-unchecked-to-checked", startKind: "task", startCheck: false, prefix: "【x】 ", wantKind: "task", wantCheck: true, wantText: "正文"},
+			{name: "task-checked-to-unchecked", startKind: "task", startCheck: true, prefix: "【】 ", wantKind: "task", wantCheck: false, wantText: "正文"},
+			{name: "task-same-unchecked-stays-literal", startKind: "task", startCheck: false, prefix: "[] ", wantKind: "task", wantCheck: false, wantText: "[] 正文"},
+
+			// Bullet -> task (ASCII & CJK), numbered, quote, heading, code, math; same stays literal.
+			{name: "bullet-to-task-cjk", startKind: "bullet", startIndent: 2, prefix: "【】 ", wantKind: "task", wantText: "正文"},
+			{name: "bullet-to-numbered", startKind: "bullet", startIndent: 1, prefix: "1. ", wantKind: "numbered", wantText: "正文"},
+			{name: "bullet-to-quote", startKind: "bullet", prefix: "> ", wantKind: "quote", wantText: "正文"},
+			{name: "bullet-to-heading", startKind: "bullet", prefix: "### ", wantKind: "heading", wantLevel: 3, wantText: "正文"},
+			{name: "bullet-to-code", startKind: "bullet", prefix: "``` ", wantKind: "code", wantText: "正文"},
+			{name: "bullet-to-math", startKind: "bullet", prefix: "$$ ", wantKind: "math", wantText: "正文"},
+			{name: "bullet-same-stays-literal", startKind: "bullet", prefix: "- ", wantKind: "bullet", wantText: "- 正文"},
+
+			// Numbered -> bullet, task, quote, heading, code, math; same stays literal.
+			{name: "numbered-to-bullet", startKind: "numbered", startNum: 5, startIndent: 1, prefix: "- ", wantKind: "bullet", wantText: "正文"},
+			{name: "numbered-to-task", startKind: "numbered", startNum: 5, startIndent: 1, prefix: "【】 ", wantKind: "task", wantText: "正文"},
+			{name: "numbered-to-quote", startKind: "numbered", startNum: 5, prefix: "> ", wantKind: "quote", wantText: "正文"},
+			{name: "numbered-to-heading", startKind: "numbered", startNum: 5, prefix: "# ", wantKind: "heading", wantLevel: 1, wantText: "正文"},
+			{name: "numbered-to-code", startKind: "numbered", startNum: 5, prefix: "``` ", wantKind: "code", wantText: "正文"},
+			{name: "numbered-to-math", startKind: "numbered", startNum: 5, prefix: "$$ ", wantKind: "math", wantText: "正文"},
+			{name: "numbered-same-stays-literal", startKind: "numbered", startNum: 5, prefix: "2. ", wantKind: "numbered", wantStart: 5, wantText: "2. 正文"},
+
+			// Quote -> bullet, numbered, task, heading, code, math; same stays literal.
+			{name: "quote-to-bullet", startKind: "quote", prefix: "- ", wantKind: "bullet", wantText: "正文"},
+			{name: "quote-to-numbered", startKind: "quote", prefix: "2. ", wantKind: "numbered", wantStart: 2, wantText: "正文"},
+			{name: "quote-to-task", startKind: "quote", prefix: "【x】 ", wantKind: "task", wantCheck: true, wantText: "正文"},
+			{name: "quote-to-heading", startKind: "quote", prefix: "## ", wantKind: "heading", wantLevel: 2, wantText: "正文"},
+			{name: "quote-to-code", startKind: "quote", prefix: "``` ", wantKind: "code", wantText: "正文"},
+			{name: "quote-to-math", startKind: "quote", prefix: "$$ ", wantKind: "math", wantText: "正文"},
+			{name: "quote-same-stays-literal", startKind: "quote", prefix: "> ", wantKind: "quote", wantText: "> 正文"},
+
+			// Heading -> other levels, bullet, task, quote, code, math; numbered title stays literal.
+			{name: "heading-to-heading", startKind: "heading", startLevel: 1, prefix: "## ", wantKind: "heading", wantLevel: 2, wantText: "正文"},
+			{name: "heading-to-bullet", startKind: "heading", startLevel: 2, prefix: "- ", wantKind: "bullet", wantText: "正文"},
+			{name: "heading-to-task", startKind: "heading", startLevel: 2, prefix: "【】 ", wantKind: "task", wantText: "正文"},
+			{name: "heading-to-quote", startKind: "heading", startLevel: 2, prefix: "> ", wantKind: "quote", wantText: "正文"},
+			{name: "heading-to-code", startKind: "heading", startLevel: 2, prefix: "``` ", wantKind: "code", wantText: "正文"},
+			{name: "heading-to-math", startKind: "heading", startLevel: 2, prefix: "$$ ", wantKind: "math", wantText: "正文"},
+			{name: "heading-numbered-title-stays-literal", startKind: "heading", startLevel: 1, prefix: "1. ", wantKind: "heading", wantLevel: 1, wantText: "1. 正文"},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				d := New()
+				b := NewBlock(tc.startKind, "正文")
+				b.Level = tc.startLevel
+				b.Checked = tc.startCheck
+				b.Start = tc.startNum
+				b.Indent = tc.startIndent
+				d.Blocks = []*Block{b}
+				e := NewEngine(d)
+				e.SetSelection(0, 0)
+
+				prepend(e, tc.prefix)
+				got := e.Doc.Blocks[0]
+				if got.Kind != tc.wantKind || got.Level != tc.wantLevel || got.Checked != tc.wantCheck || got.Start != tc.wantStart || got.Indent != tc.startIndent || got.Text() != tc.wantText {
+					t.Fatalf("got kind=%q level=%d checked=%v start=%d indent=%d text=%q; want kind=%q level=%d checked=%v start=%d indent=%d text=%q",
+						got.Kind, got.Level, got.Checked, got.Start, got.Indent, got.Text(),
+						tc.wantKind, tc.wantLevel, tc.wantCheck, tc.wantStart, tc.startIndent, tc.wantText)
+				}
+				mustValidRoundTrip(t, e)
+			})
+		}
+	})
+
+	t.Run("invariants-background-fold-and-protected-blocks", func(t *testing.T) {
+		// Background tint on a task clears cleanly when switching to code/math.
+		for _, tc := range []struct {
+			prefix   string
+			wantKind string
+		}{
+			{prefix: "``` ", wantKind: "code"},
+			{prefix: "$$ ", wantKind: "math"},
+		} {
+			d := New()
+			b := NewBlock("task", "x + y")
+			b.Background = "light-yellow"
+			b.Folded = true
+			d.Blocks = []*Block{b}
+			e := NewEngine(d)
+			e.SetSelection(0, 0)
+			prepend(e, tc.prefix)
+			got := e.Doc.Blocks[0]
+			if got.Kind != tc.wantKind || got.Background != "" || got.Folded {
+				t.Fatalf("%q on styled folded task -> kind=%q bg=%q folded=%v", tc.prefix, got.Kind, got.Background, got.Folded)
+			}
+			mustValidRoundTrip(t, e)
+		}
+
+		// Folded bullet preserves fold across list kinds, clears fold when switching to quote.
+		d := New()
+		parent := NewBlock("bullet", "父项")
+		parent.Folded = true
+		child := NewBlock("bullet", "子项")
+		child.Indent = 1
+		d.Blocks = []*Block{parent, child}
+		e := NewEngine(d)
+		e.SetSelection(0, 0)
+		prepend(e, "[] ")
+		if b := e.Doc.Blocks[0]; b.Kind != "task" || !b.Folded {
+			t.Fatalf("folded bullet -> task: kind=%q folded=%v", b.Kind, b.Folded)
+		}
+		mustValidRoundTrip(t, e)
+
+		prepend(e, "> ")
+		if b := e.Doc.Blocks[0]; b.Kind != "quote" || b.Folded {
+			t.Fatalf("folded task -> quote: kind=%q folded=%v", b.Kind, b.Folded)
+		}
+		mustValidRoundTrip(t, e)
+
+		// Verbatim blocks and callouts must never autoformat.
+		for _, kind := range []string{"code", "math", "callout"} {
+			doc := New()
+			doc.Blocks = []*Block{NewBlock(kind, "keep")}
+			eng := NewEngine(doc)
+			eng.SetSelection(0, 0)
+			prepend(eng, "- ")
+			if b := eng.Doc.Blocks[0]; b.Kind != kind || b.Text() != "- keep" {
+				t.Fatalf("%s unexpectedly autoformatted: %+v", kind, b)
+			}
+		}
+
+		// IME CommitLeaf fast-path must fall back to structural autoformat on task/quote/numbered.
+		imeDoc := New()
+		imeDoc.Blocks = []*Block{NewBlock("task", "- 待办")}
+		imeEng := NewEngine(imeDoc)
+		ls, ok := imeEng.CaptureLeaf(1, 1)
+		if !ok {
+			t.Fatal("CaptureLeaf failed on task block")
+		}
+		if imeEng.CommitLeaf(ls, 1, 1, " ") {
+			t.Fatal("CommitLeaf should return false so space after '-' in task triggers autoformat")
+		}
+		lsHeading, ok := imeEng.CaptureLeaf(0, 0)
+		if !ok {
+			t.Fatal("CaptureLeaf failed at start of task block")
+		}
+		if imeEng.CommitLeaf(lsHeading, 0, 0, "## 标题") {
+			t.Fatal("CommitLeaf should return false so leading heading prefix in task triggers autoformat")
+		}
+	})
+}
+
 func TestTypingAndEnterAfterLinkDoNotExtendLink(t *testing.T) {
 	url := "https://github.com/Ciao1019/ArcMD/issues/20"
 	d := New()

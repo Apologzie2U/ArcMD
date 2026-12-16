@@ -159,6 +159,9 @@ func (e *Editor) pairInput(r *ui.TextInputRange, text string) bool {
 		}
 		e.shiftPairs(target, document.Len(text))
 		e.Buffer.ReplaceText(r, text)
+		if e.Caret < target.Start {
+			e.pairs = nil
+		}
 		e.pairRevision = e.Revision()
 		return true
 	}

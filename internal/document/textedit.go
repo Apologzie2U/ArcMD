@@ -134,15 +134,8 @@ func (e *Engine) replaceTextWithOptions(a, z int, text string, committed, allowA
 	style.NoMath = false
 	runs := Compact(append(append(SliceRuns(b.Runs, 0, a-first.Start), Run{Text: text, Style: style}), SliceRuns(b.Runs, z-first.Start, first.End-first.Start)...))
 	// Short Markdown prefixes at the start of a block still take the structural transaction path.
-	if allowAutoformat && (b.Kind == "paragraph" || b.Kind == "bullet" || b.Kind == "heading") {
-		if text == " " && a-first.Start <= 9 {
-			return false
-		}
-		if (b.Kind == "paragraph" || b.Kind == "heading") && a == first.Start {
-			if _, _, ok := leadingHeadingPrefix(text); ok {
-				return false
-			}
-		}
+	if allowAutoformat && needsAutoformatCheck(b.Kind, a-first.Start, text) {
+		return false
 	}
 	nextComments := ShiftComments(b.Comments, a-first.Start, z-first.Start, Len(text), (first.End-first.Start)-(z-a)+Len(text))
 	nextRawSpacer := b.RawSpacer && !runsHasText(runs) && !slices.ContainsFunc(runs, Run.IsImage) && len(nextComments) == 0
@@ -303,15 +296,8 @@ func (e *Engine) CommitLeaf(s LeafState, a, z int, text string) bool {
 	}
 	a = leaf.Start + Len(before[:ByteOffset(before, a-leaf.Start)])
 	z = leaf.Start + Len(before[:ByteOffset(before, z-leaf.Start)])
-	if b.Kind == "paragraph" || b.Kind == "bullet" || b.Kind == "heading" {
-		if text == " " && a-leaf.Start <= 9 {
-			return false
-		}
-		if (b.Kind == "paragraph" || b.Kind == "heading") && a == leaf.Start {
-			if _, _, ok := leadingHeadingPrefix(text); ok {
-				return false
-			}
-		}
+	if needsAutoformatCheck(b.Kind, a-leaf.Start, text) {
+		return false
 	}
 	style := e.currentStyleIn(leaf, a, z)
 	style.NoMath = false

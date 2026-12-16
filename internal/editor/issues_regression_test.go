@@ -788,3 +788,102 @@ func TestIssue121CalloutWithNestedBlocksAndLayoutGuards(t *testing.T) {
 		}
 	})
 }
+
+func TestIssue379BlockStyleSwitchingAndChineseTask(t *testing.T) {
+	t.Run("fullwidth-brackets-with-autopair-and-ime", func(t *testing.T) {
+		e, tt := newTester("")
+		focus(e, tt)
+
+		// 1. Typing 【 -> auto-pair 【|】, 】 -> skip closer, space -> unchecked task.
+		typeKeys(tt, "【】 ")
+		if b := e.Doc.Blocks[0]; b.Kind != "task" || b.Checked || b.Text() != "" {
+			t.Fatalf("【】 + space gave kind=%q checked=%v text=%q", b.Kind, b.Checked, b.Text())
+		}
+		tt.Type("买牛奶")
+		tt.Key(0, ui.KeyEnter)
+		tt.Key(0, ui.KeyEnter) // leave task back to paragraph
+
+		// 2. Typing 【 + space + 】 + space -> unchecked task.
+		typeKeys(tt, "【 】 ")
+		if b := e.Doc.Blocks[1]; b.Kind != "task" || b.Checked || b.Text() != "" {
+			t.Fatalf("【 】 + space gave kind=%q checked=%v text=%q", b.Kind, b.Checked, b.Text())
+		}
+		tt.Key(0, ui.KeyEnter) // leave empty task back to paragraph
+
+		// 3. Typing 【 + x + 】 + space -> checked task (also works with AutoSpace enabled).
+		e.autoSpace = true
+		typeKeys(tt, "【x】 ")
+		if b := e.Doc.Blocks[1]; b.Kind != "task" || !b.Checked || b.Text() != "" {
+			t.Fatalf("【x】 + space with autoSpace gave kind=%q checked=%v text=%q", b.Kind, b.Checked, b.Text())
+		}
+		tt.Key(0, ui.KeyEnter) // leave empty task back to paragraph
+
+		// 4. Typing 【 then Right arrow past auto-paired 】 then space -> task with no stale pairs.
+		typeKeys(tt, "【")
+		tt.Key(0, ui.KeyRight)
+		typeKeys(tt, " ")
+		if b := e.Doc.Blocks[1]; b.Kind != "task" || b.Checked || b.Text() != "" {
+			t.Fatalf("【 + Right + space gave kind=%q checked=%v text=%q", b.Kind, b.Checked, b.Text())
+		}
+		if len(e.pairs) != 0 {
+			t.Fatalf("expected stale autoPairs cleared after prefix autoformat, got %+v", e.pairs)
+		}
+		tt.Key(0, ui.KeyEnter) // leave empty task back to paragraph
+
+		// 5. IME committing full "【】" at once followed by space -> task.
+		tt.Type("【】")
+		tt.Type(" ")
+		if b := e.Doc.Blocks[1]; b.Kind != "task" || b.Checked || b.Text() != "" {
+			t.Fatalf("IME 【】 + space gave kind=%q checked=%v text=%q", b.Kind, b.Checked, b.Text())
+		}
+		tt.Key(0, ui.KeyEnter) // leave empty task back to paragraph
+
+		// 6. Normal Chinese bracketed prose must NOT convert to a task.
+		typeKeys(tt, "【重要】会议纪要")
+		if b := e.Doc.Blocks[1]; b.Kind != "paragraph" || b.Text() != "【重要】会议纪要" {
+			t.Fatalf("normal Chinese brackets converted unexpectedly: kind=%q text=%q", b.Kind, b.Text())
+		}
+	})
+
+	t.Run("chained-block-style-switching-and-undo", func(t *testing.T) {
+		e, tt := newTester("待办正文")
+		focus(e, tt)
+		e.SetSelection(0, 0)
+		tt.Frame()
+
+		steps := []struct {
+			input     string
+			wantKind  string
+			wantLevel int
+			wantCheck bool
+		}{
+			{input: "- ", wantKind: "bullet"},
+			{input: "[] ", wantKind: "task"},
+			{input: "- ", wantKind: "bullet"},
+			{input: "【x】 ", wantKind: "task", wantCheck: true},
+			{input: "1. ", wantKind: "numbered"},
+			{input: "> ", wantKind: "quote"},
+			{input: "## ", wantKind: "heading", wantLevel: 2},
+			{input: "- ", wantKind: "bullet"},
+		}
+		for _, st := range steps {
+			typeKeys(tt, st.input)
+			b := e.Doc.Blocks[0]
+			if b.Kind != st.wantKind || b.Level != st.wantLevel || b.Checked != st.wantCheck || b.Text() != "待办正文" || e.Caret != 0 {
+				t.Fatalf("after %q: kind=%q level=%d checked=%v text=%q caret=%d; want kind=%q level=%d checked=%v text=%q caret=0",
+					st.input, b.Kind, b.Level, b.Checked, b.Text(), e.Caret,
+					st.wantKind, st.wantLevel, st.wantCheck, "待办正文")
+			}
+		}
+
+		// Undo reverses the final heading -> bullet switch cleanly, and Redo restores it.
+		tt.Key(ui.Cmd, ui.KeyZ)
+		if b := e.Doc.Blocks[0]; b.Kind != "heading" || b.Level != 2 || b.Text() != "-待办正文" {
+			t.Fatalf("undo heading -> bullet gave kind=%q level=%d text=%q", b.Kind, b.Level, b.Text())
+		}
+		tt.Key(ui.Cmd|ui.Shift, ui.KeyZ)
+		if b := e.Doc.Blocks[0]; b.Kind != "bullet" || b.Level != 0 || b.Text() != "待办正文" {
+			t.Fatalf("redo heading -> bullet gave kind=%q level=%d text=%q", b.Kind, b.Level, b.Text())
+		}
+	})
+}
