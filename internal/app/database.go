@@ -528,6 +528,50 @@ func (a *App) followDatabaseRecordMove(sp *space.Space, from, to string) {
 	}
 }
 
+func (a *App) renameDatabaseTitle(sp *space.Space, dbDoc *document, newTitle string) error {
+	name := strings.TrimSpace(newTitle)
+	if name == "" || sp == nil || sp.IsExternal() || dbDoc == nil || !dbDoc.isDatabase() {
+		return nil
+	}
+	rel := dbDoc.rel
+	if name == vault.Title(rel) {
+		if err := dbDoc.dbView.Store.SetTitle(name); err != nil {
+			a.notify("重命名 %s 失败。%v", path.Base(rel), err)
+			return err
+		}
+		if a.autosaveEnabled() {
+			_ = dbDoc.writeDatabase(false)
+		}
+		a.syncDatabaseEditsToDocs(sp, dbDoc, dbDoc.dbView.Store, nil)
+		return nil
+	}
+	if a.autosaveEnabled() && !a.flush() {
+		return errors.New("save failed")
+	}
+	rel = dbDoc.rel
+	sources := a.renameSources(sp, rel)
+	to, err := a.renameWithResources(sp, rel, name)
+	if err != nil {
+		a.notify("重命名 %s 失败。%v", path.Base(rel), err)
+		return err
+	}
+	if to != rel {
+		a.moved(sp, rel, to)
+		if vault.IsDocument(rel) {
+			a.relinkDoc(sp, rel, to, sources)
+		}
+	}
+	finalTitle := vault.Title(dbDoc.rel)
+	if finalTitle != "" && dbDoc.dbView.Store.Database() != nil && dbDoc.dbView.Store.Database().Title != finalTitle {
+		_ = dbDoc.dbView.Store.SetTitle(finalTitle)
+	}
+	a.syncDatabaseEditsToDocs(sp, dbDoc, dbDoc.dbView.Store, nil)
+	if a.autosaveEnabled() {
+		_ = dbDoc.writeDatabase(false)
+	}
+	return nil
+}
+
 func (a *App) followOpenDocMove(sp *space.Space, from, to string) {
 	for p, od := range a.openDocs {
 		if od != nil && od.space == sp && under(od.rel, from) {
@@ -696,6 +740,14 @@ func (a *App) databaseOptionsForStore(sp *space.Space, store *database.Store, db
 		OnChanged: func(affected []string) {
 			a.syncDatabaseEditsToDocs(sp, dbDoc, store, affected)
 		},
+		OnRenameTitle: func() func(string) error {
+			if ro || dbDoc == nil || !dbDoc.isDatabase() || !vault.IsDatabase(dbDoc.rel) {
+				return nil
+			}
+			return func(newTitle string) error {
+				return a.renameDatabaseTitle(sp, dbDoc, newTitle)
+			}
+		}(),
 		OnAfterCreate: func(rec *database.Record) {
 			if dbDoc != nil {
 				dbDoc.dbDirtySnapshot = true

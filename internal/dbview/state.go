@@ -26,6 +26,7 @@ type Options struct {
 	Now                  time.Time
 	LoadImage            func(recPath, imgURL string) *ui.Bitmap
 	OnChanged            func(affectedPaths []string)
+	OnRenameTitle        func(newTitle string) error
 	OnOpenRecord         func(rec *database.Record, mode string)
 	OnOpenRelationTarget func(targetDB, ref string)
 	ListSpaceDBs         func() []database.SpaceDBInfo

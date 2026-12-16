@@ -2106,3 +2106,196 @@ func TestInlineDatabasePeekLiveSyncStatusTitleAndBody(t *testing.T) {
 		t.Fatalf("expected Center Peek status updated live to 待办, access=%v", tt.AccessAll())
 	}
 }
+
+func TestDatabaseHeaderTitleRenameSyncsSidebarAndHandlesConflicts(t *testing.T) {
+	a, tt := newTestApp(t)
+	tt.Resize(1200, 760)
+	sp := a.state.ActiveSpace()
+
+	// Seed an existing database for conflict testing and a note linking to the new database.
+	a.newDatabaseNamed("", "已存在")
+	tt.Frame()
+
+	a.newDatabase("")
+	tt.Frame()
+	if a.doc == nil || !a.doc.isDatabase() {
+		t.Fatalf("expected new database opened, got %+v", a.doc)
+	}
+	origRel := a.doc.rel
+	origTitle := vault.Title(origRel)
+
+	if err := vault.Write(sp.Root, "索引.md", "# 索引\n\n参考 [["+origTitle+"]]\n"); err != nil {
+		t.Fatal(err)
+	}
+	a.refreshTree()
+	tt.Frame()
+
+	// Full-page database header displays the active view indicator badge in the right pane.
+	hasRightPaneText := func(needle string) bool {
+		for _, info := range tt.AccessAll() {
+			if !info.Offscreen && info.Bounds.W > 0 && info.Bounds.X > 260 && info.Name == needle {
+				return true
+			}
+		}
+		return false
+	}
+	clickRightPaneText := func(needle string) {
+		t.Helper()
+		for _, info := range tt.AccessAll() {
+			if !info.Offscreen && info.Bounds.W > 0 && info.Bounds.X > 260 && info.Name == needle {
+				tt.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
+				return
+			}
+		}
+		t.Fatalf("missing right-pane text %q, access=%v", needle, tt.AccessAll())
+	}
+
+	if !hasRightPaneText("表格视图") {
+		t.Fatalf("expected active view badge 表格视图 in right-pane database header, access=%v", tt.AccessAll())
+	}
+
+	// 1. Editing the right-side header title and pressing Enter renames file, sidebar, title, and wikilinks.
+	clickRightPaneText(origTitle)
+	tt.Frame()
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("灵感记录")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+
+	if a.doc.rel != "灵感记录.db.md" {
+		t.Fatalf("expected doc rel 灵感记录.db.md after header rename, got %q", a.doc.rel)
+	}
+	if got := a.doc.dbView.Store.Database().Title; got != "灵感记录" {
+		t.Fatalf("expected db.Title 灵感记录, got %q", got)
+	}
+	if !hasSidebarRow(a, "灵感记录.db.md") || hasSidebarRow(a, origRel) {
+		t.Fatalf("expected sidebar updated to 灵感记录.db.md, rows=%+v", a.rows)
+	}
+	if _, err := os.Stat(filepath.Join(sp.Root, "灵感记录.db.md")); err != nil {
+		t.Fatalf("expected renamed file on disk: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(sp.Root, origRel)); !os.IsNotExist(err) {
+		t.Fatalf("expected old file %q removed, err=%v", origRel, err)
+	}
+	if raw, err := vault.Read(sp.Root, "灵感记录.db.md"); err != nil || !strings.Contains(raw, "# 灵感记录") {
+		t.Fatalf("expected persisted db markdown title updated, err=%v raw=%q", err, raw)
+	}
+	if linkRaw, err := vault.Read(sp.Root, "索引.md"); err != nil || !strings.Contains(linkRaw, "[[灵感记录]]") {
+		t.Fatalf("expected wikilink updated to [[灵感记录]], err=%v raw=%q", err, linkRaw)
+	}
+
+	// 2. Blurring the title input also commits the rename and syncs the sidebar.
+	clickRightPaneText("灵感记录")
+	tt.Frame()
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("灵感库")
+	tt.ClickAt(ui.Point{X: 900, Y: 400})
+	tt.Frame()
+
+	if a.doc.rel != "灵感库.db.md" {
+		t.Fatalf("expected doc rel 灵感库.db.md after blur commit, got %q", a.doc.rel)
+	}
+	if got := a.doc.dbView.Store.Database().Title; got != "灵感库" {
+		t.Fatalf("expected db.Title 灵感库 after blur commit, got %q", got)
+	}
+	if !hasSidebarRow(a, "灵感库.db.md") {
+		t.Fatalf("expected sidebar updated to 灵感库.db.md after blur commit")
+	}
+
+	// 3. Pressing Escape cancels without renaming or triggering a blur commit.
+	clickRightPaneText("灵感库")
+	tt.Frame()
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("不应保存")
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+
+	if a.doc.rel != "灵感库.db.md" || a.doc.dbView.Store.Database().Title != "灵感库" {
+		t.Fatalf("expected Escape to keep 灵感库.db.md, got rel=%q title=%q", a.doc.rel, a.doc.dbView.Store.Database().Title)
+	}
+
+	// 4. Conflicting target name notifies and keeps file, sidebar, and db.Title unchanged.
+	a.notices = nil
+	clickRightPaneText("灵感库")
+	tt.Frame()
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("已存在")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+
+	if a.doc.rel != "灵感库.db.md" {
+		t.Fatalf("expected conflict to keep rel 灵感库.db.md, got %q", a.doc.rel)
+	}
+	if got := a.doc.dbView.Store.Database().Title; got != "灵感库" {
+		t.Fatalf("expected conflict to keep db.Title 灵感库, got %q", got)
+	}
+	if !tt.HasText("重命名") {
+		t.Fatalf("expected failure notification toast on conflict, texts=%v notices=%v", tt.Texts(), a.notices)
+	}
+}
+
+func TestDatabaseHeaderTitleDoesNotStealFocusFromSidePeek(t *testing.T) {
+	a, tt := newTestApp(t)
+	tt.Resize(1280, 760)
+	sp := a.state.ActiveSpace()
+
+	a.newDatabaseNamed("", "灵感记录")
+	tt.Frame()
+	if a.doc == nil || !a.doc.isDatabase() {
+		t.Fatalf("expected database opened, got %+v", a.doc)
+	}
+	rec, err := a.doc.dbView.Store.CreateRecord("123", nil, "")
+	if err != nil {
+		t.Fatalf("CreateRecord: %v", err)
+	}
+	a.syncDatabaseEditsToDocs(sp, a.doc, a.doc.dbView.Store, []string{rec.Path})
+	tt.Frame()
+
+	// Open the backing record in Side Peek.
+	a.openRecordPeek(a.doc, a.doc.dbView.Store, sp, rec, dbview.OpenSidePeek)
+	tt.Frame()
+	if !a.dbPeek.open || a.dbPeek.doc == nil || a.dbPeek.doc.ed == nil {
+		t.Fatalf("expected Side Peek backing doc opened, got %+v", a.dbPeek)
+	}
+
+	// Simulate the user clicking the database title without pressing Enter, then moving into the Side Peek editor.
+	for _, info := range tt.AccessAll() {
+		if !info.Offscreen && info.Bounds.W > 0 && info.Bounds.X > 260 && info.Bounds.X < 650 && info.Name == "灵感记录" {
+			tt.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
+			break
+		}
+	}
+	tt.Frame()
+	if !a.doc.dbView.EditingTitle.Peek() {
+		t.Fatalf("expected EditingTitle true after clicking database title")
+	}
+
+	// Focus the Side Peek editor: title input must blur-commit and exit editing.
+	a.dbPeek.doc.ed.Focus()
+	tt.Frame()
+	if a.doc.dbView.EditingTitle.Peek() {
+		t.Fatalf("expected database title input to exit editing on blur")
+	}
+
+	// Even if EditingTitle were somehow true without TitleFocusPending, a store revision rebuild must NOT steal focus.
+	a.doc.dbView.EditingTitle.Set(true)
+	a.doc.dbView.TitleDraft = "灵感记录"
+	a.doc.dbView.TitleFocusPending = false
+	a.dbPeek.doc.ed.Focus()
+	tt.Frame()
+
+	// Type in Side Peek body, press Enter (triggers syncPeekBodyEdits -> store.Refresh -> DynamicOn rebuild), and type more.
+	tt.Type("第一行")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	tt.Frame()
+	tt.Type("第二行")
+	tt.Frame()
+
+	if got := a.doc.dbView.Store.Database().Title; got != "灵感记录" {
+		t.Fatalf("expected database title untouched, got %q", got)
+	}
+	if body := a.dbPeek.doc.ed.Doc.PlainText(); !strings.Contains(body, "第一行") || !strings.Contains(body, "第二行") {
+		t.Fatalf("expected both lines typed into Side Peek body without focus theft, got %q", body)
+	}
+}

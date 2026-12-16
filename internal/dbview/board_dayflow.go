@@ -302,7 +302,7 @@ func renderBoardColumnRenameBox(
 	ui.Row().Key("bcol-rename:"+g.Key).Style(style.Height(42), style.Padding(4, 6), style.Gap(4), style.Align(style.Center), style.Background(pal.Paper), style.BorderWidth(1), style.BorderColor(pal.BorderStrong), style.Radius(8)).Children(func() {
 		in := uimenu.TextInput(&st.BoardRenamingColDraft)
 		in.
-			Style(style.Grow(1), style.MinWidth(0), style.Height(28), style.Padding(2, 6), style.Radius(5), style.Background(pal.Surface), style.TextColor(pal.Text)).AutoFocus().Label(i18n.T("重命名列"))
+			Style(style.Grow(1), style.MinWidth(0), style.Height(28), style.Padding(2, 6), style.Radius(5), style.Background(pal.Surface), style.TextColor(pal.Text)).Label(i18n.T("重命名列"))
 		if st.BoardRenamingColPending {
 			in.Focus()
 			st.BoardRenamingColPending = false

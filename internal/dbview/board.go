@@ -964,7 +964,7 @@ func renderAddBoardGroupSlot(
 			in := uimenu.TextInput(&st.NewGroupName)
 			in.
 				Placeholder(i18n.T("分组名称…")).Label(i18n.T("分组名称")).
-				Style(style.Height(30), style.Padding(4, 8), style.Radius(6), style.Background(pal.Paper), style.TextColor(pal.Text)).AutoFocus()
+				Style(style.Height(30), style.Padding(4, 8), style.Radius(6), style.Background(pal.Paper), style.TextColor(pal.Text))
 			if st.NewGroupFocusPending {
 				in.Focus()
 				st.NewGroupFocusPending = false

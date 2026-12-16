@@ -155,27 +155,35 @@ func renderDatabaseHeader(st *State, db *database.Database, view database.ViewCo
 			ui.Text(db.Icon).Style(s.FontSize(22), s.NoWrap(true))
 		} else {
 			ui.Box().Style(s.Width(30), s.Height(30)).Style(s.Radius(8), s.Background(pal.AccentSoft), s.BorderWidth(1), s.BorderColor(pal.Accent.Alpha(0.18)), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
-				ui.Icon(ViewIcon(view.Type)).Style(s.FontSize(15), s.TextColor(pal.Accent))
+				ui.Icon(iconDatabase).Style(s.FontSize(15), s.TextColor(pal.Accent))
 			})
 		}
 
 		ui.Show(func() bool { return st.EditingTitle.Get() && !opts.ReadOnly }, func() {
-			in := uimenu.TextInput(&st.TitleDraft)
+			cancel := func() {
+				st.EditingTitle.Set(false)
+			}
+			commit := func() {
+				st.EditingTitle.Set(false)
+				next := strings.TrimSpace(st.TitleDraft)
+				if next == "" || next == db.Title {
+					return
+				}
+				if opts.OnRenameTitle != nil {
+					_ = opts.OnRenameTitle(next)
+					return
+				}
+				if err := st.Store.SetTitle(next); err == nil && opts.OnChanged != nil {
+					opts.OnChanged(nil)
+				}
+			}
+			in := uimenu.InlineInput(&st.TitleDraft, commit, cancel, nil)
 			in.
-				Style(s.FontSize(titleFS), s.FontWeight(700), s.TextColor(pal.Text), s.Grow(1), s.MinWidth(120), s.Height(34), s.Padding(2, 8), s.Radius(7), s.Background(pal.Surface), s.BorderWidth(1), s.BorderColor(pal.Accent)).AutoFocus().Label(i18n.T("数据库名称"))
+				Style(s.FontSize(titleFS), s.FontWeight(700), s.TextColor(pal.Text), s.Grow(1), s.MinWidth(120), s.Height(34), s.Padding(2, 8), s.Radius(7), s.Background(pal.Surface), s.BorderWidth(1), s.BorderColor(pal.Accent)).Label(i18n.T("数据库名称"))
 			if st.TitleFocusPending {
 				in.Focus()
 				st.TitleFocusPending = false
 			}
-			in.OnShortcut(0, ui.KeyEscape, func() {
-				st.EditingTitle.Set(false)
-			})
-			in.OnSubmit(func() {
-				st.EditingTitle.Set(false)
-				if err := st.Store.SetTitle(st.TitleDraft); err == nil && opts.OnChanged != nil {
-					opts.OnChanged(nil)
-				}
-			})
 		}, func() {
 			titleEl := ui.Row().Key("db-title").Style(s.Padding(2, 6), s.Radius(7), s.Cursor(s.CursorPointer), s.Align(s.Center), s.Gap(8), s.Shrink(1), s.MinWidth(0), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 120 * time.Millisecond, Ease: ui.EaseOut}, Colors: true}))
 			if !opts.ReadOnly {
@@ -192,6 +200,18 @@ func renderDatabaseHeader(st *State, db *database.Database, view database.ViewCo
 				}
 			})
 		})
+
+		if opts.HideViewTabs && !opts.Compact {
+			viewName := strings.TrimSpace(view.Name)
+			if viewName == "" {
+				viewName = viewTypeLabel(view.Type)
+			}
+			ui.Text("/").Style(s.FontSize(13), s.TextColor(pal.TextMuted.Alpha(0.55)), s.NoWrap(true), s.NoShrink(true))
+			ui.Row().Key("db-active-view").Style(s.Height(24), s.Padding(0, 8), s.Radius(6), s.Gap(5), s.Background(pal.Surface), s.BorderWidth(1), s.BorderColor(pal.Border.Alpha(0.7)), s.Align(s.Center), s.Shrink(1), s.MinWidth(0)).Children(func() {
+				ui.Icon(ViewIcon(view.Type)).Style(s.FontSize(12), s.TextColor(pal.TextMuted), s.NoShrink(true))
+				ui.Text(viewName).Style(s.FontSize(12), s.FontWeight(500), s.TextColor(pal.TextMuted), s.SingleLine(true))
+			})
+		}
 
 		if !opts.Compact {
 			ui.Box().Style(s.Height(22), s.Padding(0, 8), s.Radius(999), s.Background(pal.Surface), s.BorderWidth(1), s.BorderColor(pal.Border.Alpha(0.75)), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
