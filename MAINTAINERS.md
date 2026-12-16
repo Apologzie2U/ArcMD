@@ -6,7 +6,7 @@ This file lists the maintainers of **ArcMD** ([https://github.com/Ciao1019/ArcMD
 
 | Maintainer | GitHub | Email | Role |
 | --- | --- | --- | --- |
-| Ciao1019 | [@Ciao1019](https://github.com/Ciao1019) | zangwl2024@gmail.com | Creator & Sole Maintainer (Independent) |
+| Ciao1019 | [@Ciao1019](https://github.com/Ciao1019) | eversince1019@gmail.com | Creator & Sole Maintainer (Independent) |
 
 ## Project Status & Governance
 
@@ -16,5 +16,5 @@ This file lists the maintainers of **ArcMD** ([https://github.com/Ciao1019/ArcMD
 
 ## Contact
 
-- **Email**: [zangwl2024@gmail.com](mailto:zangwl2024@gmail.com)
+- **Email**: [eversince1019@gmail.com](mailto:eversince1019@gmail.com)
 - **Issues & Support**: [GitHub Issues](https://github.com/Ciao1019/ArcMD/issues)
