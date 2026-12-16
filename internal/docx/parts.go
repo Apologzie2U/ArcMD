@@ -98,17 +98,33 @@ func buildStylesXML(pal Palette, eastAsia string, fonts ...string) []byte {
 	buf.WriteString(xmlHeader)
 	fmt.Fprintf(&buf, `<w:styles xmlns:w="%s">`, nsW)
 
+	var body, codeFamily, latin string
+	if len(fonts) > 0 {
+		body = fonts[0]
+	}
+	if len(fonts) > 1 {
+		codeFamily = fonts[1]
+	}
+	if len(fonts) > 2 {
+		latin = fonts[2]
+	}
+
 	// Document defaults: CJK + Latin font pairing (Calibri + PingFang SC or
 	// TC). Styles and runs that set other fonts leave eastAsia out, so
 	// Chinese text everywhere takes this one.
 	buf.WriteString(`<w:docDefaults>`)
 	buf.WriteString(`<w:rPrDefault><w:rPr>`)
-	if len(fonts) > 0 && fonts[0] != "" {
-		name := xmlAttr(fonts[0])
-		fmt.Fprintf(&buf, `<w:rFonts w:ascii="%s" w:hAnsi="%s" w:eastAsia="%s" w:cs="%s"/>`, name, name, name, name)
-	} else {
-		fmt.Fprintf(&buf, `<w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="%s" w:cs="Calibri"/>`, cjkFontFor(eastAsia).name)
+	asciiFont := "Calibri"
+	eastAsiaFont := cjkFontFor(eastAsia).name
+	if body != "" {
+		asciiFont, eastAsiaFont = body, body
 	}
+	if latin != "" {
+		asciiFont = latin
+	}
+	asciiAttr := xmlAttr(asciiFont)
+	eastAsiaAttr := xmlAttr(eastAsiaFont)
+	fmt.Fprintf(&buf, `<w:rFonts w:ascii="%s" w:hAnsi="%s" w:eastAsia="%s" w:cs="%s"/>`, asciiAttr, asciiAttr, eastAsiaAttr, asciiAttr)
 	fmt.Fprintf(&buf, `<w:color w:val="%s"/>`, textHex)
 	buf.WriteString(`<w:sz w:val="22"/><w:szCs w:val="22"/>`)
 	if eastAsia == "" {
@@ -222,10 +238,6 @@ func buildStylesXML(pal Palette, eastAsia string, fonts ...string) []byte {
 	buf.WriteString(`<w:style w:type="character" w:styleId="InlineCode">`)
 	buf.WriteString(`<w:name w:val="Inline Code"/><w:basedOn w:val="DefaultParagraphFont"/>`)
 	buf.WriteString(`<w:rPr>`)
-	codeFamily := ""
-	if len(fonts) > 1 {
-		codeFamily = fonts[1]
-	}
 	writeCodeFonts(&buf, codeFamily)
 	fmt.Fprintf(&buf, `<w:sz w:val="20"/><w:szCs w:val="20"/><w:shd w:val="clear" w:color="auto" w:fill="%s"/></w:rPr>`, codeFillHex)
 	buf.WriteString(`</w:style>`)

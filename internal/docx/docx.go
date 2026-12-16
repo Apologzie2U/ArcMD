@@ -66,6 +66,7 @@ type Options struct {
 	// PingFang TC for Traditional, PingFang SC otherwise.
 	EastAsiaLang        string
 	FontFamily          string
+	LatinFontFamily     string
 	CodeFontFamily      string
 	Cancelled           func() bool
 	MathOMML            func(src string, display bool) (string, error)
@@ -523,10 +524,10 @@ func (e *exporter) writeArchive(w io.Writer) error {
 		archiveEntry{"docProps/app.xml", buildAppPropsXML()},
 		archiveEntry{"word/document.xml", e.bodyBuf.Bytes()},
 		archiveEntry{"word/_rels/document.xml.rels", e.docRels.bytes()},
-		archiveEntry{"word/styles.xml", buildStylesXML(e.pal, e.opts.EastAsiaLang, e.opts.FontFamily, e.opts.CodeFontFamily)},
+		archiveEntry{"word/styles.xml", buildStylesXML(e.pal, e.opts.EastAsiaLang, e.opts.FontFamily, e.opts.CodeFontFamily, e.opts.LatinFontFamily)},
 		archiveEntry{"word/numbering.xml", e.numbering.bytes(e.pal)},
 		archiveEntry{"word/settings.xml", buildSettingsXML(hasFootnotes)},
-		archiveEntry{"word/fontTable.xml", buildFontTableXML(e.opts.EastAsiaLang, e.opts.FontFamily, e.opts.CodeFontFamily)},
+		archiveEntry{"word/fontTable.xml", buildFontTableXML(e.opts.EastAsiaLang, e.opts.FontFamily, e.opts.CodeFontFamily, e.opts.LatinFontFamily)},
 	)
 	if hasFootnotes {
 		entries = append(entries,

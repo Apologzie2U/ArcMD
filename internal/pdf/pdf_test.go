@@ -249,3 +249,47 @@ func TestVectorPDFMathTzGuardrails(t *testing.T) {
 		t.Fatalf("expected extreme small math targetW to stay at 100.00 Tz, got stream without it")
 	}
 }
+
+func TestBodyLatinFontPrecedesBodyFont(t *testing.T) {
+	fm := &fontManager{}
+	latin := &faceEntry{family: FontBodyLatin}
+	body := &faceEntry{family: FontBody}
+	fm.regFaces = append(fm.regFaces, body, latin)
+	got := fm.candidatesFor(TextStyle{Family: FontBody})
+	if len(got) != 2 || got[0] != latin || got[1] != body {
+		t.Fatalf("candidatesFor FontBody order = %+v, want [latin body]", got)
+	}
+
+	var withLatin, bodyOnly bytes.Buffer
+	w1 := NewWriter(&withLatin, "Latin First")
+	w1.fm.sysFaces = nil
+	w1.RegisterFontData(FontBody, false, false, goregular.TTF)
+	w1.RegisterFontData(FontBodyLatin, false, false, gobold.TTF)
+	p1 := w1.NewVectorPage(A4Width, A4Height)
+	p1.DrawText("Z", 50, 100, 0, 16, TextStyle{Family: FontBody}, [4]uint8{0, 0, 0, 255})
+	if err := w1.FinishVectorPage(p1); err != nil {
+		t.Fatal(err)
+	}
+	if err := w1.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	w2 := NewWriter(&bodyOnly, "Body Only")
+	w2.fm.sysFaces = nil
+	w2.RegisterFontData(FontBody, false, false, goregular.TTF)
+	p2 := w2.NewVectorPage(A4Width, A4Height)
+	p2.DrawText("Z", 50, 100, 0, 16, TextStyle{Family: FontBody}, [4]uint8{0, 0, 0, 255})
+	if err := w2.FinishVectorPage(p2); err != nil {
+		t.Fatal(err)
+	}
+	if err := w2.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(w1.fm.subsets) == 0 || len(w2.fm.subsets) == 0 {
+		t.Fatalf("expected Type 3 subsets for both PDFs")
+	}
+	if bytes.Equal(w1.fm.subsets[0].glyphs[0].stream, w2.fm.subsets[0].glyphs[0].stream) {
+		t.Fatal("FontBodyLatin did not override FontBody glyph outline")
+	}
+}

@@ -27,20 +27,20 @@ import (
 )
 
 type pdfExport struct {
-	source                          *document
-	outputRoot, outputDir           string
-	title                           string
-	ed                              *editor.Editor
-	opts                            editor.Options
-	tops                            []float32
-	file                            *os.File
-	writer                          *pdf.Writer
-	page                            int
-	open, printing, busy, cancelled bool
-	fontsReady                      bool
-	fontFamily, codeFontFamily      string
-	bodyFamily, codeFamily          string
-	fontSize, lineHeight            float32
+	source                                      *document
+	outputRoot, outputDir                       string
+	title                                       string
+	ed                                          *editor.Editor
+	opts                                        editor.Options
+	tops                                        []float32
+	file                                        *os.File
+	writer                                      *pdf.Writer
+	page                                        int
+	open, printing, busy, cancelled             bool
+	fontsReady                                  bool
+	fontFamily, latinFontFamily, codeFontFamily string
+	bodyFamily, codeFamily                      string
+	fontSize, lineHeight                        float32
 }
 
 func (a *App) exportPDF() { a.startPDF(false) }
@@ -94,7 +94,7 @@ func (a *App) startPDF(printing bool) {
 	editor.RegisterMathPDFFonts(w)
 	a.pdfExport = &pdfExport{source: source, outputRoot: root, outputDir: outDir, title: d.title(),
 		ed: editor.FromDocument(d.committedForRead()), file: file, writer: w,
-		open: true, printing: printing, fontFamily: a.prefs.FontFamily, codeFontFamily: a.prefs.CodeFontFamily,
+		open: true, printing: printing, fontFamily: a.prefs.FontFamily, latinFontFamily: a.prefs.LatinFontFamily, codeFontFamily: a.prefs.CodeFontFamily,
 		bodyFamily: a.prefs.BodyFamily(), codeFamily: a.prefs.CodeFamily(),
 		fontSize: a.prefs.ReadingSize(), lineHeight: a.prefs.ReadingLine()}
 	a.modelChanged()
@@ -163,19 +163,28 @@ func (a *App) advancePDF(c *ui.Context, job *pdfExport) {
 	if !job.fontsReady {
 		job.busy = true
 		assets := slices.Clone(a.fonts.assets)
-		body, code := job.fontFamily, job.codeFontFamily
+		latin, body, code := job.latinFontFamily, job.fontFamily, job.codeFontFamily
+		if latin == body {
+			latin = ""
+		}
 		var families []string
-		for _, name := range []string{body, code} {
-			if name != "" {
-				imported := false
-				for _, asset := range assets {
-					for _, family := range asset.Families() {
-						imported = imported || family == name
-					}
+		seen := map[string]struct{}{}
+		for _, name := range []string{latin, body, code} {
+			if name == "" {
+				continue
+			}
+			if _, ok := seen[name]; ok {
+				continue
+			}
+			seen[name] = struct{}{}
+			imported := false
+			for _, asset := range assets {
+				for _, family := range asset.Families() {
+					imported = imported || family == name
 				}
-				if !imported {
-					families = append(families, name)
-				}
+			}
+			if !imported {
+				families = append(families, name)
 			}
 		}
 		cacheDir := filepath.Join(a.cfg.ConfigDir, "font-cache")
@@ -193,7 +202,7 @@ func (a *App) advancePDF(c *ui.Context, job *pdfExport) {
 				for _, selected := range []struct {
 					name string
 					kind pdf.FontFamily
-				}{{body, pdf.FontBody}, {code, pdf.FontCode}} {
+				}{{latin, pdf.FontBodyLatin}, {body, pdf.FontBody}, {code, pdf.FontCode}} {
 					if selected.name == "" {
 						continue
 					}
@@ -225,7 +234,7 @@ func (a *App) advancePDF(c *ui.Context, job *pdfExport) {
 			LineHeight:      job.lineHeight,
 			FontFamily:      job.bodyFamily,
 			CodeFontFamily:  job.codeFamily,
-			PDFBodyFont:     job.fontFamily != "",
+			PDFBodyFont:     job.latinFontFamily != "" || job.fontFamily != "",
 			PDFCodeFont:     job.codeFontFamily != "",
 			LoadImage:       func(url string) editor.ImageResource { return a.pdfImageResource(job.source, url) },
 			LoadRawImage:    func(url string) image.Image { return a.pdfRawImage(job.source, url) },

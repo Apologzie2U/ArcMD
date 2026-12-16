@@ -190,6 +190,9 @@ func (a *App) removeFontAsset(id string) {
 		if a.prefs.FontFamily == family {
 			a.prefs.FontFamily, a.prefs.Font = "", ""
 		}
+		if a.prefs.LatinFontFamily == family {
+			a.prefs.LatinFontFamily = ""
+		}
 		if a.prefs.CodeFontFamily == family {
 			a.prefs.CodeFontFamily = ""
 		}

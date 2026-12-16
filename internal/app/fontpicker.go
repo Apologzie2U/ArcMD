@@ -18,6 +18,7 @@ type fontSlot int
 const (
 	fontSlotUI fontSlot = iota
 	fontSlotBody
+	fontSlotBodyLatin
 	fontSlotCode
 )
 
@@ -61,6 +62,10 @@ func (a *App) fontChoices(query string, slot fontSlot) []fontChoice {
 	switch slot {
 	case fontSlotUI:
 		if label := i18n.T("系统"); fontMatches(label+" system system-ui default", query) {
+			out = append(out, fontChoice{label: label, isPreset: true})
+		}
+	case fontSlotBodyLatin:
+		if label := i18n.T("跟随正文字体"); fontMatches(label+" follow body latin english default", query) {
 			out = append(out, fontChoice{label: label, isPreset: true})
 		}
 	case fontSlotCode:
@@ -119,6 +124,11 @@ func (a *App) fontChoiceLabel(slot fontSlot) string {
 			return a.prefs.UIFontFamily
 		}
 		return i18n.T("系统")
+	case fontSlotBodyLatin:
+		if a.prefs.LatinFontFamily != "" {
+			return a.prefs.LatinFontFamily
+		}
+		return i18n.T("跟随正文字体")
 	case fontSlotCode:
 		if a.prefs.CodeFontFamily != "" {
 			return a.prefs.CodeFontFamily
@@ -141,6 +151,8 @@ func (a *App) applyFontChoice(choice fontChoice, slot fontSlot) {
 	switch slot {
 	case fontSlotUI:
 		a.prefs.UIFontFamily = choice.family
+	case fontSlotBodyLatin:
+		a.prefs.LatinFontFamily = choice.family
 	case fontSlotCode:
 		a.prefs.CodeFontFamily = choice.family
 	default:
@@ -153,15 +165,27 @@ func (a *App) applyFontChoice(choice fontChoice, slot fontSlot) {
 }
 
 func (a *App) settingsFontPicker(pal settingsLook, slot fontSlot) {
-	label, aria, key := i18n.T("正文字体"), i18n.T("选择正文字体"), "body-font"
+	label, note, aria, key := i18n.T("正文字体"), "", i18n.T("选择正文字体"), "body-font"
 	switch slot {
 	case fontSlotUI:
 		label, aria, key = i18n.T("界面字体"), i18n.T("选择界面字体"), "ui-font"
+	case fontSlotBodyLatin:
+		label = i18n.T("正文英文字体")
+		note = i18n.T("优先用于正文中的英文与数字；默认跟随正文字体。")
+		aria = i18n.T("选择正文英文字体")
+		key = "body-latin-font"
 	case fontSlotCode:
 		label, aria, key = i18n.T("源码与代码字体"), i18n.T("选择源码与代码字体"), "code-font"
 	}
 	ui.Row().Key(key).Style(style.Padding(14, 0), style.Gap(12), style.Align(style.Center)).Children(func() {
-		ui.Text(label).Style(style.FontSize(13.5), style.FontWeight(500), style.TextColor(pal.text), style.Grow(1), style.MinWidth(0))
+		if note == "" {
+			ui.Text(label).Style(style.FontSize(13.5), style.FontWeight(500), style.TextColor(pal.text), style.Grow(1), style.MinWidth(0))
+		} else {
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2.5)).Children(func() {
+				ui.Text(label).Style(style.FontSize(13.5), style.FontWeight(500), style.TextColor(pal.text))
+				ui.Text(note).Style(style.FontSize(12), style.LineHeight(1.45), style.TextColor(pal.muted))
+			})
+		}
 		open := ui.NewSignal(false)
 		button := settingsBtn(pal, "picker", "", sbtnSecondary, false).Label(aria).
 			Style(style.MaxWidth(240), style.MinWidth(112), style.MinHeight(32))
@@ -237,6 +261,8 @@ func (a *App) settingsFontPicker(pal settingsLook, slot fontSlot) {
 					switch slot {
 					case fontSlotUI:
 						current = a.prefs.UIFontFamily
+					case fontSlotBodyLatin:
+						current = a.prefs.LatinFontFamily
 					case fontSlotCode:
 						current = a.prefs.CodeFontFamily
 					default:

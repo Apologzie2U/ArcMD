@@ -11,9 +11,9 @@ func (a *App) htmlFontCSS() string {
 	// CSS strings escape HTML delimiters too, so a family name cannot close
 	// the exported page's style element.
 	quote := strings.NewReplacer("<", `\3c `, ">", `\3e `, "&", `\26 `)
-	if a.prefs.FontFamily != "" {
+	if a.prefs.LatinFontFamily != "" || a.prefs.FontFamily != "" {
 		css.WriteString("body { font-family: ")
-		css.WriteString(quote.Replace(prefs.FontFamilyList(a.prefs.FontFamily, "sans-serif")))
+		css.WriteString(quote.Replace(prefs.FontFamilyChain("sans-serif", a.prefs.LatinFontFamily, a.prefs.FontFamily)))
 		css.WriteString("; }\n")
 	}
 	if a.prefs.CodeFontFamily != "" {

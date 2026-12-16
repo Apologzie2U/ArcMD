@@ -1079,6 +1079,8 @@ func (a *App) settingsAppearance(pal settingsLook) {
 	settingsDivider(pal)
 	a.settingsFontPicker(pal, fontSlotBody)
 	settingsDivider(pal)
+	a.settingsFontPicker(pal, fontSlotBodyLatin)
+	settingsDivider(pal)
 	a.settingsFontPicker(pal, fontSlotCode)
 	settingsDivider(pal)
 	a.settingsImportedFonts(pal)
@@ -1174,7 +1176,7 @@ func (a *App) settingsAppearance(pal settingsLook) {
 	ui.Row().Style(style.Padding(14, 0, 2, 0), style.Align(style.Center)).Children(func() {
 		settingsBtn(pal, "appearance-reset", i18n.T("恢复默认外观"), sbtnSecondary, false).OnClick(func() {
 			a.prefs.FontSize, a.prefs.LineHeight, a.prefs.Font, a.prefs.Page, a.prefs.SidebarDensity, a.prefs.PaperPreset = 0, 0, "", "", "", ""
-			a.prefs.UIFontFamily, a.prefs.FontFamily, a.prefs.CodeFontFamily = "", "", ""
+			a.prefs.UIFontFamily, a.prefs.FontFamily, a.prefs.LatinFontFamily, a.prefs.CodeFontFamily = "", "", "", ""
 			a.prefs.AssistantFontSize = 0
 			a.prefs.PreferPresetPaper = a.hasCustomPaper()
 			a.prefs.OutlineDensity, a.prefs.OutlinePosition, a.prefs.OutlineWidth = "", "", 0

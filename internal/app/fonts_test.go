@@ -88,7 +88,7 @@ func TestFontSettingsSnapshot(t *testing.T) {
 				}
 				a.fonts.assets = append(a.fonts.assets, asset)
 			}
-			a.prefs.FontFamily, a.prefs.CodeFontFamily = "Go", "Go Mono"
+			a.prefs.FontFamily, a.prefs.LatinFontFamily, a.prefs.CodeFontFamily = "Go", "Georgia", "Go Mono"
 			a.openSettings(tabAppearance)
 			settle(tt)
 			if strings.HasPrefix(name, "picker") {
@@ -154,8 +154,9 @@ func TestLocalFontsImportRestartAndRemoval(t *testing.T) {
 		t.Fatal("imported font was not restored at startup")
 	}
 	a.prefs.UIFontFamily = "Go"
+	a.prefs.LatinFontFamily = "Go"
 	a.removeFontAsset(firstID)
-	if len(a.fonts.assets) != 0 || a.prefs.FontFamily != "" || a.prefs.UIFontFamily != "" {
+	if len(a.fonts.assets) != 0 || a.prefs.FontFamily != "" || a.prefs.LatinFontFamily != "" || a.prefs.UIFontFamily != "" {
 		t.Fatal("removing the selected font did not restore the default")
 	}
 	if data, err := os.ReadFile(source); err != nil || !bytes.Equal(data, goregular.TTF) {
@@ -228,6 +229,9 @@ func TestFontChoicesIgnoreInternalFontsAndKeepPresets(t *testing.T) {
 	if uiChoices := a.fontChoices("", fontSlotUI); len(uiChoices) != 2 || !uiChoices[0].isPreset || uiChoices[1].family != "Arial" {
 		t.Fatalf("ui choices unexpected: %+v", uiChoices)
 	}
+	if latinChoices := a.fontChoices("", fontSlotBodyLatin); len(latinChoices) != 2 || !latinChoices[0].isPreset || latinChoices[0].label != "跟随正文字体" || latinChoices[1].family != "Arial" {
+		t.Fatalf("latin choices unexpected: %+v", latinChoices)
+	}
 	choices := a.fontChoices("", fontSlotBody)
 	if len(choices) != len(prefs.Fonts)+1 {
 		t.Fatalf("choices include internal fonts or lost presets: %+v", choices)
@@ -246,5 +250,76 @@ func TestFontChoicesIgnoreInternalFontsAndKeepPresets(t *testing.T) {
 	a.fonts.assets = append(a.fonts.assets, asset)
 	if choices := a.fontChoices("Go Mono", fontSlotCode); len(choices) != 1 || !choices[0].monospaced || !choices[0].imported {
 		t.Fatalf("imported font metadata: %+v", choices)
+	}
+}
+
+func TestBodyLatinFontPickerCompositionAndReset(t *testing.T) {
+	a, tt := newTestApp(t)
+	a.fonts.list = func() []ui.FontFamily {
+		return []ui.FontFamily{{Name: "Arial"}, {Name: "Inter"}, {Name: "Microsoft YaHei"}}
+	}
+	a.openSettings(tabAppearance)
+	settle(tt)
+
+	scrollSettingsTo(t, tt, "选择正文字体")
+	if err := tt.Click("选择正文字体"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("微软雅黑")
+	tt.Key(0, ui.KeyEnter)
+	settle(tt)
+
+	scrollSettingsTo(t, tt, "选择正文英文字体")
+	if err := tt.Click("选择正文英文字体"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("搜索字体"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("Inter")
+	tt.Key(0, ui.KeyEnter)
+	settle(tt)
+
+	if a.prefs.LatinFontFamily != "Inter" {
+		t.Fatalf("latin font selection: %q", a.prefs.LatinFontFamily)
+	}
+	if want := `"Inter", "Microsoft YaHei", system-ui`; a.prefs.BodyFamily() != want {
+		t.Fatalf("BodyFamily = %q, want %q", a.prefs.BodyFamily(), want)
+	}
+	loaded, err := a.prefStore.Load()
+	if err != nil || loaded.LatinFontFamily != "Inter" || loaded.FontFamily != "Microsoft YaHei" {
+		t.Fatalf("fonts not saved: %+v %v", loaded, err)
+	}
+
+	if err := tt.Click("选择正文英文字体"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("跟随")
+	tt.Key(0, ui.KeyEnter)
+	settle(tt)
+	if a.prefs.LatinFontFamily != "" {
+		t.Fatalf("resetting latin font to follow body failed: %q", a.prefs.LatinFontFamily)
+	}
+	if want := `"Microsoft YaHei", system-ui`; a.prefs.BodyFamily() != want {
+		t.Fatalf("BodyFamily after reset = %q, want %q", a.prefs.BodyFamily(), want)
+	}
+
+	if err := tt.Click("选择正文英文字体"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("Arial")
+	tt.Key(0, ui.KeyEnter)
+	settle(tt)
+	if a.prefs.LatinFontFamily != "Arial" {
+		t.Fatalf("latin font reselection failed: %q", a.prefs.LatinFontFamily)
+	}
+
+	scrollSettingsTo(t, tt, "恢复默认外观")
+	if err := tt.Click("恢复默认外观"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if a.prefs.LatinFontFamily != "" || a.prefs.FontFamily != "" {
+		t.Fatalf("reset appearance did not clear body/latin fonts: %q %q", a.prefs.FontFamily, a.prefs.LatinFontFamily)
 	}
 }

@@ -28,6 +28,7 @@ const (
 	FontMathItalic
 	FontMathAMS
 	FontBody
+	FontBodyLatin
 	FontCode
 )
 
@@ -317,7 +318,12 @@ func (fm *fontManager) candidatesFor(style TextStyle) []*faceEntry {
 			}
 		}
 	}
-	appendFamily(style.Family)
+	if style.Family == FontBody {
+		appendFamily(FontBodyLatin)
+		appendFamily(FontBody)
+	} else {
+		appendFamily(style.Family)
+	}
 	if style.Family == FontMathItalic || style.Family == FontMathAMS {
 		appendFamily(FontMath)
 	}
@@ -328,7 +334,7 @@ func (fm *fontManager) candidatesFor(style TextStyle) []*faceEntry {
 	}
 	var list []scored
 	fallbackFamily := style.Family
-	if fallbackFamily == FontBody {
+	if fallbackFamily == FontBody || fallbackFamily == FontBodyLatin {
 		fallbackFamily = FontSans
 	} else if fallbackFamily == FontCode {
 		fallbackFamily = FontMono
