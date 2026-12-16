@@ -5,6 +5,8 @@ var en = map[string]string{
 	"字体将从 ArcMD 字体库移除，重新启动后完整卸载。": "Remove the font from ArcMD's library; restart to fully unload it.",
 	"PDF 字体读取失败，将使用默认字体。%v":       "Could not load PDF fonts; using default fonts. %v",
 	"代码字体预览":    "Code font preview",
+	"界面字体":      "Interface font",
+	"选择界面字体":    "Choose interface font",
 	"选择正文字体":    "Choose body font",
 	"选择源码与代码字体": "Choose source and code font",
 	"源码与代码字体":   "Source and code font",

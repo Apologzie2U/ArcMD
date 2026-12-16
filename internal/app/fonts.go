@@ -184,6 +184,9 @@ func (a *App) removeFontAsset(id string) {
 		if stillImported {
 			continue
 		}
+		if a.prefs.UIFontFamily == family {
+			a.prefs.UIFontFamily = ""
+		}
 		if a.prefs.FontFamily == family {
 			a.prefs.FontFamily, a.prefs.Font = "", ""
 		}

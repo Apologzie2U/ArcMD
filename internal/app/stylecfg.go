@@ -228,8 +228,14 @@ func (a *App) documentTheme(dark bool) *ui.Theme {
 	if dark {
 		idx = 1
 	}
-	if !a.styleCfg.themeValid[idx] {
-		a.styleCfg.cachedTheme[idx] = documentThemeWith(dark, cfg)
+	uiFont := a.prefs.UIFamily()
+	if uiFont == "" {
+		uiFont = "system-ui"
+	}
+	if !a.styleCfg.themeValid[idx] || a.styleCfg.cachedTheme[idx].Font != uiFont {
+		th := documentThemeWith(dark, cfg)
+		th.Font = uiFont
+		a.styleCfg.cachedTheme[idx] = th
 		a.styleCfg.themeValid[idx] = true
 	}
 	return a.styleCfg.cachedTheme[idx]

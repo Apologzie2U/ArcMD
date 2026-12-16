@@ -13,6 +13,14 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+type fontSlot int
+
+const (
+	fontSlotUI fontSlot = iota
+	fontSlotBody
+	fontSlotCode
+)
+
 type fontChoice struct {
 	family, label, preset string
 	imported, monospaced  bool
@@ -48,13 +56,18 @@ func fontMatches(name, query string) bool {
 	return true
 }
 
-func (a *App) fontChoices(query string, code bool) []fontChoice {
+func (a *App) fontChoices(query string, slot fontSlot) []fontChoice {
 	var out []fontChoice
-	if code {
+	switch slot {
+	case fontSlotUI:
+		if label := i18n.T("系统"); fontMatches(label+" system system-ui default", query) {
+			out = append(out, fontChoice{label: label, isPreset: true})
+		}
+	case fontSlotCode:
 		if label := i18n.T("默认等宽"); fontMatches(label+" monospace", query) {
 			out = append(out, fontChoice{label: label, isPreset: true, monospaced: true})
 		}
-	} else {
+	default:
 		labels := []string{"系统", "衬线", "楷体", "等宽"}
 		for i, preset := range prefs.Fonts {
 			if label := i18n.T(labels[i]); fontMatches(label+" "+preset, query) {
@@ -99,28 +112,38 @@ func (a *App) fontChoices(query string, code bool) []fontChoice {
 	return out
 }
 
-func (a *App) fontChoiceLabel(code bool) string {
-	if code {
+func (a *App) fontChoiceLabel(slot fontSlot) string {
+	switch slot {
+	case fontSlotUI:
+		if a.prefs.UIFontFamily != "" {
+			return a.prefs.UIFontFamily
+		}
+		return i18n.T("系统")
+	case fontSlotCode:
 		if a.prefs.CodeFontFamily != "" {
 			return a.prefs.CodeFontFamily
 		}
 		return i18n.T("默认等宽")
-	}
-	if a.prefs.FontFamily != "" {
-		return a.prefs.FontFamily
-	}
-	for _, choice := range a.fontChoices("", false) {
-		if choice.isPreset && choice.preset == a.prefs.Font {
-			return choice.label
+	default:
+		if a.prefs.FontFamily != "" {
+			return a.prefs.FontFamily
 		}
+		for _, choice := range a.fontChoices("", fontSlotBody) {
+			if choice.isPreset && choice.preset == a.prefs.Font {
+				return choice.label
+			}
+		}
+		return i18n.T("系统")
 	}
-	return i18n.T("系统")
 }
 
-func (a *App) applyFontChoice(choice fontChoice, code bool) {
-	if code {
+func (a *App) applyFontChoice(choice fontChoice, slot fontSlot) {
+	switch slot {
+	case fontSlotUI:
+		a.prefs.UIFontFamily = choice.family
+	case fontSlotCode:
 		a.prefs.CodeFontFamily = choice.family
-	} else {
+	default:
 		a.prefs.FontFamily = choice.family
 		if choice.isPreset {
 			a.prefs.Font = choice.preset
@@ -129,10 +152,12 @@ func (a *App) applyFontChoice(choice fontChoice, code bool) {
 	a.savePrefs()
 }
 
-func (a *App) settingsFontPicker(pal settingsLook, code bool) {
-	label, aria := i18n.T("正文字体"), i18n.T("选择正文字体")
-	key := "body-font"
-	if code {
+func (a *App) settingsFontPicker(pal settingsLook, slot fontSlot) {
+	label, aria, key := i18n.T("正文字体"), i18n.T("选择正文字体"), "body-font"
+	switch slot {
+	case fontSlotUI:
+		label, aria, key = i18n.T("界面字体"), i18n.T("选择界面字体"), "ui-font"
+	case fontSlotCode:
 		label, aria, key = i18n.T("源码与代码字体"), i18n.T("选择源码与代码字体"), "code-font"
 	}
 	ui.Row().Key(key).Style(style.Padding(14, 0), style.Gap(12), style.Align(style.Center)).Children(func() {
@@ -141,7 +166,7 @@ func (a *App) settingsFontPicker(pal settingsLook, code bool) {
 		button := settingsBtn(pal, "picker", "", sbtnSecondary, false).Label(aria).
 			Style(style.MaxWidth(240), style.MinWidth(112), style.MinHeight(32))
 		button.Children(func() {
-			ui.Text(a.fontChoiceLabel(code)).Style(style.FontSize(12.5), style.FontWeight(500), style.TextColor(pal.btnText), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+			ui.Text(a.fontChoiceLabel(slot)).Style(style.FontSize(12.5), style.FontWeight(500), style.TextColor(pal.btnText), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
 			ui.Icon(iconChevronDown).Style(style.FontSize(13), style.TextColor(pal.muted), style.NoShrink(true))
 		})
 		button.OnClick(func() {
@@ -154,7 +179,7 @@ func (a *App) settingsFontPicker(pal settingsLook, code bool) {
 			look := editor.GlassMenuLookOf(t, pg)
 			editor.StyleGlassMenuPanel(panel, t, pg).Key("font-picker").Style(style.Width(300), style.MaxWidth(ui.Current().Size().Peek().Width-24), style.Overflow(style.Clip))
 			query, selected := ui.NewSignal(""), ui.NewSignal(0)
-			choices := ui.NewMemoFunc(func() []fontChoice { a.watchModel(); return a.fontChoices(query.Get(), code) }, slices.Equal)
+			choices := ui.NewMemoFunc(func() []fontChoice { a.watchModel(); return a.fontChoices(query.Get(), slot) }, slices.Equal)
 			var list *ui.ListElement[fontChoice, string]
 			input := uimenu.BoundTextInput(query).Placeholder(i18n.T("搜索字体…"))
 			input.AutoFocus()
@@ -183,7 +208,7 @@ func (a *App) settingsFontPicker(pal settingsLook, code bool) {
 				}
 				return true
 			})
-			pick := func(choice fontChoice) { open.Set(false); a.applyFontChoice(choice, code) }
+			pick := func(choice fontChoice) { open.Set(false); a.applyFontChoice(choice, slot) }
 			input.OnSubmit(func() {
 				if items := choices.Peek(); len(items) > 0 {
 					pick(items[max(0, min(selected.Peek(), len(items)-1))])
@@ -208,11 +233,16 @@ func (a *App) settingsFontPicker(pal settingsLook, code bool) {
 					} else if choice.monospaced && !choice.isPreset {
 						ui.Text(i18n.T("等宽")).Style(style.FontSize(10.5), style.NoShrink(true))
 					}
-					current := a.prefs.FontFamily
-					if code {
+					var current string
+					switch slot {
+					case fontSlotUI:
+						current = a.prefs.UIFontFamily
+					case fontSlotCode:
 						current = a.prefs.CodeFontFamily
+					default:
+						current = a.prefs.FontFamily
 					}
-					checked := current != "" && current == choice.family || current == "" && choice.isPreset && (code || choice.preset == a.prefs.Font)
+					checked := current != "" && current == choice.family || current == "" && choice.isPreset && (slot != fontSlotBody || choice.preset == a.prefs.Font)
 					if checked {
 						ui.Icon(iconCheck).Style(style.FontSize(13), style.NoShrink(true))
 					}

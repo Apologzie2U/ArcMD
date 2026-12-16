@@ -113,7 +113,9 @@ type Prefs struct {
 	Language string `json:"language,omitempty"`
 	// Font is the legacy body typeface preset. FontFamily overrides it with
 	// an installed or imported family. CodeFontFamily is shared by Markdown
-	// source and code, with monospace as its default.
+	// source and code, with monospace as its default. UIFontFamily sets the
+	// application chrome and controls without affecting document prose.
+	UIFontFamily   string `json:"uiFontFamily,omitempty"`
 	FontFamily     string `json:"fontFamily,omitempty"`
 	CodeFontFamily string `json:"codeFontFamily,omitempty"`
 	// Font is one of Fonts ("" the system's);
@@ -439,6 +441,15 @@ var fontFamilies = map[string]string{
 	"mono":  "monospace",
 }
 
+// UIFamily is the family list the application's chrome and controls are set in,
+// "" for the system's default UI font.
+func (p *Prefs) UIFamily() string {
+	if p.UIFontFamily != "" {
+		return FontFamilyList(p.UIFontFamily, "system-ui")
+	}
+	return ""
+}
+
 // BodyFamily is the family list body text is set in, "" for the system's.
 func (p *Prefs) BodyFamily() string {
 	if p.FontFamily != "" {
@@ -607,6 +618,7 @@ func (p *Prefs) normalize() {
 	if _, ok := fontFamilies[p.Font]; !ok {
 		p.Font = ""
 	}
+	p.UIFontFamily = cleanFontFamily(p.UIFontFamily)
 	p.FontFamily = cleanFontFamily(p.FontFamily)
 	p.CodeFontFamily = cleanFontFamily(p.CodeFontFamily)
 	if p.Page != "narrow" && p.Page != "wide" && p.Page != "full" {

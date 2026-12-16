@@ -153,8 +153,9 @@ func TestLocalFontsImportRestartAndRemoval(t *testing.T) {
 	if len(restarted.fonts.assets) != 1 {
 		t.Fatal("imported font was not restored at startup")
 	}
+	a.prefs.UIFontFamily = "Go"
 	a.removeFontAsset(firstID)
-	if len(a.fonts.assets) != 0 || a.prefs.FontFamily != "" {
+	if len(a.fonts.assets) != 0 || a.prefs.FontFamily != "" || a.prefs.UIFontFamily != "" {
 		t.Fatal("removing the selected font did not restore the default")
 	}
 	if data, err := os.ReadFile(source); err != nil || !bytes.Equal(data, goregular.TTF) {
@@ -162,14 +163,76 @@ func TestLocalFontsImportRestartAndRemoval(t *testing.T) {
 	}
 }
 
+func TestUIFontPickerUpdatesThemesWithoutChangingBodyFont(t *testing.T) {
+	a, tt := newTestApp(t)
+	a.fonts.list = func() []ui.FontFamily {
+		return []ui.FontFamily{{Name: "Inter"}, {Name: "Microsoft YaHei"}}
+	}
+	a.openSettings(tabAppearance)
+	settle(tt)
+	defaultChromeFont := a.chromeTheme.Font
+
+	scrollSettingsTo(t, tt, "选择界面字体")
+	if err := tt.Click("选择界面字体"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("搜索字体"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("Inter")
+	tt.Key(0, ui.KeyEnter)
+	settle(tt)
+
+	if a.prefs.UIFontFamily != "Inter" {
+		t.Fatalf("ui font selection: %q", a.prefs.UIFontFamily)
+	}
+	if a.prefs.FontFamily != "" || a.prefs.BodyFamily() != "" {
+		t.Fatalf("ui font changed body font: family=%q body=%q", a.prefs.FontFamily, a.prefs.BodyFamily())
+	}
+	want := prefs.FontFamilyList("Inter", "system-ui")
+	if a.chromeTheme == nil || a.chromeTheme.Font != want {
+		t.Fatalf("chrome theme font = %q, want %q", a.chromeTheme.Font, want)
+	}
+	if got := a.documentTheme(false).Font; got != want {
+		t.Fatalf("light document theme font = %q, want %q", got, want)
+	}
+	if got := a.documentTheme(true).Font; got != want {
+		t.Fatalf("dark document theme font = %q, want %q", got, want)
+	}
+	loaded, err := a.prefStore.Load()
+	if err != nil || loaded.UIFontFamily != "Inter" {
+		t.Fatalf("ui font not saved: %+v %v", loaded, err)
+	}
+
+	if err := tt.Click("选择界面字体"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("系统")
+	tt.Key(0, ui.KeyEnter)
+	settle(tt)
+
+	if a.prefs.UIFontFamily != "" {
+		t.Fatalf("resetting ui font to system failed: %q", a.prefs.UIFontFamily)
+	}
+	if a.chromeTheme.Font != defaultChromeFont {
+		t.Fatalf("chrome theme font did not reset: %q != %q", a.chromeTheme.Font, defaultChromeFont)
+	}
+	if got := a.documentTheme(false).Font; got != "system-ui" {
+		t.Fatalf("document theme font did not reset: %q", got)
+	}
+}
+
 func TestFontChoicesIgnoreInternalFontsAndKeepPresets(t *testing.T) {
 	a, _ := newTestApp(t)
 	a.fonts.families = []ui.FontFamily{{Name: "KaTeX_Main", Registered: true}, {Name: "Arial"}}
-	choices := a.fontChoices("", false)
+	if uiChoices := a.fontChoices("", fontSlotUI); len(uiChoices) != 2 || !uiChoices[0].isPreset || uiChoices[1].family != "Arial" {
+		t.Fatalf("ui choices unexpected: %+v", uiChoices)
+	}
+	choices := a.fontChoices("", fontSlotBody)
 	if len(choices) != len(prefs.Fonts)+1 {
 		t.Fatalf("choices include internal fonts or lost presets: %+v", choices)
 	}
-	if got := a.fontChoices("no-such-font", false); len(got) != 0 {
+	if got := a.fontChoices("no-such-font", fontSlotBody); len(got) != 0 {
 		t.Fatalf("unknown font query: %+v", got)
 	}
 	source := filepath.Join(t.TempDir(), "mono.ttf")
@@ -181,7 +244,7 @@ func TestFontChoicesIgnoreInternalFontsAndKeepPresets(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.fonts.assets = append(a.fonts.assets, asset)
-	if choices := a.fontChoices("Go Mono", true); len(choices) != 1 || !choices[0].monospaced || !choices[0].imported {
+	if choices := a.fontChoices("Go Mono", fontSlotCode); len(choices) != 1 || !choices[0].monospaced || !choices[0].imported {
 		t.Fatalf("imported font metadata: %+v", choices)
 	}
 }

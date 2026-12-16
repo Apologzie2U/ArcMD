@@ -1517,7 +1517,7 @@ func (d *document) viewKey() string {
 		return fmt.Sprintf("board:%p", d.board)
 	}
 	if d.isDatabase() {
-		return fmt.Sprintf("db:%p", d.dbView)
+		return fmt.Sprintf("db:%p:%p", d.dbView, d.dbView.Store)
 	}
 	return fmt.Sprintf("editor:%p", d.ed)
 }

@@ -291,11 +291,28 @@ func (a *App) pointerPosition() (float32, float32, bool) {
 	return p.x, p.y, p.inside
 }
 
+func (a *App) withUIFont(t *ui.Theme, fallback string) *ui.Theme {
+	if t == nil {
+		return nil
+	}
+	f := a.prefs.UIFamily()
+	if f == "" {
+		f = fallback
+	}
+	if t.Font == f {
+		return t
+	}
+	cp := *t
+	cp.Font = f
+	return &cp
+}
+
 func (a *App) baseTheme(c *ui.Context) *ui.Theme {
 	if a.docTheme != nil {
 		return a.docTheme
 	}
-	return c.Theme()
+	base := c.Theme()
+	return a.withUIFont(base, base.Font)
 }
 
 func (a *App) updateWindowTheme(c *ui.Context, base *ui.Theme) *ui.Theme {
@@ -303,6 +320,7 @@ func (a *App) updateWindowTheme(c *ui.Context, base *ui.Theme) *ui.Theme {
 	a.tourTheme()
 	sp := a.state.ActiveSpace()
 
+	base = a.withUIFont(base, base.Font)
 	a.docTheme = base
 	th := space.ThemeOf(sp)
 	if f := &a.spaceForm; f.open && (f.id == "" || sp != nil && f.id == sp.ID) {

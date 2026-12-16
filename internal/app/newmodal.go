@@ -370,7 +370,7 @@ func (a *App) newModalView() {
 	topPad := min(winH*0.29, max(float32(48), (winH-324)*0.46))
 	topPad = min(topPad, max(float32(36), winH-348))
 	pal := quickModalColors(a.paperDark)
-	dt := documentTheme(a.paperDark)
+	dt := a.withUIFont(documentTheme(a.paperDark), "system-ui")
 	const radius float32 = 22
 
 	a.dialog("new-modal", &m.open, func() { m.open = false }, func(backdrop, panel ui.Element) {

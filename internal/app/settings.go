@@ -236,7 +236,7 @@ func (a *App) settingsView() {
 						sheetBg = pal.aboutPaperBg
 					}
 					ui.Box().Key("settings-inset").Style(style.Grow(1), style.MinWidth(0), style.Padding(8, 8, 8, 0)).Children(func() {
-						ui.Themed(contentTheme).Key("settings-canvas").Style(style.Width(style.Fill), style.Height(style.Fill), style.Radius(12), style.Background(sheetBg), style.BorderWidth(1), style.BorderColor(pal.sheetBorder), style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: pal.sheetShadow}), style.Overflow(style.Clip)).Children(func() {
+						ui.Themed(func() *ui.Theme { a.watchModel(); return a.withUIFont(contentTheme, "") }).Key("settings-canvas").Style(style.Width(style.Fill), style.Height(style.Fill), style.Radius(12), style.Background(sheetBg), style.BorderWidth(1), style.BorderColor(pal.sheetBorder), style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: pal.sheetShadow}), style.Overflow(style.Clip)).Children(func() {
 							padH := float32(28)
 							if narrow {
 								padH = 18
@@ -1075,9 +1075,11 @@ func (a *App) settingsAppearance(pal settingsLook) {
 			})
 		})
 	}
-	a.settingsFontPicker(pal, false)
+	a.settingsFontPicker(pal, fontSlotUI)
 	settingsDivider(pal)
-	a.settingsFontPicker(pal, true)
+	a.settingsFontPicker(pal, fontSlotBody)
+	settingsDivider(pal)
+	a.settingsFontPicker(pal, fontSlotCode)
 	settingsDivider(pal)
 	a.settingsImportedFonts(pal)
 	settingsDivider(pal)
@@ -1167,7 +1169,7 @@ func (a *App) settingsAppearance(pal settingsLook) {
 	ui.Row().Style(style.Padding(14, 0, 2, 0), style.Align(style.Center)).Children(func() {
 		settingsBtn(pal, "appearance-reset", i18n.T("恢复默认外观"), sbtnSecondary, false).OnClick(func() {
 			a.prefs.FontSize, a.prefs.LineHeight, a.prefs.Font, a.prefs.Page, a.prefs.SidebarDensity, a.prefs.PaperPreset = 0, 0, "", "", "", ""
-			a.prefs.FontFamily, a.prefs.CodeFontFamily = "", ""
+			a.prefs.UIFontFamily, a.prefs.FontFamily, a.prefs.CodeFontFamily = "", "", ""
 			a.prefs.AssistantFontSize = 0
 			a.prefs.PreferPresetPaper = a.hasCustomPaper()
 			a.prefs.OutlineDensity, a.prefs.OutlinePosition, a.prefs.OutlineWidth = "", "", 0
