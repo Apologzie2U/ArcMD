@@ -32,6 +32,7 @@ var contextBgSwatches = []string{"", "purple", "red", "orange", "yellow", "green
 type glassMenuPalette struct {
 	dark             bool
 	glassTint        s.Color
+	opaqueBg         s.Color
 	clarity          float32
 	sheenTop         s.Color
 	sheenBot         s.Color
@@ -88,6 +89,7 @@ func glassMenuColors(t *ui.Theme, pg Page) glassMenuPalette {
 		return glassMenuPalette{
 			dark:      true,
 			glassTint: s.RGBA(44, 47, 56, 0.44),
+			opaqueBg:  s.RGB(44, 47, 56),
 			clarity:   0.25,
 			sheenTop:  white.Alpha(0.11),
 			sheenBot:  white.Alpha(0.01),
@@ -133,9 +135,15 @@ func glassMenuColors(t *ui.Theme, pg Page) glassMenuPalette {
 	if muted.A == 0 {
 		muted = t.TextMuted
 	}
+	opaqueBg := popover
+	if opaqueBg.A < 255 {
+		opaqueBg = opaqueBg.Over(white)
+	}
+	opaqueBg.A = 255
 	return glassMenuPalette{
 		dark:      false,
 		glassTint: popover.Alpha(0.58),
+		opaqueBg:  opaqueBg,
 		clarity:   0.20,
 		sheenTop:  white.Alpha(0.42),
 		sheenBot:  white.Alpha(0.06),
@@ -176,7 +184,7 @@ func styleGlassSurface(panel ui.Element, pal glassMenuPalette, drawExtra ...func
 		extra = drawExtra[0]
 	}
 	return panel.Style(s.Background(s.Transparent)).Style(s.Radius(contextMenuRadius)).
-		Material(uiglass.Glass{Style: uiglass.Regular, Tint: pal.glassTint, Clarity: pal.clarity}).
+		Material(uimenu.GlassMaterial{Glass: uiglass.Glass{Style: uiglass.Regular, Tint: pal.glassTint, Clarity: pal.clarity}, Opaque: pal.opaqueBg}).
 		Style(s.BorderWidth(1)).Style(ui.BorderGradient(pal.rimGrad)).
 		Style(s.Shadow(s.BoxShadow{X: 0, Y: 14, Blur: 34, Spread: -6, Color: pal.shadow})).
 		Draw(func(pt *ui.Painter, r ui.Rect) {
@@ -277,13 +285,13 @@ func GlassPopoverMenuOptions(t *ui.Theme, pg Page) s.Attr {
 		s.Radius(contextMenuRadius),
 		s.Padding(6),
 		s.Gap(2),
-		s.Background(pal.glassTint),
+		s.Background(pal.opaqueBg),
 		ui.GradientFill(ui.LinearGradient{
 			Angle: 135,
 			Stops: []ui.GradientStop{
-				{Color: pal.sheenTop.Over(pal.glassTint), At: 0},
-				{Color: pal.glassTint, At: 0.5},
-				{Color: pal.sheenBot.Over(pal.glassTint), At: 1},
+				{Color: pal.sheenTop.Over(pal.opaqueBg), At: 0},
+				{Color: pal.opaqueBg, At: 0.5},
+				{Color: pal.sheenBot.Over(pal.opaqueBg), At: 1},
 			},
 		}),
 		s.BorderWidth(1),

@@ -152,3 +152,34 @@ func TestGlassMenuDatabaseSlidingPillReduceMotion(t *testing.T) {
 		t.Fatalf("ReduceMotion hovered 删除属性 should snap immediately to red capsule (redPixels=%d)", redCount)
 	}
 }
+
+func TestGlassMenuDatabaseOpaqueUnderReduceTransparency(t *testing.T) {
+	st := buildTestStore(t)
+	_, tt, _, _, _ := makeTesterWithOptions(t, st, nil)
+	tt.SetPreferences(ui.Preferences{ReduceTransparency: true, ReduceMotion: true})
+	tt.Frame()
+
+	colR, ok := tt.Find("状态")
+	if !ok {
+		t.Fatalf("missing 状态 column header; texts=%q", tt.Texts())
+	}
+	tt.RightClickAt(ui.Point{X: colR.X + colR.W/2, Y: colR.Y + colR.H/2})
+	tt.Frame()
+
+	row1, ok := tt.Find("修改属性类型")
+	if !ok {
+		t.Fatalf("missing 修改属性类型 in column menu; texts=%q", tt.Texts())
+	}
+	// Sample pixels across the 2px gap directly below the first menu row,
+	// which overlaps table borders/cells behind the panel: under
+	// ReduceTransparency, the menu background must be solid opaque white.
+	img := tt.Image()
+	gapY := int(row1.Y + row1.H + 1)
+	for x := int(row1.X) + 8; x < int(row1.X+row1.W)-8; x += 6 {
+		px := img.RGBAAt(x, gapY)
+		if px.R != 255 || px.G != 255 || px.B != 255 || px.A != 255 {
+			t.Fatalf("dbview column menu leaked underlying table at (%d,%d): rgba(%d,%d,%d,%d), want opaque white",
+				x, gapY, px.R, px.G, px.B, px.A)
+		}
+	}
+}

@@ -112,6 +112,7 @@ func styleDBGlassSurface(panel ui.Element, t *ui.Theme, drawExtra func(*ui.Paint
 	black := s.RGB(0, 0, 0)
 	var (
 		glassTint s.Color
+		opaqueBg  s.Color
 		clarity   float32
 		sheenTop  s.Color
 		sheenBot  s.Color
@@ -120,6 +121,7 @@ func styleDBGlassSurface(panel ui.Element, t *ui.Theme, drawExtra func(*ui.Paint
 	)
 	if t.Dark {
 		glassTint = s.RGBA(44, 47, 56, 0.44)
+		opaqueBg = s.RGB(44, 47, 56)
 		clarity = 0.25
 		sheenTop = white.Alpha(0.11)
 		sheenBot = white.Alpha(0.01)
@@ -134,6 +136,7 @@ func styleDBGlassSurface(panel ui.Element, t *ui.Theme, drawExtra func(*ui.Paint
 		shadow = black.Alpha(0.50)
 	} else {
 		glassTint = white.Alpha(0.58)
+		opaqueBg = white
 		clarity = 0.20
 		sheenTop = white.Alpha(0.42)
 		sheenBot = white.Alpha(0.06)
@@ -152,7 +155,7 @@ func styleDBGlassSurface(panel ui.Element, t *ui.Theme, drawExtra func(*ui.Paint
 		s.Shadow(s.BoxShadow{Y: 14, Blur: 34, Spread: -6, Color: shadow}),
 		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 110 * time.Millisecond, Ease: ui.EaseOut}, Colors: true, Opacity: true, Pose: true}),
 		s.Enter(s.Opacity(0.9), s.Scale(0.96), s.Y(3))).
-		Material(uiglass.Glass{Style: uiglass.Regular, Tint: glassTint, Clarity: clarity}).
+		Material(uimenu.GlassMaterial{Glass: uiglass.Glass{Style: uiglass.Regular, Tint: glassTint, Clarity: clarity}, Opaque: opaqueBg}).
 		Draw(func(p *ui.Painter, r ui.Rect) {
 			p.FillGradient(r, ui.LinearGradient{
 				Angle: 135,

@@ -2,6 +2,9 @@ package editor
 
 import (
 	"fmt"
+	"image/png"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -1307,5 +1310,163 @@ func TestGlassContextMenuRightClickMovesCaretAndPreservesSelection(t *testing.T)
 	}
 	if e.Anchor != 0 || e.Caret != selEnd {
 		t.Fatalf("expected non-empty selection (0, %d) to be preserved, got (%d, %d)", selEnd, e.Anchor, e.Caret)
+	}
+}
+
+func TestGlassMenuOpaqueUnderReduceTransparency(t *testing.T) {
+	red := s.RGB(255, 0, 0)
+	sepia := s.Hex("#FAF5E8")
+
+	spaceDark := *ui.DarkTheme()
+	spaceDark.Surface = s.RGB(255, 255, 255).Alpha(0.09)
+
+	for _, tc := range []struct {
+		name  string
+		theme *ui.Theme
+		page  Page
+		check func(t *testing.T, r, g, b uint8)
+	}{
+		{
+			name:  "light",
+			theme: ui.LightTheme(),
+			check: func(t *testing.T, r, g, b uint8) {
+				// Pure opaque white (sheen over white stays white).
+				if r != 255 || g != 255 || b != 255 {
+					t.Fatalf("light glass menu leaked red backdrop: got rgb(%d,%d,%d), want (255,255,255)", r, g, b)
+				}
+			},
+		},
+		{
+			name:  "light-custom-popover",
+			theme: ui.LightTheme(),
+			page:  Page{Popover: sepia},
+			check: func(t *testing.T, r, g, b uint8) {
+				// Warm sepia surface stays near #FAF5E8 with zero red bleed (B must stay high).
+				if r < 245 || g < 240 || b < 228 {
+					t.Fatalf("sepia glass menu leaked red backdrop: got rgb(%d,%d,%d), want near #FAF5E8", r, g, b)
+				}
+			},
+		},
+		{
+			name:  "dark",
+			theme: ui.DarkTheme(),
+			check: func(t *testing.T, r, g, b uint8) {
+				// Dark menu base is rgb(44,47,56); red must stay below blue (no red bleed).
+				if r > 75 || r > b+2 {
+					t.Fatalf("dark glass menu leaked red backdrop: got rgb(%d,%d,%d)", r, g, b)
+				}
+			},
+		},
+		{
+			name:  "dark-translucent-space-surface",
+			theme: &spaceDark,
+			check: func(t *testing.T, r, g, b uint8) {
+				if r > 75 || r > b+2 {
+					t.Fatalf("space-dark glass menu leaked red backdrop: got rgb(%d,%d,%d)", r, g, b)
+				}
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
+				ui.Themed(tc.theme).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(red)).Children(func() {
+					panel := ui.Column().Style(s.Position(s.Absolute), s.Left(40), s.Top(30), s.Width(220), s.Height(140))
+					StyleGlassMenuPanel(panel, c.Theme(), tc.page)
+				})
+			}, 320, 220)
+			tt.SetPreferences(ui.Preferences{ReduceTransparency: true, ReduceMotion: true})
+			tt.Frame()
+			tt.Advance(200 * time.Millisecond)
+			tt.Frame()
+
+			px := tt.Image().RGBAAt(150, 100)
+			tc.check(t, px.R, px.G, px.B)
+		})
+	}
+
+	// Non-Material GlassPopoverMenuOptions (used by GlassTextInputPage) must
+	// also be opaque so text behind edit menus never bleeds through.
+	for _, tc := range []struct {
+		name  string
+		theme *ui.Theme
+		dark  bool
+	}{
+		{"popover-opts-light", ui.LightTheme(), false},
+		{"popover-opts-dark", ui.DarkTheme(), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tt := ui.NewTester(func() {
+				ui.Themed(tc.theme).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(red)).Children(func() {
+					ui.Column().Style(s.Padding(20)).Children(func() {
+						ui.Button("Open").PopoverMenuButton(func(m *ui.Menu) {
+							m.Item("Alpha")
+							m.Item("Beta")
+						}, GlassPopoverMenuButtonOptions(ui.Current().Theme(), Page{}))
+					})
+				})
+			}, 360, 240)
+			tt.Frame()
+			if err := tt.Click("Open"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Advance(250 * time.Millisecond)
+			tt.Frame()
+			r, ok := tt.Find("Alpha")
+			if !ok {
+				t.Fatal("missing Alpha menu item")
+			}
+			px := tt.Image().RGBAAt(int(r.X+r.W/2), int(r.Y+r.H+1))
+			if tc.dark {
+				if px.R > 75 || px.R > px.B+2 {
+					t.Fatalf("dark GlassPopoverMenuOptions leaked red backdrop: rgba(%d,%d,%d,%d)", px.R, px.G, px.B, px.A)
+				}
+			} else if px.R != 255 || px.G != 255 || px.B != 255 {
+				t.Fatalf("light GlassPopoverMenuOptions leaked red backdrop: rgba(%d,%d,%d,%d)", px.R, px.G, px.B, px.A)
+			}
+		})
+	}
+
+	// Optional visual snapshot over dense Chinese prose with ReduceTransparency
+	// (reproducing the Issue #375 Windows layout in both light and dark modes).
+	if dir := os.Getenv("ARCMD_SNAPSHOT"); dir != "" {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for _, mode := range []struct {
+			name  string
+			theme *ui.Theme
+		}{
+			{"context-menu-reduce-transparency-light.png", ui.LightTheme()},
+			{"context-menu-reduce-transparency-dark.png", ui.DarkTheme()},
+		} {
+			e := New("青龙寺、客栈、新手村、剧情稳扎稳打（三大支线优秀）、装备金钱功法奇遇。\n\n发布任务的玩法，可以在列表中查看详细信息与完整设定。\n\n但她好像又看透我一样，所有菜单背景都应当完全不透明。")
+			tt := ui.NewTester(func() {
+				c := ui.Current()
+				ui.Themed(mode.theme).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(mode.theme.Background)).Children(func() {
+					View(e, Options{Width: c.Size().Get().Width, Theme: mode.theme})
+				})
+			}, 760, 560)
+			tt.SetPreferences(ui.Preferences{ReduceTransparency: true})
+			focus(e, tt)
+			e.SetSelection(0, 8)
+			tt.Frame()
+			r, _, ok := e.BoundsForRange(ui.TextInputRange{Start: 0, End: 8})
+			if !ok {
+				t.Fatal("missing selection bounds")
+			}
+			tt.RightClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+			tt.Advance(200 * time.Millisecond)
+			tt.Frame()
+			f, err := os.Create(filepath.Join(dir, mode.name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := png.Encode(f, tt.Image()); err != nil {
+				_ = f.Close()
+				t.Fatal(err)
+			}
+			_ = f.Close()
+		}
 	}
 }

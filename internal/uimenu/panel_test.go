@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	uiglass "github.com/egoist/mygo/plugins/glass"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -52,6 +53,66 @@ func TestPanelOpaqueOverUnderlyingContent(t *testing.T) {
 				if px.R > tc.maxR {
 					t.Fatalf("dark panel leaked red backdrop: got rgba(%d,%d,%d,%d)", px.R, px.G, px.B, px.A)
 				}
+			}
+		})
+	}
+}
+
+func TestGlassMaterialOpaqueUnderReduceTransparency(t *testing.T) {
+	red := s.RGB(255, 0, 0)
+	white := s.RGB(255, 255, 255)
+	darkOpaque := s.RGB(44, 47, 56)
+
+	translucentLight := *ui.LightTheme()
+	translucentLight.Surface = white.Alpha(0.54)
+	translucentDark := *ui.DarkTheme()
+	translucentDark.Surface = white.Alpha(0.09)
+
+	for _, tc := range []struct {
+		name   string
+		theme  *ui.Theme
+		tint   s.Color
+		opaque s.Color
+	}{
+		{"light", ui.LightTheme(), white.Alpha(0.58), white},
+		{"dark", ui.DarkTheme(), s.RGBA(44, 47, 56, 0.44), darkOpaque},
+		{"space-light-translucent-surface", &translucentLight, white.Alpha(0.58), white},
+		{"space-dark-translucent-surface", &translucentDark, s.RGBA(44, 47, 56, 0.44), darkOpaque},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mat := GlassMaterial{
+				Glass:  uiglass.Glass{Style: uiglass.Regular, Tint: tc.tint, Clarity: 0.20},
+				Opaque: tc.opaque,
+			}
+			tt := ui.NewTester(func() {
+				ui.Themed(tc.theme).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(red)).Children(func() {
+					ui.Box().Style(s.Position(s.Absolute), s.Left(40), s.Top(30), s.Width(220), s.Height(120), s.Radius(14), s.Background(s.Transparent)).
+						Material(mat)
+				})
+			}, 320, 200)
+			tt.Frame()
+
+			// Normal mode: Liquid Glass lets the blurred red backdrop show through.
+			before := tt.Image().RGBAAt(150, 90)
+			if before.R <= before.G+10 {
+				t.Fatalf("expected translucent glass tinting red backdrop before ReduceTransparency, got rgba(%d,%d,%d,%d)", before.R, before.G, before.B, before.A)
+			}
+
+			// ReduceTransparency on (e.g. Windows EnableTransparency=0): must be 100% opaque.
+			tt.SetPreferences(ui.Preferences{ReduceTransparency: true})
+			tt.Frame()
+			got := tt.Image().RGBAAt(150, 90)
+			if got.R != tc.opaque.R || got.G != tc.opaque.G || got.B != tc.opaque.B || got.A != 255 {
+				t.Fatalf("ReduceTransparency glass leaked backdrop: got rgba(%d,%d,%d,%d), want rgba(%d,%d,%d,255)",
+					got.R, got.G, got.B, got.A, tc.opaque.R, tc.opaque.G, tc.opaque.B)
+			}
+
+			// ReduceTransparency off again: Liquid Glass returns.
+			tt.SetPreferences(ui.Preferences{})
+			tt.Frame()
+			after := tt.Image().RGBAAt(150, 90)
+			if after.R <= after.G+10 {
+				t.Fatalf("expected Liquid Glass to return after disabling ReduceTransparency, got rgba(%d,%d,%d,%d)", after.R, after.G, after.B, after.A)
 			}
 		})
 	}
