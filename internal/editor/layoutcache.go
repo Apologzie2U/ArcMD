@@ -2,6 +2,23 @@ package editor
 
 import "github.com/Ciao1019/ArcMD/internal/document"
 
+// IsMounted reports whether the editor currently has a live mounted view.
+func (e *Editor) IsMounted() bool {
+	return e != nil && e.mount != nil
+}
+
+// IsSuspended reports whether the editor's drawing caches are suspended.
+func (e *Editor) IsSuspended() bool {
+	return e != nil && e.suspended
+}
+
+// SetOnUnmount registers a callback fired when the editor's last mounted view unmounts.
+func (e *Editor) SetOnUnmount(fn func()) {
+	if e != nil {
+		e.onUnmount = fn
+	}
+}
+
 // Suspend releases the drawing caches of a background editor. Keep block
 // geometry and exact height hints so returning to a scrolled, virtualized page
 // preserves its position. The next layout reshapes visible text on demand.

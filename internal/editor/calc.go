@@ -145,6 +145,9 @@ func evalCalcBefore(before string) (calcMatch, bool) {
 			continue
 		}
 		sub := tokens[i:]
+		if !hasEquals && isStandalonePercentTokens(sub) {
+			continue
+		}
 		val, ops, ok := parseCalcTokens(sub)
 		if !ok || ops == 0 {
 			continue
@@ -304,6 +307,38 @@ func canStartCalcExpr(t calcToken) bool {
 	return false
 }
 
+// canFollowModulo reports whether the token directly after '%' starts a modulo
+// right-hand operand (e.g. "10 % 3", "10 % (1+2)") rather than continuing an
+// outer expression after a postfix percentage (e.g. "50% + 10", "100% - 25%").
+func canFollowModulo(t calcToken) bool {
+	switch t.kind {
+	case tokNumber, tokIdent, tokLParen, tokSqrt:
+		return true
+	}
+	return false
+}
+
+func isStandalonePercentTokens(tokens []calcToken) bool {
+	if len(tokens) == 2 && tokens[0].kind == tokNumber && tokens[1].kind == tokPercent {
+		return true
+	}
+	if len(tokens) == 3 && (tokens[0].kind == tokPlus || tokens[0].kind == tokMinus) &&
+		tokens[1].kind == tokNumber && tokens[2].kind == tokPercent {
+		return true
+	}
+	return false
+}
+
+func isCalcFuncName(name string) bool {
+	switch name {
+	case "sqrt", "cbrt", "abs", "round", "floor", "ceil",
+		"sin", "cos", "tan", "asin", "acos", "atan",
+		"ln", "log", "log10", "log2", "exp", "pow", "max", "min":
+		return true
+	}
+	return false
+}
+
 func isCalcJoinerToken(k calcTokKind) bool {
 	switch k {
 	case tokPlus, tokMinus, tokMul, tokDiv, tokPow, tokPercent, tokSqrt, tokLParen, tokComma:
@@ -314,6 +349,7 @@ func isCalcJoinerToken(k calcTokKind) bool {
 
 func lexCalc(src string) ([]calcToken, bool) {
 	var out []calcToken
+	var inFuncCall []bool
 	i := 0
 	for i < len(src) {
 		r, n := utf8.DecodeRuneInString(src[i:])
@@ -341,8 +377,10 @@ func lexCalc(src string) ([]calcToken, bool) {
 					i++
 					continue
 				}
-				// Thousands separator: ',' followed by exactly 3 digits and not another digit.
-				if ch == ',' && !hasDot && buf.Len() > 0 && i+3 < len(src) &&
+				// Thousands separator: ',' followed by exactly 3 digits and not another digit,
+				// except directly inside a function argument list such as max(1,234).
+				inFuncArgs := len(inFuncCall) > 0 && inFuncCall[len(inFuncCall)-1]
+				if !inFuncArgs && ch == ',' && !hasDot && buf.Len() > 0 && i+3 < len(src) &&
 					src[i+1] >= '0' && src[i+1] <= '9' &&
 					src[i+2] >= '0' && src[i+2] <= '9' &&
 					src[i+3] >= '0' && src[i+3] <= '9' &&
@@ -430,10 +468,15 @@ func lexCalc(src string) ([]calcToken, bool) {
 			out = append(out, calcToken{kind: tokSqrt, start: start, end: i})
 
 		case r == '(' || r == '（':
+			isFn := len(out) > 0 && out[len(out)-1].kind == tokIdent && isCalcFuncName(out[len(out)-1].text)
+			inFuncCall = append(inFuncCall, isFn)
 			i += n
 			out = append(out, calcToken{kind: tokLParen, start: start, end: i})
 
 		case r == ')' || r == '）':
+			if len(inFuncCall) > 0 {
+				inFuncCall = inFuncCall[:len(inFuncCall)-1]
+			}
 			i += n
 			out = append(out, calcToken{kind: tokRParen, start: start, end: i})
 
@@ -529,8 +572,8 @@ func (p *calcParser) parseMulDiv() float64 {
 			p.ops++
 			left /= right
 		case tokPercent:
-			// Binary modulo when followed by an expression starter (e.g. "10 % 3").
-			if p.pos+1 < len(p.tokens) && canStartCalcExpr(p.tokens[p.pos+1]) {
+			// Binary modulo when followed by an unsigned operand starter (e.g. "10 % 3").
+			if p.pos+1 < len(p.tokens) && canFollowModulo(p.tokens[p.pos+1]) {
 				p.next()
 				right := p.parseUnary()
 				if right == 0 {
@@ -615,8 +658,8 @@ func (p *calcParser) parsePostfix() float64 {
 		}
 		switch t.kind {
 		case tokPercent:
-			// Suffix percentage when NOT followed by an operand (e.g. "200 * 15%", "50%").
-			if p.pos+1 < len(p.tokens) && canStartCalcExpr(p.tokens[p.pos+1]) {
+			// Suffix percentage when NOT followed by an unsigned operand (e.g. "200 * 15%", "50% + 10").
+			if p.pos+1 < len(p.tokens) && canFollowModulo(p.tokens[p.pos+1]) {
 				return val
 			}
 			p.next()
@@ -941,6 +984,21 @@ func (e *Editor) copyCalc() {
 	})
 }
 
+func (e *Editor) calcTabYields(shift bool) bool {
+	if e.calc.hasEquals {
+		return false
+	}
+	if e.Engine.LeafAt(e.Caret).Block.Kind == "cell" {
+		return true
+	}
+	if !shift {
+		if _, _, ok := e.activePair(); ok {
+			return true
+		}
+	}
+	return false
+}
+
 // calcKeys handles Tab, Shift+Tab, Enter (when '=' is present), and Escape
 // while the inline calculator pill is visible.
 func (e *Editor) calcKeys(ev canvasinput.Event) bool {
@@ -960,9 +1018,15 @@ func (e *Editor) calcKeys(ev canvasinput.Event) bool {
 		m.open = false
 		return true
 	case ev.Key == ui.KeyTab && ev.Mods == 0:
+		if e.calcTabYields(false) {
+			return false
+		}
 		e.acceptCalc(false)
 		return true
 	case ev.Key == ui.KeyTab && ev.Mods == ui.Shift:
+		if e.calcTabYields(true) {
+			return false
+		}
 		e.acceptCalc(true)
 		return true
 	case ev.Key == ui.KeyEnter && ev.Mods == 0 && m.hasEquals:
@@ -996,6 +1060,8 @@ func (e *Editor) calcPopover(surface ui.Element) {
 	keyHint := "Tab"
 	if m.hasEquals {
 		keyHint = "↵"
+	} else if e.calcTabYields(false) {
+		keyHint = ""
 	}
 	copied := !m.copiedAt.IsZero() && m.copiedResult == m.result && c.Now().Sub(m.copiedAt) < 1200*time.Millisecond
 
@@ -1042,21 +1108,23 @@ func (e *Editor) calcPopover(surface ui.Element) {
 					s.SingleLine(true),
 					s.NoWrap(true),
 				)
-				// Subtle keycap hint (↵ when '=' typed, Tab otherwise).
-				keyBg := pal.sep.Alpha(0.65)
-				ui.Box().Style(
-					s.Height(18),
-					s.Padding(0, 5),
-					s.Radius(5),
-					s.Background(keyBg),
-					s.BorderWidth(1),
-					s.BorderColor(pal.sep),
-					s.Align(s.Center),
-					s.Justify(s.Center),
-					s.NoShrink(true),
-				).Children(func() {
-					ui.Text(keyHint).Style(s.FontSize(10.5), s.FontWeight(500), s.TextColor(pal.muted), s.NoWrap(true))
-				})
+				if keyHint != "" {
+					// Subtle keycap hint (↵ when '=' typed, Tab otherwise).
+					keyBg := pal.sep.Alpha(0.65)
+					ui.Box().Style(
+						s.Height(18),
+						s.Padding(0, 5),
+						s.Radius(5),
+						s.Background(keyBg),
+						s.BorderWidth(1),
+						s.BorderColor(pal.sep),
+						s.Align(s.Center),
+						s.Justify(s.Center),
+						s.NoShrink(true),
+					).Children(func() {
+						ui.Text(keyHint).Style(s.FontSize(10.5), s.FontWeight(500), s.TextColor(pal.muted), s.NoWrap(true))
+					})
+				}
 			})
 			mainBtn.OnClick(func() {
 				e.acceptCalc(false)

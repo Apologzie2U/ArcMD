@@ -403,8 +403,11 @@ func (a *App) maintainDocuments(c *ui.Context) {
 		})
 		if !visibleDocs[d] && !a.inWindow(d) {
 			d.suspendRendering()
-		} else if a.win != nil {
-			d.releaseShownImagePixels(c.Now())
+		} else {
+			d.suspendWhenUnmounted = false
+			if a.win != nil {
+				d.releaseShownImagePixels(c.Now())
+			}
 		}
 		if d.justSaved {
 			d.justSaved = false

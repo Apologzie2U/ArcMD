@@ -69,7 +69,7 @@ func (e *Editor) clipboardPlainText(r ui.TextInputRange, fragment *document.Docu
 	if a.Block == z.Block && (a.Block.Kind == "cell" || inlineLiteralRuns(a.Block, r.Start-a.Start, r.End-a.Start)) {
 		return e.slicePlainText(r, a)
 	}
-	if tableID, cr, ok := e.cellRange(); ok && !(len(fragment.Blocks) == 1 && fragment.Blocks[0].Kind == "table") {
+	if tableID, cr, ok := e.cellRange(); ok {
 		if table := e.blockByID(tableID); table != nil {
 			return exportCellRangePlainText(table, cr)
 		}
@@ -91,7 +91,7 @@ func (e *Editor) selectionPlainText(r ui.TextInputRange, fragment *document.Docu
 		}
 		return e.slicePlainText(r, a)
 	}
-	if tableID, cr, ok := e.cellRange(); ok && !(len(fragment.Blocks) == 1 && fragment.Blocks[0].Kind == "table") {
+	if tableID, cr, ok := e.cellRange(); ok {
 		if table := e.blockByID(tableID); table != nil {
 			return exportCellRangePlainText(table, cr)
 		}

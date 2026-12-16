@@ -34,9 +34,17 @@ func TestEvalCalcBefore(t *testing.T) {
 		{name: "sqrt func", before: "sqrt(144) * 2", wantOK: true, wantExpr: "sqrt(144) * 2", wantRes: "24"},
 		{name: "implicit multiplication", before: "2(3+4)", wantOK: true, wantExpr: "2(3+4)", wantRes: "14"},
 		{name: "percent suffix", before: "200 * 15%", wantOK: true, wantExpr: "200 * 15%", wantRes: "30"},
+		{name: "percent plus number", before: "50% + 10", wantOK: true, wantExpr: "50% + 10", wantRes: "10.5"},
+		{name: "percent minus percent", before: "100% - 25%", wantOK: true, wantExpr: "100% - 25%", wantRes: "0.75"},
+		{name: "percent plus percent", before: "20% + 30%", wantOK: true, wantExpr: "20% + 30%", wantRes: "0.5"},
+		{name: "standalone percent with equals", before: "50%=", wantOK: true, wantExpr: "50%", wantRes: "0.5", wantHasEq: true},
 		{name: "modulo binary", before: "10 % 3", wantOK: true, wantExpr: "10 % 3", wantRes: "1"},
+		{name: "modulo negative paren", before: "10 % (-3)", wantOK: true, wantExpr: "10 % (-3)", wantRes: "1"},
 		{name: "factorial", before: "5!", wantOK: true, wantExpr: "5!", wantRes: "120"},
 		{name: "thousands separator", before: "1,200 * 3", wantOK: true, wantExpr: "1,200 * 3", wantRes: "3600"},
+		{name: "multi-arg no-space 3 digits max", before: "max(1,234)", wantOK: true, wantExpr: "max(1,234)", wantRes: "234"},
+		{name: "multi-arg no-space 3 digits min", before: "min(5,100)", wantOK: true, wantExpr: "min(5,100)", wantRes: "5"},
+		{name: "multi-arg grouped thousands", before: "max((1,200+300),234)", wantOK: true, wantExpr: "max((1,200+300),234)", wantRes: "1500"},
 		{name: "fullwidth symbols", before: "（12＋8）×3÷4＝", wantOK: true, wantExpr: "（12＋8）×3÷4", wantRes: "15", wantHasEq: true},
 		{name: "embedded in Chinese prose", before: "本月预算合计：128*3+45", wantOK: true, wantExpr: "128*3+45", wantRes: "429"},
 		{name: "embedded directly after CJK", before: "共3*4", wantOK: true, wantExpr: "3*4", wantRes: "12"},
@@ -47,6 +55,7 @@ func TestEvalCalcBefore(t *testing.T) {
 
 		// False-positive guards
 		{name: "plain number", before: "42", wantOK: false},
+		{name: "standalone percent without equals", before: "50%", wantOK: false},
 		{name: "negative number alone", before: "-42", wantOK: false},
 		{name: "trailing space without equals", before: "1+2 ", wantOK: false},
 		{name: "iso date dash", before: "2026-04-16", wantOK: false},
@@ -225,6 +234,55 @@ func TestInlineCalcFlow(t *testing.T) {
 		tt.Frame()
 		if !e.calc.copiedAt.IsZero() {
 			t.Fatalf("expected copiedAt cleared after feedback duration")
+		}
+	})
+
+	t.Run("table cell Tab advances cells without hijacking non-equals expressions", func(t *testing.T) {
+		e, tt := calcTester("| A | B |\n| --- | --- |\n|  |  |")
+		focus(e, tt)
+		tbl := e.Doc.Blocks[0]
+		cell0, _ := e.Engine.LeafByID(tbl.Children[1].Children[0].ID)
+		e.SetSelection(cell0.Start, cell0.Start)
+		tt.Frame()
+
+		tt.Type("10-20")
+		tt.Frame()
+		tt.Key(0, ui.KeyTab)
+		tt.Frame()
+
+		if got := tbl.Children[1].Children[0].Text(); got != "10-20" {
+			t.Fatalf("cell(1,0) text = %q, want 10-20 untouched", got)
+		}
+		if cur := e.Engine.LeafAt(e.Caret).Block.ID; cur != tbl.Children[1].Children[1].ID {
+			t.Fatalf("expected Tab to advance caret into cell(1,1), got block %s", cur)
+		}
+
+		// With explicit '=', Enter commits the calculation inside the cell.
+		tt.Type("12+34=")
+		tt.Frame()
+		tt.Key(0, ui.KeyEnter)
+		tt.Frame()
+		if got := tbl.Children[1].Children[1].Text(); got != "12+34=46" {
+			t.Fatalf("cell(1,1) text = %q, want 12+34=46", got)
+		}
+	})
+
+	t.Run("auto-pair Tab steps out instead of inserting non-equals result", func(t *testing.T) {
+		e, tt := calcTester("")
+		focus(e, tt)
+		tt.Type("[")
+		tt.Type("1+2")
+		tt.Frame()
+		if e.Text() != "[1+2]" {
+			t.Fatalf("expected auto-paired [1+2], got %q", e.Text())
+		}
+		if !e.calc.open {
+			t.Fatalf("expected calc preview open inside brackets")
+		}
+		tt.Key(0, ui.KeyTab)
+		tt.Frame()
+		if e.Text() != "[1+2]" || e.Caret != e.Len() {
+			t.Fatalf("expected Tab to step out of pair cleanly, got text=%q caret=%d len=%d", e.Text(), e.Caret, e.Len())
 		}
 	})
 }

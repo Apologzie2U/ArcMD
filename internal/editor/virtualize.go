@@ -131,6 +131,9 @@ func tableStamp(b *document.Block) runsStamp {
 		for _, cell := range tr.Children {
 			st := makeRunsStamp(cell.Runs)
 			lo = fnvMixUint64(lo, st.lo^uint64(cell.ColSpan)<<16^uint64(cell.RowSpan))
+			if cell.VAlign != "" {
+				lo = fnvMixUint64(lo, uint64(cell.VAlign[0])<<24)
+			}
 			hi = fnvMixUint64(hi, st.hi)
 		}
 	}
@@ -645,7 +648,18 @@ func (e *Editor) layoutTable(b *document.Block, x, y, w float32, canDefer bool, 
 	for _, sp := range spots {
 		rect := ui.Rect{X: colEdges[sp.c], Y: rowEdges[sp.r], W: colEdges[sp.c+sp.cols] - colEdges[sp.c], H: rowEdges[sp.r+sp.rows] - rowEdges[sp.r]}
 		r := &e.rows[sp.index]
-		r.y += rect.Y + padY
+		contentH := max(0, sp.h-extra)
+		availH := rect.H - 2*padY
+		dy := padY
+		if availH > contentH {
+			switch sp.cell.VAlign {
+			case "middle":
+				dy = padY + (availH-contentH)*0.5
+			case "bottom":
+				dy = rect.H - padY - contentH
+			}
+		}
+		r.y += rect.Y + dy
 		r.rect = rect
 		cells = append(cells, decoration{kind: "cell", rect: rect, header: sp.r == 0, right: sp.c+sp.cols < cols, below: sp.r+sp.rows < nrows, tone: sp.cell.Background, id: sp.cell.ID, ownerID: b.ID, rowIdx: sp.r, colIdx: sp.c, rowSpan: sp.rows, colSpan: sp.cols})
 	}

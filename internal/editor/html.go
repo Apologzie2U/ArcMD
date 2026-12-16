@@ -1630,6 +1630,9 @@ func tableOfWithOptions(n *html.Node, exactWhitespace bool, classes map[string]m
 			if align := parseCellAlign(td, cellProps); align != "" {
 				cell.Align = align
 			}
+			if valign := parseCellVAlign(td, cellProps); valign != "" {
+				cell.VAlign = valign
+			}
 			if bg := parseCellBackgroundProps(td, cellProps); bg != "" {
 				cell.Background = bg
 			}
@@ -1685,7 +1688,7 @@ func normalizeSimpleTableAlignment(table *document.Block) {
 	cols := len(table.Children[0].Children)
 	for _, row := range table.Children {
 		for _, cell := range row.Children {
-			if cell.ColSpan > 1 || cell.RowSpan > 1 || cell.Background != "" {
+			if cell.ColSpan > 1 || cell.RowSpan > 1 || cell.Background != "" || cell.VAlign != "" {
 				return
 			}
 		}
@@ -1902,6 +1905,26 @@ func parseCellAlign(n *html.Node, props map[string]string) string {
 		}
 	}
 	return parseBlockAlign(n)
+}
+
+func parseCellVAlign(n *html.Node, props map[string]string) string {
+	if len(props) > 0 {
+		switch cleanCSSValue(props["vertical-align"]) {
+		case "middle", "center":
+			return "middle"
+		case "bottom", "text-bottom":
+			return "bottom"
+		case "top", "text-top":
+			return ""
+		}
+	}
+	switch strings.ToLower(strings.TrimSpace(attr(n, "valign"))) {
+	case "middle", "center":
+		return "middle"
+	case "bottom":
+		return "bottom"
+	}
+	return ""
 }
 
 func parseCellBackground(n *html.Node) string {

@@ -1254,9 +1254,11 @@ func parseFlexible(fs *flag.FlagSet, args []string) error {
 	}
 	var flags []string
 	var pos []string
+	seenTerminator := false
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if a == "--" {
+			seenTerminator = true
 			pos = append(pos, args[i+1:]...)
 			break
 		}
@@ -1280,6 +1282,9 @@ func parseFlexible(fs *flag.FlagSet, args []string) error {
 			i++
 			flags = append(flags, args[i])
 		}
+	}
+	if seenTerminator && len(pos) > 0 {
+		flags = append(flags, "--")
 	}
 	return fs.Parse(append(flags, pos...))
 }

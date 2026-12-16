@@ -242,8 +242,16 @@ func (e *Editor) moreMenu() {
 			}
 		case "cell":
 			m.Separator()
+			if cols, rows := document.Span(leaf.Block); cols > 1 || rows > 1 {
+				GlassMenuItem(m, iconSplit, i18n.T("取消合并单元格")).OnClick(func() {
+					e.Engine.SplitCell(leaf.Block.ID)
+					e.sync()
+					e.Focus()
+				})
+			}
 			GlassSubmenuItem(m, iconTable, i18n.T("表格"), func(sub *PopupMenu) {
 				if table, row, col, ok := e.Engine.CellAt(leaf.Block.ID); ok {
+					cellRange := document.CellRange{Row0: row, Col0: col, Row1: row, Col1: col}
 					GlassSubmenuItem(sub, iconPaintBucket, i18n.T("单元格背景颜色"), func(fill *PopupMenu) {
 						for _, name := range append([]string{""}, document.TextHighlights...) {
 							label := i18n.T("无")
@@ -251,13 +259,31 @@ func (e *Editor) moreMenu() {
 								label = ColorName(name, true)
 							}
 							GlassColorMenuItem(fill, e.highlightDotColor(name), name == "", label, leaf.Block.Background == name).OnClick(func() {
-								e.Engine.SetCellBackground(table.ID, document.CellRange{Row0: row, Col0: col, Row1: row, Col1: col}, name)
+								e.Engine.SetCellBackground(table.ID, cellRange, name)
+							})
+						}
+					})
+					GlassSubmenuItem(sub, iconAlignMiddle, i18n.T("垂直对齐"), func(va *PopupMenu) {
+						for _, item := range []struct {
+							icon       *ui.SVG
+							label, val string
+						}{
+							{iconAlignTop, i18n.T("顶部对齐"), ""},
+							{iconAlignMiddle, i18n.T("垂直居中"), "middle"},
+							{iconAlignBottom, i18n.T("底部对齐"), "bottom"},
+						} {
+							GlassCheckMenuItem(va, item.icon, item.label, normCellVAlign(leaf.Block.VAlign) == item.val).OnClick(func() {
+								e.Engine.SetCellVAlign(table.ID, cellRange, item.val)
+								e.sync()
+								e.Focus()
 							})
 						}
 					})
 					if cols, rows := document.Span(leaf.Block); cols > 1 || rows > 1 {
 						GlassMenuItem(sub, iconSplit, i18n.T("拆分单元格")).OnClick(func() {
 							e.Engine.SplitCell(leaf.Block.ID)
+							e.sync()
+							e.Focus()
 						})
 					}
 					sub.Separator()
@@ -706,7 +732,6 @@ func (e *Editor) popups(surface ui.Element) {
 			})
 		})
 	}
-	e.tableToolbar(surface)
 }
 
 func (e *Editor) cellTab(back bool) bool {

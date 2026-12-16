@@ -837,13 +837,13 @@ func (e *Editor) cellFillButton() {
 }
 
 // cellFillPanel picks the background of the cells of r in table id.
-func (e *Editor) cellFillPanel(x, y float32, id string, r document.CellRange, current string) {
+func (e *Editor) cellFillPanel(posX, posY func() float32, id string, r document.CellRange, current string) {
 	if !e.cellFillOpen {
 		return
 	}
 
 	pg := e.page
-	panel := ui.Column().Key("cell-fill-panel").Style(style.Position(style.Absolute), style.Left(max(8, x)), style.Top(y), style.Width(230), style.Padding(4, 10, 12, 10))
+	panel := ui.Column().Key("cell-fill-panel").Style(style.Position(style.Absolute), style.Left(posX), style.Top(posY), style.Width(230), style.Padding(4, 10, 12, 10))
 	e.popover(panel).Children(func() {
 		ui.Text(i18n.T("单元格背景颜色")).Style(style.FontSize(12), style.TextColor(style.Palette.Text), style.Margin(7, 0, 4, 0))
 		names := append([]string{""}, document.TextHighlights...)
@@ -885,52 +885,259 @@ func (e *Editor) cellFillPanel(x, y float32, id string, r document.CellRange, cu
 	e.cellFillOpened = false
 }
 
+type tableToolbarMode uint8
+
+const (
+	tableToolbarNone tableToolbarMode = iota
+	tableToolbarCells
+	tableToolbarLine
+	tableToolbarMergedCaret
+)
+
+type tableToolbarKey struct {
+	mode          tableToolbarMode
+	tableID       string
+	cellID        string
+	r             document.CellRange
+	rows          bool
+	index         int
+	canSort       bool
+	merged        bool
+	single        bool
+	style         document.Style
+	align, valign string
+	bg            string
+	fillOpen      bool
+}
+
+func (e *Editor) tableMenuOpen() bool {
+	return e.cellFillOpen || e.cellAlignOpen || e.cellVAlignOpen
+}
+
+func (e *Editor) hasCompetingPopup() bool {
+	return e.slashOpen || e.ctxMenuOpen || e.menuOpen || e.linkOpen ||
+		e.colorOpen || e.langOpen || e.listNumOpen || e.wiki.open ||
+		e.complete.open || e.calc.open || e.dbPickerOpen ||
+		e.markPop.open || e.annotatePanel || e.inlineEditing != ""
+}
+
+func (e *Editor) cellAlignPair(table *document.Block, r document.CellRange) (align, valign, bg string) {
+	if table == nil || r.Row0 < 0 || r.Row0 >= len(table.Children) || r.Col0 < 0 || r.Col0 >= len(table.Children[r.Row0].Children) {
+		return "", "", ""
+	}
+	cell := table.Children[r.Row0].Children[r.Col0]
+	return cell.Align, normCellVAlign(cell.VAlign), cell.Background
+}
+
+func (e *Editor) tableToolbarState() tableToolbarKey {
+	if e.ReadOnly {
+		return tableToolbarKey{}
+	}
+	activeFocus := e.focused || e.tableMenuOpen()
+	if id, r, ok := e.cellRange(); ok && activeFocus && !e.dragging {
+		d, ok := e.tableDecoration(id)
+		if !ok || len(d.cols) <= r.Col1+1 || len(d.rows) <= r.Row1+1 {
+			return tableToolbarKey{}
+		}
+		table := e.blockByID(id)
+		if table == nil || table.Kind != "table" {
+			return tableToolbarKey{}
+		}
+		merged := false
+		for ri := r.Row0; ri <= r.Row1 && ri < len(table.Children); ri++ {
+			for ci := r.Col0; ci <= r.Col1 && ci < len(table.Children[ri].Children); ci++ {
+				if cols, rows := document.Span(table.Children[ri].Children[ci]); cols > 1 || rows > 1 {
+					merged = true
+				}
+			}
+		}
+		single := merged && func() bool {
+			cols, rows := document.Span(table.Children[r.Row0].Children[r.Col0])
+			return r.Row1-r.Row0+1 == rows && r.Col1-r.Col0+1 == cols
+		}()
+		align, valign, bg := e.cellAlignPair(table, r)
+		return tableToolbarKey{
+			mode:     tableToolbarCells,
+			tableID:  id,
+			r:        r,
+			merged:   merged,
+			single:   single,
+			style:    e.Engine.CellsStyle(id, r),
+			align:    align,
+			valign:   valign,
+			bg:       bg,
+			fillOpen: e.cellFillOpen,
+		}
+	}
+	if d, ok := e.selectedLine(); ok {
+		sel := e.tableSel
+		lines := document.CellRange{Row0: 0, Col0: sel.index, Row1: len(d.rows) - 2, Col1: sel.index}
+		if sel.rows {
+			lines = document.CellRange{Row0: sel.index, Col0: 0, Row1: sel.index, Col1: len(d.cols) - 2}
+		}
+		table := e.blockByID(sel.id)
+		align, valign, bg := e.cellAlignPair(table, lines)
+		return tableToolbarKey{
+			mode:     tableToolbarLine,
+			tableID:  sel.id,
+			r:        lines,
+			rows:     sel.rows,
+			index:    sel.index,
+			canSort:  !sel.rows && e.Doc.CanSortTable(sel.id),
+			style:    e.Engine.CellsStyle(sel.id, lines),
+			align:    align,
+			valign:   valign,
+			bg:       bg,
+			fillOpen: e.cellFillOpen,
+		}
+	}
+	if cell, ok := e.caretCell(); ok && activeFocus && !e.dragging && e.Anchor == e.Caret && !e.hasCompetingPopup() {
+		table, row, col, ok := e.Engine.CellAt(cell.ID)
+		if !ok || table == nil {
+			return tableToolbarKey{}
+		}
+		d, ok := e.tableDecoration(table.ID)
+		if !ok || col >= len(d.cols)-1 || row >= len(d.rows)-1 {
+			return tableToolbarKey{}
+		}
+		cr := document.CellRange{Row0: row, Col0: col, Row1: row, Col1: col}
+		align, valign, bg := e.cellAlignPair(table, cr)
+		return tableToolbarKey{
+			mode:     tableToolbarMergedCaret,
+			tableID:  table.ID,
+			cellID:   cell.ID,
+			r:        cr,
+			align:    align,
+			valign:   valign,
+			bg:       bg,
+			fillOpen: e.cellFillOpen,
+		}
+	}
+	return tableToolbarKey{}
+}
+
+func (e *Editor) clampTableToolbarRect(surface ui.Element, rawX, aboveY, belowY, barW float32) (x, y float32) {
+	c := ui.Current()
+	bounds := e.surfaceBounds(surface)
+	windowW, windowH := c.Size().Peek().Width, c.Size().Peek().Height
+	x = bounds.X + rawX
+	if windowW > 0 {
+		x = max(8, min(x, max(8, windowW-barW-12)))
+	} else {
+		x = max(8, x)
+	}
+	sy := min(max(0, e.Scroll.Y()), e.outlineState.scrollMax)
+	top := bounds.Y + sy
+	bottom := top + e.viewport
+	if e.viewport <= 0 && windowH > 0 {
+		bottom = windowH
+	}
+	y = bounds.Y + aboveY
+	if y < top+4 {
+		y = bounds.Y + belowY
+		if bottom > top && y+40 > bottom-4 {
+			y = top + 8
+		}
+	}
+	return x, y
+}
+
+func (e *Editor) tableFillPanelPos(barPos func() (float32, float32)) (posX, posY func() float32) {
+	c := ui.Current()
+	posX = func() float32 {
+		bx, _ := barPos()
+		windowW := c.Size().Peek().Width
+		if windowW > 0 {
+			return max(8, min(bx, max(8, windowW-230-12)))
+		}
+		return max(8, bx)
+	}
+	posY = func() float32 {
+		_, by := barPos()
+		windowH := c.Size().Peek().Height
+		if windowH > 0 && by+44+130 > windowH-8 && by-134 >= 8 {
+			return by - 134
+		}
+		return by + 44
+	}
+	return posX, posY
+}
+
 // tableToolbar floats over a selected row or column (insert before,
-// insert after, background, delete) or over cells selected across (merge,
-// split, background).
-func (e *Editor) tableToolbar(surface ui.Element) {
-	bounds := surface.Bounds()
-	if id, r, ok := e.cellRange(); ok && e.focused && !e.dragging {
-		e.cellToolbar(bounds, id, r)
-		return
+// insert after, align, format, background, delete), over cells selected
+// across (merge, split, align, format, background), or over a single
+// merged cell holding the caret (split, vertical align, background).
+func (e *Editor) tableToolbar(surface ui.Element, layoutUpdate *ui.Signal[uint64], st tableToolbarKey) {
+	switch st.mode {
+	case tableToolbarCells:
+		e.cellToolbar(surface, layoutUpdate, st)
+	case tableToolbarLine:
+		e.lineToolbar(surface, layoutUpdate, st)
+	case tableToolbarMergedCaret:
+		e.mergedCellToolbar(surface, layoutUpdate, st)
+	default:
+		e.tableDanger, e.cellFillOpen, e.cellAlignOpen, e.cellVAlignOpen = false, false, false, false
 	}
-	d, ok := e.selectedLine()
-	if !ok {
-		e.tableDanger, e.cellFillOpen = false, false
-		return
-	}
-	sel := e.tableSel
-	x, y := d.rect.X, d.rect.Y-tableBarGap-tableBar-46
+}
+
+func (e *Editor) lineToolbar(surface ui.Element, layoutUpdate *ui.Signal[uint64], st tableToolbarKey) {
 	before, after, remove := i18n.T("在左侧插入列"), i18n.T("在右侧插入列"), i18n.T("删除列")
 	beforeIcon, afterIcon := iconInsertLeft, iconInsertRight
-	lines := document.CellRange{Row0: 0, Col0: sel.index, Row1: len(d.rows) - 2, Col1: sel.index}
-	if !sel.rows {
-		x, y = d.cols[sel.index], d.rect.Y-tableBarGap-tableBar-46
-	}
-	if sel.rows {
-		x, y = d.rect.X, d.rows[sel.index]-46
+	if st.rows {
 		before, after, remove = i18n.T("在上方插入行"), i18n.T("在下方插入行"), i18n.T("删除行")
 		beforeIcon, afterIcon = iconInsertAbove, iconInsertBelow
-		lines = document.CellRange{Row0: sel.index, Col0: 0, Row1: sel.index, Col1: len(d.cols) - 2}
 	}
+	barW := float32(254)
+	if st.canSort {
+		barW += 67
+	}
+	barPos := func() (float32, float32) {
+		layoutUpdate.Get()
+		d, ok := e.tableDecoration(st.tableID)
+		if !ok {
+			return 8, 8
+		}
+		if st.rows {
+			idx := min(max(0, st.index), max(0, len(d.rows)-2))
+			below := d.rows[min(idx+1, len(d.rows)-1)] + 6
+			return e.clampTableToolbarRect(surface, d.rect.X, d.rows[idx]-46, below, barW)
+		}
+		idx := min(max(0, st.index), max(0, len(d.cols)-2))
+		above := d.rect.Y - tableBarGap - tableBar - 46
+		below := d.rect.Y + d.rect.H + 6
+		return e.clampTableToolbarRect(surface, d.cols[idx], above, below, barW)
+	}
+	posX := func() float32 { x, _ := barPos(); return x }
+	posY := func() float32 { _, y := barPos(); return y }
+	fillX, fillY := e.tableFillPanelPos(barPos)
+
 	themedOverlay(func() {
-		bar := ui.Row().Key("table-toolbar").Style(style.Position(style.Absolute), style.Left(bounds.X+x), style.Top(bounds.Y+y), style.Height(40), style.Padding(0, 8, 0, 8), style.Gap(8), style.Align(style.Center))
+		bar := ui.Row().Key("table-toolbar").Style(style.Position(style.Absolute), style.Left(posX), style.Top(posY), style.Height(40), style.Padding(0, 8, 0, 8), style.Gap(6), style.Align(style.Center))
 		e.popover(bar).Children(func() {
 			insert := func(at int) {
-				id, rows := sel.id, sel.rows
+				id, rows := st.tableID, st.rows
 				e.tableSel, e.tableDanger = tableSelection{}, false
 				e.Engine.TableInsert(id, rows, at)
 				e.sync()
 				e.RequestFocus, e.reveal = true, true
 			}
 			markButton(e.page, "table:before", beforeIcon, before, false).OnClick(func() {
-				insert(sel.index)
+				insert(st.index)
 			})
 			markButton(e.page, "table:after", afterIcon, after, false).OnClick(func() {
-				insert(sel.index + 1)
+				insert(st.index + 1)
 			})
 			e.cellFillButton()
-			if !sel.rows && e.Doc.CanSortTable(sel.id) {
+			ui.Box().Style(style.Width(1), style.Height(20)).Style(style.Background(style.Palette.Border))
+			markButton(e.page, "table:bold", iconBold, i18n.T("加粗"), st.style.Bold).OnClick(func() {
+				e.Engine.ToggleCells(st.tableID, st.r, "bold")
+				e.sync()
+				e.Focus()
+			})
+			e.cellAlignButtons(surface, "table", st.tableID, st.r, st.align)
+			e.cellVAlignButtons(surface, "table", st.tableID, st.r, st.valign)
+			if st.canSort {
+				ui.Box().Style(style.Width(1), style.Height(20)).Style(style.Background(style.Palette.Border))
 				// A column sorts the rows below the header by it.
 				for _, s := range []struct {
 					key, tip string
@@ -938,7 +1145,7 @@ func (e *Editor) tableToolbar(surface ui.Element) {
 					desc     bool
 				}{{"table:sort-up", i18n.T("按此列升序排序"), iconSortUp, false}, {"table:sort-down", i18n.T("按此列降序排序"), iconSortDown, true}} {
 					markButton(e.page, s.key, s.icon, s.tip, false).OnClick(func() {
-						id, col := sel.id, sel.index
+						id, col := st.tableID, st.index
 						e.tableSel, e.tableDanger = tableSelection{}, false
 						e.Engine.SortTable(id, col, s.desc)
 						e.sync()
@@ -960,50 +1167,193 @@ func (e *Editor) tableToolbar(surface ui.Element) {
 				e.deleteTableLine()
 			})
 		})
-		e.cellFillPanel(bounds.X+x, bounds.Y+y+44, sel.id, lines, "")
+		e.cellFillPanel(fillX, fillY, st.tableID, st.r, "")
 	})
 }
 
-// cellToolbar floats over cells selected across: merge, split and their
-// background.
-func (e *Editor) cellToolbar(bounds ui.Rect, id string, r document.CellRange) {
-	d, _ := e.tableDecoration(id)
-	if len(d.cols) <= r.Col1+1 || len(d.rows) <= r.Row1+1 {
-		return
+func (e *Editor) cellAlignButtons(surface ui.Element, prefix, tableID string, r document.CellRange, cur string) {
+	c := ui.Current()
+	icon := iconAlignLeft
+	if cur == "center" {
+		icon = iconAlignCenter
+	} else if cur == "right" {
+		icon = iconAlignRight
 	}
-	table, _, _, _ := e.Engine.CellAt(e.Engine.LeafAt(e.Selection().Range.Start).Block.ID)
-	if table == nil {
-		return
+	was := e.cellAlignOpen
+	shown := ui.NewSignal(was)
+	parts := ui.MenuBase(shown)
+	b := parts.Trigger
+	b.Key(prefix+":align").Style(style.Width(34), style.Height(24), style.Radius(4), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer), style.Hover(style.Background(e.page.Hover))).Label(i18n.T("水平对齐")).Tooltip(i18n.T("水平对齐")).KeepFocus()
+	if was {
+		b.Style(style.Background(e.page.Hover))
 	}
-	merged := false
-	for ri := r.Row0; ri <= r.Row1; ri++ {
-		for ci := r.Col0; ci <= r.Col1; ci++ {
-			if cols, rows := document.Span(table.Children[ri].Children[ci]); cols > 1 || rows > 1 {
-				merged = true
-			}
+	opts := GlassPopoverMenuButtonOptions(c.Theme(), e.page, ui.PopoverMenuButtonOptions{Open: shown})
+	GlassPopupPage(parts, opts, func() Page { return e.page }, nil, nil, func(m *PopupMenu) {
+		for _, a := range []struct {
+			icon      *ui.SVG
+			name, val string
+		}{
+			{iconAlignLeft, i18n.T("左对齐"), "left"},
+			{iconAlignCenter, i18n.T("居中对齐"), "center"},
+			{iconAlignRight, i18n.T("右对齐"), "right"},
+		} {
+			checked := cur == a.val || (a.val == "left" && cur == "")
+			GlassCheckMenuItem(m, a.icon, a.name, checked).OnClick(func() {
+				e.Engine.SetCellAlign(tableID, r, a.val)
+				e.sync()
+				e.Focus()
+			})
 		}
+	})
+	ui.Watch(shown.Get, func(on, prev bool) {
+		e.cellAlignOpen = on
+		if on && !prev {
+			DismissNativeIME()
+			e.cellFillOpen = false
+		}
+		if !on && prev && !e.focused {
+			surface.Focus(ui.FocusOptions{PreventScroll: true})
+		}
+	})
+	b.Children(func() {
+		ui.Row().Style(style.Grow(1), style.Gap(2), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
+			ui.Icon(icon).Style(style.FontSize(16), style.TextColor(e.page.CodeText))
+			ui.Icon(iconChevron).Style(style.FontSize(11), style.TextColor(e.page.Placeholder))
+		})
+	})
+}
+
+func (e *Editor) cellVAlignButtons(surface ui.Element, prefix, tableID string, r document.CellRange, cur string) {
+	c := ui.Current()
+	icon := iconAlignTop
+	if cur == "middle" {
+		icon = iconAlignMiddle
+	} else if cur == "bottom" {
+		icon = iconAlignBottom
 	}
-	single := merged && func() bool {
-		cols, rows := document.Span(table.Children[r.Row0].Children[r.Col0])
-		return r.Row1-r.Row0+1 == rows && r.Col1-r.Col0+1 == cols
-	}()
-	x, y := d.cols[r.Col0], d.rows[r.Row0]-46
-	current := table.Children[r.Row0].Children[r.Col0].Background
+	was := e.cellVAlignOpen
+	shown := ui.NewSignal(was)
+	parts := ui.MenuBase(shown)
+	b := parts.Trigger
+	b.Key(prefix+":valign").Style(style.Width(34), style.Height(24), style.Radius(4), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer), style.Hover(style.Background(e.page.Hover))).Label(i18n.T("垂直对齐")).Tooltip(i18n.T("垂直对齐")).KeepFocus()
+	if was {
+		b.Style(style.Background(e.page.Hover))
+	}
+	opts := GlassPopoverMenuButtonOptions(c.Theme(), e.page, ui.PopoverMenuButtonOptions{Open: shown})
+	GlassPopupPage(parts, opts, func() Page { return e.page }, nil, nil, func(m *PopupMenu) {
+		for _, va := range []struct {
+			icon      *ui.SVG
+			name, val string
+		}{
+			{iconAlignTop, i18n.T("顶部对齐"), ""},
+			{iconAlignMiddle, i18n.T("垂直居中"), "middle"},
+			{iconAlignBottom, i18n.T("底部对齐"), "bottom"},
+		} {
+			GlassCheckMenuItem(m, va.icon, va.name, cur == va.val).OnClick(func() {
+				e.Engine.SetCellVAlign(tableID, r, va.val)
+				e.sync()
+				e.Focus()
+			})
+		}
+	})
+	ui.Watch(shown.Get, func(on, prev bool) {
+		e.cellVAlignOpen = on
+		if on && !prev {
+			DismissNativeIME()
+			e.cellFillOpen = false
+		}
+		if !on && prev && !e.focused {
+			surface.Focus(ui.FocusOptions{PreventScroll: true})
+		}
+	})
+	b.Children(func() {
+		ui.Row().Style(style.Grow(1), style.Gap(2), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
+			ui.Icon(icon).Style(style.FontSize(16), style.TextColor(e.page.CodeText))
+			ui.Icon(iconChevron).Style(style.FontSize(11), style.TextColor(e.page.Placeholder))
+		})
+	})
+}
+
+// mergedCellToolbar floats over a single merged cell holding the caret so
+// users can split (unmerge) it or adjust vertical alignment directly.
+func (e *Editor) mergedCellToolbar(surface ui.Element, layoutUpdate *ui.Signal[uint64], st tableToolbarKey) {
+	const barW = float32(110)
+	barPos := func() (float32, float32) {
+		layoutUpdate.Get()
+		d, ok := e.tableDecoration(st.tableID)
+		if !ok || st.r.Col0 >= len(d.cols)-1 || st.r.Row0 >= len(d.rows)-1 {
+			return 8, 8
+		}
+		spanRows := 1
+		if cell := e.blockByID(st.cellID); cell != nil {
+			_, spanRows = document.Span(cell)
+		}
+		above := d.rows[st.r.Row0] - 46
+		below := d.rows[min(st.r.Row0+spanRows, len(d.rows)-1)] + 6
+		return e.clampTableToolbarRect(surface, d.cols[st.r.Col0], above, below, barW)
+	}
+	posX := func() float32 { x, _ := barPos(); return x }
+	posY := func() float32 { _, y := barPos(); return y }
+	fillX, fillY := e.tableFillPanelPos(barPos)
+
 	themedOverlay(func() {
-		bar := ui.Row().Key("cell-toolbar").Style(style.Position(style.Absolute), style.Left(bounds.X+x), style.Top(bounds.Y+y), style.Height(40), style.Padding(0, 8, 0, 8), style.Gap(8), style.Align(style.Center))
+		bar := ui.Row().Key("merged-cell-toolbar").Style(style.Position(style.Absolute), style.Left(posX), style.Top(posY), style.Height(40), style.Padding(0, 8, 0, 8), style.Gap(6), style.Align(style.Center))
 		e.popover(bar).Children(func() {
-			if !single {
+			markButton(e.page, "merged:split", iconSplit, i18n.T("取消合并单元格"), false).OnClick(func() {
+				e.Engine.SplitCell(st.cellID)
+				e.sync()
+				e.Focus()
+			})
+			e.cellVAlignButtons(surface, "merged", st.tableID, st.r, st.valign)
+			e.cellFillButton()
+		})
+		e.cellFillPanel(fillX, fillY, st.tableID, st.r, st.bg)
+	})
+}
+
+// cellToolbar floats over cells selected across: merge, split, alignment,
+// inline formatting, and background.
+func (e *Editor) cellToolbar(surface ui.Element, layoutUpdate *ui.Signal[uint64], st tableToolbarKey) {
+	barW := float32(314)
+	if !st.single {
+		barW += 30
+	}
+	if st.merged {
+		barW += 30
+	}
+	barPos := func() (float32, float32) {
+		layoutUpdate.Get()
+		d, ok := e.tableDecoration(st.tableID)
+		if !ok || len(d.cols) <= st.r.Col1+1 || len(d.rows) <= st.r.Row1+1 {
+			return 8, 8
+		}
+		above := d.rows[st.r.Row0] - 46
+		below := d.rows[min(st.r.Row1+1, len(d.rows)-1)] + 6
+		return e.clampTableToolbarRect(surface, d.cols[st.r.Col0], above, below, barW)
+	}
+	posX := func() float32 { x, _ := barPos(); return x }
+	posY := func() float32 { _, y := barPos(); return y }
+	fillX, fillY := e.tableFillPanelPos(barPos)
+
+	themedOverlay(func() {
+		bar := ui.Row().Key("cell-toolbar").Style(style.Position(style.Absolute), style.Left(posX), style.Top(posY), style.Height(40), style.Padding(0, 8, 0, 8), style.Gap(6), style.Align(style.Center))
+		e.popover(bar).Children(func() {
+			if !st.single {
 				markButton(e.page, "cell:merge", iconMerge, i18n.T("合并单元格"), false).OnClick(func() {
-					e.Engine.MergeCells(id, r)
+					e.Engine.MergeCells(st.tableID, st.r)
 					e.sync()
 					e.Focus()
 				})
 			}
-			if merged {
+			if st.merged {
 				markButton(e.page, "cell:split", iconSplit, i18n.T("拆分单元格"), false).OnClick(func() {
+					table := e.blockByID(st.tableID)
+					if table == nil {
+						return
+					}
 					e.Engine.Edit(func() {
-						for ri := r.Row0; ri <= r.Row1; ri++ {
-							for ci := r.Col0; ci <= r.Col1; ci++ {
+						for ri := st.r.Row0; ri <= st.r.Row1 && ri < len(table.Children); ri++ {
+							for ci := st.r.Col0; ci <= st.r.Col1 && ci < len(table.Children[ri].Children); ci++ {
 								if cell := table.Children[ri].Children[ci]; cell.ColSpan > 1 || cell.RowSpan > 1 {
 									e.Engine.SplitCell(cell.ID)
 								}
@@ -1015,8 +1365,29 @@ func (e *Editor) cellToolbar(bounds ui.Rect, id string, r document.CellRange) {
 				})
 			}
 			e.cellFillButton()
+			ui.Box().Style(style.Width(1), style.Height(20)).Style(style.Background(style.Palette.Border))
+			e.cellAlignButtons(surface, "cell", st.tableID, st.r, st.align)
+			e.cellVAlignButtons(surface, "cell", st.tableID, st.r, st.valign)
+			ui.Box().Style(style.Width(1), style.Height(20)).Style(style.Background(style.Palette.Border))
+			toggle := func(key string, icon *ui.SVG, tip, mark string, on bool) {
+				markButton(e.page, key, icon, tip, on).OnClick(func() {
+					e.Engine.ToggleCells(st.tableID, st.r, mark)
+					e.sync()
+					e.Focus()
+				})
+			}
+			toggle("cell:bold", iconBold, i18n.T("加粗 (⌘B)"), "bold", st.style.Bold)
+			toggle("cell:italic", iconItalic, i18n.T("倾斜 (⌘I)"), "italic", st.style.Italic)
+			toggle("cell:underline", iconUnderline, i18n.T("下划线 (⌘U)"), "underline", st.style.Underline)
+			toggle("cell:strike", iconStrike, i18n.T("删除线 (⇧⌘X)"), "strike", st.style.Strike)
+			toggle("cell:code", iconCode, i18n.T("行内代码 (⌘E)"), "code", st.style.Code)
+			markButton(e.page, "cell:clear", iconRemoveFormatting, i18n.T("清除样式"), false).OnClick(func() {
+				e.Engine.ClearCellsFormatting(st.tableID, st.r)
+				e.sync()
+				e.Focus()
+			})
 		})
-		e.cellFillPanel(bounds.X+x, bounds.Y+y+44, id, r, current)
+		e.cellFillPanel(fillX, fillY, st.tableID, st.r, st.bg)
 	})
 }
 

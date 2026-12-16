@@ -145,6 +145,7 @@ type Editor struct {
 	cacheTheme                                     ui.Theme
 	ready, focused, dragging, reveal               bool
 	suspended                                      bool
+	onUnmount                                      func()
 	selectionDrag                                  selectionDrag
 	pressedCodeID, contextCodeID                   string
 	preferredX                                     float32
@@ -160,12 +161,13 @@ type Editor struct {
 	menuSub                                        string
 	menuScroll                                     scrollPosition
 
-	tableSel                     tableSelection
-	cellFillOpen, cellFillOpened bool
-	foldButtons                  []foldButton
-	revealKey                    [2]uint64
-	find                         finder
-	revealAt                     *ui.TextInputRange
+	tableSel                      tableSelection
+	cellFillOpen, cellFillOpened  bool
+	cellAlignOpen, cellVAlignOpen bool
+	foldButtons                   []foldButton
+	revealKey                     [2]uint64
+	find                          finder
+	revealAt                      *ui.TextInputRange
 	// lastAnnotation is the hand-drawn mark the bar's pen applies;
 	// drawIn the new mark drawing itself; annotatePanel the mark picker.
 	lastAnnotation, lastAnnotationColor string
@@ -1974,16 +1976,20 @@ func View(e *Editor, o Options) ui.Element {
 			e.blockMenu(surface)
 		}
 	})
-	ui.DynamicOn(func() uint64 {
+	type popupState struct {
+		rev    uint64
+		bounds ui.Rect
+	}
+	ui.DynamicOn(func() popupState {
 		rev := layoutUpdate.Get()
 		sel := e.Selection().Range
-		hasPopup := !e.ReadOnly && (e.slashOpen || e.colorOpen || e.wiki.open || e.complete.open || e.calc.open || e.dbPickerOpen || e.markPop.open || e.selMenuOpen() || e.tableSel.ok || e.tableDanger || e.cellFillOpen || ((e.focused || e.ctxMenuOpen) && sel.Start != sel.End))
+		hasPopup := !e.ReadOnly && (e.slashOpen || e.colorOpen || e.wiki.open || e.complete.open || e.calc.open || e.dbPickerOpen || e.markPop.open || e.selMenuOpen() || ((e.focused || e.ctxMenuOpen) && sel.Start != sel.End))
 		if !hasPopup {
-			return 0
+			return popupState{}
 		}
-		return rev
-	}, func(rev uint64) {
-		if rev == 0 {
+		return popupState{rev: rev, bounds: e.surfaceBounds(surface)}
+	}, func(st popupState) {
+		if st.rev == 0 {
 			return
 		}
 		e.popups(surface)
@@ -1991,6 +1997,12 @@ func View(e *Editor, o Options) ui.Element {
 		e.completeMenu(surface)
 		e.calcPopover(surface)
 		e.databasePickerControl(surface, o)
+	})
+	ui.DynamicOn(func() tableToolbarKey {
+		layoutUpdate.Get()
+		return e.tableToolbarState()
+	}, func(st tableToolbarKey) {
+		e.tableToolbar(surface, layoutUpdate, st)
 	})
 	// Keep the preview button mounted between press and release. Entering
 	// the panel invalidates the editor, even though the preview hasn't changed.

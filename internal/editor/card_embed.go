@@ -57,20 +57,8 @@ func (e *Editor) CardSelectionMarkdown() (string, string) {
 		sourceID = e.blocks.ids[0]
 	case e.Anchor != e.Caret:
 		blocks = e.Engine.Fragment().Blocks
-		if id, cells, ok := e.cellRange(); ok && !(len(blocks) == 1 && blocks[0].Kind == "table") {
-			if table := e.blockByID(id); table != nil {
-				// The selection is rectangular. Keep its cell formatting and
-				// merged spans without including cells outside that rectangle.
-				fragment := *table
-				fragment.Children = nil
-				fragment.Widths = table.Widths[min(cells.Col0, len(table.Widths)):min(cells.Col1+1, len(table.Widths))]
-				for _, row := range table.Children[cells.Row0:min(cells.Row1+1, len(table.Children))] {
-					tr := *row
-					tr.Children = row.Children[min(cells.Col0, len(row.Children)):min(cells.Col1+1, len(row.Children))]
-					fragment.Children = append(fragment.Children, &tr)
-				}
-				return renderMarkdownBlockList([]*document.Block{&fragment}), table.ID
-			}
+		if id, _, ok := e.cellRange(); ok {
+			sourceID = id
 		}
 	}
 	// Export the fragment's blocks only. Selecting the whole page must not

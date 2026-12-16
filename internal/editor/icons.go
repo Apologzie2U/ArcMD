@@ -33,9 +33,12 @@ var (
 	iconAlignLeft        = lucide(`<path d="M21 5H3"/><path d="M15 12H3"/><path d="M17 19H3"/>`)
 	iconAlignCenter      = lucide(`<path d="M21 5H3"/><path d="M17 12H7"/><path d="M19 19H5"/>`)
 	// The read-only toggle: Lucide's lock and lock-open.
-	iconLocked     = lucide(`<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>`)
-	iconUnlocked   = lucide(`<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/>`)
-	iconAlignRight = lucide(`<path d="M21 5H3"/><path d="M21 12H9"/><path d="M21 19H7"/>`)
+	iconLocked      = lucide(`<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>`)
+	iconUnlocked    = lucide(`<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/>`)
+	iconAlignRight  = lucide(`<path d="M21 5H3"/><path d="M21 12H9"/><path d="M21 19H7"/>`)
+	iconAlignTop    = lucide(`<rect width="14" height="6" x="5" y="16" rx="2"/><rect width="10" height="6" x="7" y="6" rx="2"/><path d="M2 2h20"/>`)
+	iconAlignMiddle = lucide(`<rect width="14" height="6" x="5" y="14" rx="2"/><rect width="10" height="6" x="7" y="4" rx="2"/><path d="M2 12h20"/>`)
+	iconAlignBottom = lucide(`<rect width="14" height="6" x="5" y="12" rx="2"/><rect width="10" height="6" x="7" y="2" rx="2"/><path d="M2 22h20"/>`)
 )
 
 // Icons drawn on the page.

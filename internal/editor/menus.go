@@ -1442,6 +1442,19 @@ func (e *Editor) selectionBar(surface ui.Element) {
 						e.Focus()
 					})
 				}
+				if leaf.Block.Kind == "cell" {
+					if table, row, col, ok := e.Engine.CellAt(leaf.Block.ID); ok {
+						m.Separator()
+						cr := document.CellRange{Row0: row, Col0: col, Row1: row, Col1: col}
+						for _, va := range []struct{ name, value string }{{i18n.T("顶部对齐"), ""}, {i18n.T("垂直居中"), "middle"}, {i18n.T("底部对齐"), "bottom"}} {
+							GlassChoiceItem(m, va.name, normCellVAlign(leaf.Block.VAlign) == va.value).OnClick(func() {
+								e.Engine.SetCellVAlign(table.ID, cr, va.value)
+								e.sync()
+								e.Focus()
+							})
+						}
+					}
+				}
 			})
 			sep()
 			mark := func(key string, icon *ui.SVG, tip, marker string, on bool) {

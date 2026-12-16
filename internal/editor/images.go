@@ -740,8 +740,17 @@ func (e *Editor) syncViewportImages(o Options) bool {
 	needRelayout := false
 	for i := range e.rowSpace.between(scanTop, winBottom) {
 		r := e.indexedRow(i)
-		if r.picture != nil && keep != nil {
-			keep[r.leaf.Block.URL] = true
+		if keep != nil {
+			if r.picture != nil {
+				keep[r.leaf.Block.URL] = true
+			}
+			if l := r.layout; l != nil {
+				for j := range l.objects {
+					if l.objects[j].hasImage {
+						keep[l.objects[j].image.URL] = true
+					}
+				}
+			}
 		}
 		if r.rect.Y+r.rect.H < winTop || r.rect.Y > winBottom {
 			continue
@@ -759,13 +768,7 @@ func (e *Editor) syncViewportImages(o Options) bool {
 		if l := r.layout; l != nil {
 			for j := range l.objects {
 				obj := &l.objects[j]
-				if !obj.hasImage {
-					continue
-				}
-				if keep != nil {
-					keep[obj.image.URL] = true
-				}
-				if !obj.imageRes.Deferred {
+				if !obj.hasImage || !obj.imageRes.Deferred {
 					continue
 				}
 				oldW, oldH := obj.imageRes.IntrinsicSize()
@@ -1943,6 +1946,9 @@ func (e *Editor) loadGalleryImage(req galleryRequest) {
 			req.updates.Set(req.updates.Peek() + 1)
 		}
 		return
+	}
+	if req.updates != nil {
+		req.updates.Set(req.updates.Peek() + 1)
 	}
 }
 

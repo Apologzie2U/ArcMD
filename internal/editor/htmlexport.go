@@ -397,8 +397,8 @@ func exportHTML(doc *document.Document, theme *HTMLTheme) string {
 						}
 						cols, rows := document.Span(cell)
 						styleAttr := ""
+						var styles []string
 						if theme != nil {
-							var styles []string
 							cellAlign := cell.Align
 							if cellAlign == "" {
 								if i == 0 && theme.Light.Page.TableHeaderAlign != "" {
@@ -413,9 +413,14 @@ func exportHTML(doc *document.Document, theme *HTMLTheme) string {
 							if i == 0 && theme.Light.Page.TableHeaderWeight > 0 {
 								styles = append(styles, fmt.Sprintf("font-weight:%d", theme.Light.Page.TableHeaderWeight))
 							}
-							if len(styles) > 0 {
-								styleAttr = ` style="` + strings.Join(styles, ";") + `"`
-							}
+						} else if cell.Align == "left" || cell.Align == "center" || cell.Align == "right" {
+							styles = append(styles, "text-align:"+cell.Align)
+						}
+						if va := normCellVAlign(cell.VAlign); va != "" {
+							styles = append(styles, "vertical-align:"+va)
+						}
+						if len(styles) > 0 {
+							styleAttr = ` style="` + strings.Join(styles, ";") + `"`
 						}
 						fmt.Fprintf(&out, "<%s colspan=\"%d\" rowspan=\"%d\"%s>%s</%s>", tag, cols, rows, styleAttr, runs(cell.Runs), tag)
 					}

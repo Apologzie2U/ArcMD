@@ -309,9 +309,39 @@ func (e *Editor) input(ev canvasinput.Event, read func() string, write func(stri
 	return false
 }
 
+// Wrap toggles an inline format mark. When a rectangular table cell range
+// or selected table row/column is active, it applies strictly to those cells.
+func (e *Editor) Wrap(marker string) {
+	if e.ReadOnly {
+		e.refused = true
+		return
+	}
+	marks := map[string]string{"**": "bold", "*": "italic", "~~": "strike", "`": "code", "_": "underline", "==": "highlight", "<kbd>": "kbd"}
+	if mark, ok := marks[marker]; ok {
+		if id, r, ok := e.cellRange(); ok {
+			e.UnmarkText()
+			e.Engine.ToggleCells(id, r, mark)
+			e.sync()
+			return
+		}
+		if d, ok := e.selectedLine(); ok {
+			sel := e.tableSel
+			r := document.CellRange{Row0: 0, Col0: sel.index, Row1: len(d.rows) - 2, Col1: sel.index}
+			if sel.rows {
+				r = document.CellRange{Row0: sel.index, Col0: 0, Row1: sel.index, Col1: len(d.cols) - 2}
+			}
+			e.UnmarkText()
+			e.Engine.ToggleCells(sel.id, r, mark)
+			e.sync()
+			return
+		}
+	}
+	e.Buffer.Wrap(marker)
+}
+
 // ClearFormatting strips inline formatting (including links, colors,
 // highlights and hand-drawn annotations) from the active text selection,
-// multi-block selection, or typing style at a collapsed caret.
+// multi-block selection, table cell selection, or typing style at a collapsed caret.
 func (e *Editor) ClearFormatting() {
 	if e.ReadOnly {
 		e.refused = true
@@ -320,6 +350,15 @@ func (e *Editor) ClearFormatting() {
 	e.UnmarkText()
 	if len(e.blocks.ids) > 0 {
 		e.Engine.ClearBlocksFormatting(e.BlockSelection())
+	} else if id, r, ok := e.cellRange(); ok {
+		e.Engine.ClearCellsFormatting(id, r)
+	} else if d, ok := e.selectedLine(); ok {
+		sel := e.tableSel
+		r := document.CellRange{Row0: 0, Col0: sel.index, Row1: len(d.rows) - 2, Col1: sel.index}
+		if sel.rows {
+			r = document.CellRange{Row0: sel.index, Col0: 0, Row1: sel.index, Col1: len(d.cols) - 2}
+		}
+		e.Engine.ClearCellsFormatting(sel.id, r)
 	} else {
 		e.Engine.ClearFormatting()
 	}
@@ -437,6 +476,15 @@ func (e *Editor) command(command string, read func() string, write func(string))
 	return true
 }
 
+func isTableLineCommand(cmd string) bool {
+	switch cmd {
+	case "move-line-up", "move-line-down",
+		"bold", "italic", "underline", "strike", "highlight", "code", "clear-format":
+		return true
+	}
+	return false
+}
+
 func validNavMods(mods ui.Modifiers) bool {
 	m := mods &^ ui.Shift
 	if runtime.GOOS != "darwin" {
@@ -467,9 +515,9 @@ func (e *Editor) key(ev canvasinput.Event, read func() string, write func(string
 		return true
 	}
 	cmd := e.boundCommand(mods, key)
-	if e.tableSel.ok && cmd != "move-line-up" && cmd != "move-line-down" {
-		// A selected row or column takes Backspace and Delete; any other
-		// key except a line move puts the selection away.
+	if e.tableSel.ok && !isTableLineCommand(cmd) {
+		// A selected row or column takes Backspace, Delete, line moves, and
+		// inline formatting commands; any other key puts the selection away.
 		switch key {
 		case ui.KeyBackspace, ui.KeyDelete:
 			if !validNavMods(mods) {

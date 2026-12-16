@@ -73,6 +73,9 @@ func (e *Editor) bindView() *editorMount {
 				break
 			}
 		}
+		if e.mount == nil && e.onUnmount != nil {
+			e.onUnmount()
+		}
 	})
 	return m
 }

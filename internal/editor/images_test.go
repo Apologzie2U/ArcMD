@@ -218,6 +218,46 @@ func TestGalleryRapidStepWhileAsyncLoading(t *testing.T) {
 	}
 }
 
+func TestGalleryAsyncStepFailureClearsPendingHeader(t *testing.T) {
+	e := New("![one](one.png)\n\n" + strings.Repeat("line\n\n", 110) + "![two](two.png)")
+	bmp := ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 100, 80)))
+	failed := false
+	tt := ui.NewTester(func() {
+		View(e, Options{
+			Width: 900, Theme: ui.Current().Theme(),
+			ProbeImage: func(src string) ImageResource {
+				return ImageResource{Deferred: true, Local: true, Width: 100, Height: 80}
+			},
+			LoadImage: func(src string) ImageResource {
+				if src == "one.png" {
+					return ImageResource{Bitmap: bmp, Local: true, Width: 100, Height: 80}
+				}
+				if failed {
+					return ImageResource{Problem: ImageMissing, Local: true}
+				}
+				return ImageResource{Loading: true, Local: true, Width: 100, Height: 80}
+			},
+		})
+	}, 900, 760)
+	tt.Frame()
+	if err := tt.Click("查看图片：one.png"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeyEnter)
+	if err := tt.Click("下一张"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText("2 / 2…") {
+		t.Fatal("expected pending indicator while candidate image decodes")
+	}
+	failed = true
+	e.InvalidateImage("two.png")
+	tt.Frame()
+	if e.imageViewer.pending != nil || !tt.HasText("1 / 2") || tt.HasText("2 / 2…") {
+		t.Fatalf("expected header to fall back to 1 / 2 after decode failure, pending=%v", e.imageViewer.pending)
+	}
+}
+
 func TestImageGeometryFollowsIncrementalEdits(t *testing.T) {
 	e, tt := imageTester("Before\n\n![description](photo.png)\n\nAfter", 600, ImageResource{Problem: ImageMissing, Local: true}, func(string, string) {}, func(string) {})
 	before := e.rows[1].picture.bounds.Y

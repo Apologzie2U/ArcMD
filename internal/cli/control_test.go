@@ -227,3 +227,21 @@ func TestDBUpdatePropAndUpdateViewWithoutTypePreserveExistingKind(t *testing.T) 
 		t.Fatalf("expected view '迭代看板' in %+v", inspected.Views)
 	}
 }
+
+func TestParseFlexiblePreservesDashPrefixedArgsAfterDoubleDash(t *testing.T) {
+	base := t.TempDir()
+	cfg := app.Config{
+		ConfigDir:    filepath.Join(base, "config"),
+		DocumentsDir: filepath.Join(base, "spaces"),
+	}
+	if _, errStr, code := runTestCLI(t, cfg, "# Note\n\nContains -foo flag-like token.\n", "doc", "create", "Note.md", "-stdin"); code != 0 {
+		t.Fatalf("doc create failed (%d): %s", code, errStr)
+	}
+	out, errStr, code := runTestCLI(t, cfg, "", "doc", "search", "-json", "--", "-foo")
+	if code != 0 {
+		t.Fatalf("doc search -- -foo failed (%d): %s", code, errStr)
+	}
+	if !strings.Contains(out, "Note.md") {
+		t.Fatalf("expected search result containing Note.md, got: %s", out)
+	}
+}

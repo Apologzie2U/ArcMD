@@ -582,8 +582,8 @@ func TestBackgroundPinnedDocumentEvictsBitmapsPreservingState(t *testing.T) {
 	if a.openDocs[place{sp.ID, "Pinned.md"}] != pinnedDoc {
 		t.Fatal("expected Pinned.md to remain open in openDocs")
 	}
-	if len(pinnedDoc.imgCache) != 0 {
-		t.Fatalf("expected backgrounded pinned doc to evict imgCache bitmaps, got %d", len(pinnedDoc.imgCache))
+	if len(pinnedDoc.imgCache) != 0 || !pinnedDoc.ed.IsSuspended() {
+		t.Fatalf("expected backgrounded pinned doc to suspend and evict imgCache bitmaps, got cache=%d suspended=%v", len(pinnedDoc.imgCache), pinnedDoc.ed.IsSuspended())
 	}
 	if pinnedDoc.ed.Scroll.Y() != 240 || pinnedDoc.ed.Caret != 3 {
 		t.Fatalf("expected scroll/caret preserved on backgrounded pinned doc, got scroll=%v caret=%d", pinnedDoc.ed.Scroll.Y(), pinnedDoc.ed.Caret)
@@ -594,8 +594,16 @@ func TestBackgroundPinnedDocumentEvictsBitmapsPreservingState(t *testing.T) {
 	tt.Frame()
 	drain()
 	tt.Frame()
-	if len(pinnedDoc.imgCache) != 1 || pinnedDoc.ed.Scroll.Y() != 240 {
-		t.Fatalf("expected Pinned.md bitmap restored on return (cache=%d scroll=%v)", len(pinnedDoc.imgCache), pinnedDoc.ed.Scroll.Y())
+	if len(pinnedDoc.imgCache) != 1 || pinnedDoc.ed.Scroll.Y() != 240 || pinnedDoc.ed.IsSuspended() {
+		t.Fatalf("expected Pinned.md bitmap restored on return (cache=%d scroll=%v suspended=%v)", len(pinnedDoc.imgCache), pinnedDoc.ed.Scroll.Y(), pinnedDoc.ed.IsSuspended())
+	}
+
+	// Switching away a second time to an already-resident Other.md (single frame,
+	// no extra async load) must still suspend Pinned.md upon unmount.
+	a.open("Other.md")
+	tt.Frame()
+	if len(pinnedDoc.imgCache) != 0 || !pinnedDoc.ed.IsSuspended() {
+		t.Fatalf("expected Pinned.md suspended after single-frame switch to resident doc, got cache=%d suspended=%v", len(pinnedDoc.imgCache), pinnedDoc.ed.IsSuspended())
 	}
 }
 

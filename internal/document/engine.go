@@ -1046,6 +1046,26 @@ func (e *Engine) Fragment() *Document {
 			whole[block.ID] = block
 		}
 	}
+	if len(whole) == 0 {
+		firstLeaf, lastLeaf := e.LeafAt(a), e.LeafAt(z)
+		if firstLeaf.Block != nil && lastLeaf.Block != nil &&
+			firstLeaf.Block != lastLeaf.Block &&
+			firstLeaf.Block.Kind == "cell" && lastLeaf.Block.Kind == "cell" &&
+			firstLeaf.Owner != "" && firstLeaf.Owner == lastLeaf.Owner {
+			if table, r0, c0, ok0 := e.Doc.CellAt(firstLeaf.Block.ID); ok0 {
+				if _, r1, c1, ok1 := e.Doc.CellAt(lastLeaf.Block.ID); ok1 {
+					cr := Expand(table, CellRange{Row0: min(r0, r1), Col0: min(c0, c1), Row1: max(r0, r1), Col1: max(c0, c1)})
+					sub := sliceTableRange(table, cr)
+					if sub != nil {
+						out.Blocks = []*Block{sub}
+						dropStrayColors(out.Blocks)
+						clearRawSpacers(out.Blocks)
+						return out
+					}
+				}
+			}
+		}
+	}
 	copied := map[string]bool{}
 	for _, leaf := range leaves {
 		if leaf.End <= a || leaf.Start >= z {
@@ -1066,7 +1086,7 @@ func (e *Engine) Fragment() *Document {
 			b.Kind = "paragraph"
 			b.Level, b.NoteLabel, b.ImageWidth, b.ImageHeight, b.URL = 0, "", 0, 0, ""
 			b.Background, b.ColSpan, b.RowSpan = "", 0, 0
-			b.Align, b.Indent, b.Checked, b.Language, b.MapList = "", 0, false, "", nil
+			b.Align, b.VAlign, b.Indent, b.Checked, b.Language, b.MapList = "", "", 0, false, "", nil
 		}
 		out.Blocks = append(out.Blocks, b)
 	}
@@ -1117,6 +1137,11 @@ func (e *Engine) Paste(fragment *Document) {
 			return
 		}
 		if leaf.Block.Kind == "cell" {
+			if len(fragment.Blocks) == 1 && fragment.Blocks[0].Kind == "table" {
+				if e.pasteTableIntoCell(leaf.Block.ID, fragment.Blocks[0]) {
+					return
+				}
+			}
 			e.replace(a, z, fragment.VisiblePlainText())
 			return
 		}

@@ -28,10 +28,10 @@ import (
 // blocks and the word goal, version 9 keyboard key marks, version 10 ordered
 // list start numbers, version 11 inline images, image heights, and text block
 // backgrounds, version 12 per-document heading numbering, version 13
-// blockquotes with structured children, and version 14 hierarchical list
-// numbering. Older documents
+// blockquotes with structured children, version 14 hierarchical list
+// numbering, and version 15 table cell vertical alignment. Older documents
 // are read and migrated in memory, and written back only when edited.
-const CurrentVersion = 14
+const CurrentVersion = 15
 
 // HeadingNumberingKey stores the page's numbering preference in Markdown frontmatter.
 const HeadingNumberingKey = "arcmd-heading-numbering"
@@ -179,6 +179,7 @@ type Block struct {
 	Language    string          `json:"language,omitempty"`
 	URL         string          `json:"url,omitempty"`
 	Align       string          `json:"align,omitempty"`
+	VAlign      string          `json:"valign,omitempty"`
 	Widths      []float32       `json:"widths,omitempty"`
 	// Color is a callout's color, one of CalloutColors (version 2).
 	Color string `json:"color,omitempty"`
@@ -562,6 +563,18 @@ func (d *Document) migrate() error {
 	if d.Version < 14 && d.ListNumbering {
 		return errors.New("document: hierarchical list numbering requires version 14")
 	}
+	var v15 func([]*Block) bool
+	v15 = func(blocks []*Block) bool {
+		for _, b := range blocks {
+			if b != nil && (b.VAlign != "" || v15(b.Children)) {
+				return true
+			}
+		}
+		return false
+	}
+	if d.Version < 15 && v15(d.Blocks) {
+		return errors.New("document: cell vertical alignment requires version 15")
+	}
 	d.Version = CurrentVersion
 	return nil
 }
@@ -731,6 +744,7 @@ func (dh *docHasher) block(b *Block, includeLeafRuns bool, leafOverrides map[str
 	dh.str(b.Language)
 	dh.str(b.URL)
 	dh.str(b.Align)
+	dh.str(b.VAlign)
 	dh.uint64(uint64(len(b.Widths)))
 	for _, w := range b.Widths {
 		dh.float32(w)
@@ -852,7 +866,7 @@ func SameBlock(a, b *Block) bool {
 		a.ID != b.ID || a.Kind != b.Kind ||
 		a.Level != b.Level || a.Indent != b.Indent || a.Start != b.Start ||
 		a.Checked != b.Checked || a.Language != b.Language ||
-		a.URL != b.URL || a.Align != b.Align ||
+		a.URL != b.URL || a.Align != b.Align || a.VAlign != b.VAlign ||
 		a.Color != b.Color || a.Folded != b.Folded ||
 		a.Background != b.Background || a.ColSpan != b.ColSpan ||
 		a.RowSpan != b.RowSpan || a.Emoji != b.Emoji ||
@@ -932,6 +946,14 @@ func (d *Document) validateWithLeafRuns(leafOverrides map[string][]Run) error {
 		}
 		if b.Align != "" && b.Align != "left" && b.Align != "center" && b.Align != "right" {
 			return errors.New("document: invalid alignment")
+		}
+		if b.VAlign != "" {
+			if b.Kind != "cell" {
+				return errors.New("document: cell vertical alignment outside a cell")
+			}
+			if b.VAlign != "top" && b.VAlign != "middle" && b.VAlign != "bottom" {
+				return errors.New("document: invalid vertical alignment")
+			}
 		}
 		if b.Color != "" && (b.Kind != "callout" || !validCalloutColor(b.Color)) {
 			return errors.New("document: invalid block color")

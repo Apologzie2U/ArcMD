@@ -81,6 +81,227 @@ func (e *Engine) SetCellBackground(id string, r CellRange, name string) {
 	})
 }
 
+// SetCellAlign sets horizontal alignment ("", "left", "center", "right")
+// for all cells in r of table id.
+func (e *Engine) SetCellAlign(id string, r CellRange, align string) {
+	if align == "left" {
+		align = ""
+	}
+	if align != "" && align != "center" && align != "right" {
+		return
+	}
+	e.Edit(func() {
+		table := e.table(id)
+		if table == nil {
+			return
+		}
+		for ri := max(0, r.Row0); ri <= min(r.Row1, len(table.Children)-1); ri++ {
+			row := table.Children[ri]
+			for ci := max(0, r.Col0); ci <= min(r.Col1, len(row.Children)-1); ci++ {
+				row.Children[ci].Align = align
+			}
+		}
+	})
+}
+
+// SetCellVAlign sets vertical alignment ("", "top", "middle", "bottom")
+// for all cells in r of table id.
+func (e *Engine) SetCellVAlign(id string, r CellRange, valign string) {
+	if valign == "top" {
+		valign = ""
+	}
+	if valign != "" && valign != "middle" && valign != "bottom" {
+		return
+	}
+	e.Edit(func() {
+		table := e.table(id)
+		if table == nil {
+			return
+		}
+		for ri := max(0, r.Row0); ri <= min(r.Row1, len(table.Children)-1); ri++ {
+			row := table.Children[ri]
+			for ci := max(0, r.Col0); ci <= min(r.Col1, len(row.Children)-1); ci++ {
+				row.Children[ci].VAlign = valign
+			}
+		}
+	})
+}
+
+// CellsStyle returns the common inline styles shared across all non-empty
+// uncovered cells in r of table id.
+func (e *Engine) CellsStyle(id string, r CellRange) Style {
+	table := e.table(id)
+	if table == nil {
+		return Style{}
+	}
+	covered := CoveredCells(table)
+	var common Style
+	seen := false
+	for ri := max(0, r.Row0); ri <= min(r.Row1, len(table.Children)-1); ri++ {
+		row := table.Children[ri]
+		for ci := max(0, r.Col0); ci <= min(r.Col1, len(row.Children)-1); ci++ {
+			cell := row.Children[ci]
+			if covered[cell] {
+				continue
+			}
+			for _, run := range cell.Runs {
+				if run.Text == "" && !run.IsImage() {
+					continue
+				}
+				if !seen {
+					common = run.Style
+					seen = true
+					continue
+				}
+				common.Bold = common.Bold && run.Style.Bold
+				common.Italic = common.Italic && run.Style.Italic
+				common.Underline = common.Underline && run.Style.Underline
+				common.Strike = common.Strike && run.Style.Strike
+				common.Code = common.Code && run.Style.Code
+				common.Kbd = common.Kbd && run.Style.Kbd
+				if common.Color != run.Style.Color {
+					common.Color = ""
+				}
+				if common.Highlight != run.Style.Highlight {
+					common.Highlight = ""
+				}
+			}
+		}
+	}
+	return common
+}
+
+// ToggleCells toggles an inline style mark across all uncovered cells in r.
+func (e *Engine) ToggleCells(id string, r CellRange, mark string) {
+	if e.ReadOnly {
+		return
+	}
+	st := e.CellsStyle(id, r)
+	if mark == "highlight" {
+		next := "light-yellow"
+		if st.Highlight != "" {
+			next = ""
+		}
+		e.SetCellsTextColor(id, r, nil, &next)
+		return
+	}
+	get := func(s *Style) *bool {
+		switch mark {
+		case "bold":
+			return &s.Bold
+		case "italic":
+			return &s.Italic
+		case "underline":
+			return &s.Underline
+		case "strike":
+			return &s.Strike
+		case "kbd":
+			return &s.Kbd
+		case "code":
+			return &s.Code
+		default:
+			return nil
+		}
+	}
+	if get(&st) == nil {
+		return
+	}
+	on := !*get(&st)
+	e.Edit(func() {
+		table := e.table(id)
+		if table == nil {
+			return
+		}
+		covered := CoveredCells(table)
+		for ri := max(0, r.Row0); ri <= min(r.Row1, len(table.Children)-1); ri++ {
+			row := table.Children[ri]
+			for ci := max(0, r.Col0); ci <= min(r.Col1, len(row.Children)-1); ci++ {
+				cell := row.Children[ci]
+				if covered[cell] || len(cell.Runs) == 0 {
+					continue
+				}
+				runs := make([]Run, len(cell.Runs))
+				for i, run := range cell.Runs {
+					*get(&run.Style) = on
+					if on {
+						switch mark {
+						case "kbd":
+							run.Style.Code = false
+						case "code":
+							run.Style.Kbd = false
+						}
+					}
+					runs[i] = run
+				}
+				cell.Runs = Compact(runs)
+			}
+		}
+	})
+}
+
+// SetCellsTextColor sets text color and/or highlight across all uncovered cells in r.
+func (e *Engine) SetCellsTextColor(id string, r CellRange, color, highlight *string) {
+	if e.ReadOnly {
+		return
+	}
+	e.Edit(func() {
+		table := e.table(id)
+		if table == nil {
+			return
+		}
+		covered := CoveredCells(table)
+		for ri := max(0, r.Row0); ri <= min(r.Row1, len(table.Children)-1); ri++ {
+			row := table.Children[ri]
+			for ci := max(0, r.Col0); ci <= min(r.Col1, len(row.Children)-1); ci++ {
+				cell := row.Children[ci]
+				if covered[cell] || len(cell.Runs) == 0 {
+					continue
+				}
+				runs := make([]Run, len(cell.Runs))
+				for i, run := range cell.Runs {
+					if color != nil {
+						run.Style.Color = *color
+					}
+					if highlight != nil {
+						run.Style.Highlight = *highlight
+					}
+					runs[i] = run
+				}
+				cell.Runs = Compact(runs)
+			}
+		}
+	})
+}
+
+// ClearCellsFormatting clears inline styles across all uncovered cells in r.
+func (e *Engine) ClearCellsFormatting(id string, r CellRange) {
+	if e.ReadOnly {
+		return
+	}
+	e.Edit(func() {
+		table := e.table(id)
+		if table == nil {
+			return
+		}
+		covered := CoveredCells(table)
+		for ri := max(0, r.Row0); ri <= min(r.Row1, len(table.Children)-1); ri++ {
+			row := table.Children[ri]
+			for ci := max(0, r.Col0); ci <= min(r.Col1, len(row.Children)-1); ci++ {
+				cell := row.Children[ci]
+				if covered[cell] || len(cell.Runs) == 0 {
+					continue
+				}
+				runs := make([]Run, len(cell.Runs))
+				for i, run := range cell.Runs {
+					run.Style = Style{NoMath: run.Style.NoMath}
+					runs[i] = run
+				}
+				cell.Runs = Compact(runs)
+			}
+		}
+	})
+}
+
 // MergeCells merges r, grown over merged cells it crosses, into its top
 // left cell; their texts join on separate lines.
 func (e *Engine) MergeCells(id string, r CellRange) {
@@ -235,6 +456,7 @@ func shiftSpans(table *Block, rows bool, at, delta int) {
 				}
 				if next != nil {
 					next.Runs, next.Background = cell.Runs, cell.Background
+					next.Align, next.VAlign = cell.Align, cell.VAlign
 					next.ColSpan, next.RowSpan = cell.ColSpan, cell.RowSpan
 					if rows {
 						next.RowSpan = length - 1
@@ -283,4 +505,157 @@ func normalizeSpans(table *Block) {
 			}
 		}
 	}
+}
+
+// sliceTableRange builds a standalone table block containing the cells of r
+// from table, preserving runs, comments, alignment, background, spans, and
+// proportional column widths.
+func sliceTableRange(table *Block, r CellRange) *Block {
+	if table == nil || len(table.Children) == 0 {
+		return nil
+	}
+	r0 := max(0, r.Row0)
+	r1 := min(r.Row1, len(table.Children)-1)
+	if r0 > r1 {
+		return nil
+	}
+	cols := len(table.Children[0].Children)
+	c0 := max(0, r.Col0)
+	c1 := min(r.Col1, cols-1)
+	if c0 > c1 {
+		return nil
+	}
+	out := &Block{ID: NewID(), Kind: "table"}
+	if len(table.Widths) == cols {
+		out.Widths = append([]float32(nil), table.Widths[c0:c1+1]...)
+	}
+	for ri := r0; ri <= r1; ri++ {
+		srcRow := table.Children[ri]
+		row := &Block{ID: NewID(), Kind: "row"}
+		for ci := c0; ci <= c1; ci++ {
+			if ci < len(srcRow.Children) {
+				cell := srcRow.Children[ci].Clone()
+				cell.ID = NewID()
+				row.Children = append(row.Children, cell)
+			} else {
+				row.Children = append(row.Children, NewBlock("cell", ""))
+			}
+		}
+		out.Children = append(out.Children, row)
+	}
+	normalizeSpans(out)
+	return out
+}
+
+// pasteTableIntoCell pastes src (a table block) into the table containing
+// dstCellID, anchored at that cell. The destination table grows rows/columns
+// automatically when needed, and cell runs, styles, alignments, backgrounds,
+// and spans are preserved.
+func (e *Engine) pasteTableIntoCell(dstCellID string, src *Block) bool {
+	if src == nil || src.Kind != "table" || len(src.Children) == 0 {
+		return false
+	}
+	dstTable, dstRow, dstCol, ok := e.Doc.CellAt(dstCellID)
+	if !ok || dstTable == nil || len(dstTable.Children) == 0 {
+		return false
+	}
+	srcRows := len(src.Children)
+	srcCols := 0
+	for _, sr := range src.Children {
+		if len(sr.Children) > srcCols {
+			srcCols = len(sr.Children)
+		}
+	}
+	if srcRows == 0 || srcCols == 0 {
+		return false
+	}
+
+	dstCols := len(dstTable.Children[0].Children)
+	needCols := dstCol + srcCols
+	if needCols > dstCols {
+		addCols := needCols - dstCols
+		for _, row := range dstTable.Children {
+			for k := 0; k < addCols; k++ {
+				row.Children = append(row.Children, NewBlock("cell", ""))
+			}
+		}
+		if len(dstTable.Widths) == dstCols && dstCols > 0 {
+			sum := float32(0)
+			for _, w := range dstTable.Widths {
+				sum += w
+			}
+			avg := sum / float32(dstCols)
+			for k := 0; k < addCols; k++ {
+				dstTable.Widths = append(dstTable.Widths, avg)
+			}
+		}
+		dstCols = needCols
+	}
+
+	needRows := dstRow + srcRows
+	for len(dstTable.Children) < needRows {
+		row := &Block{ID: NewID(), Kind: "row"}
+		for c := 0; c < dstCols; c++ {
+			row.Children = append(row.Children, NewBlock("cell", ""))
+		}
+		dstTable.Children = append(dstTable.Children, row)
+	}
+
+	// Unmerge any existing spans in dstTable that intersect the target region.
+	endRow, endCol := dstRow+srcRows-1, dstCol+srcCols-1
+	for ri, row := range dstTable.Children {
+		for ci, cell := range row.Children {
+			sc, sr := Span(cell)
+			if sc == 1 && sr == 1 {
+				continue
+			}
+			if ri <= endRow && ri+sr-1 >= dstRow && ci <= endCol && ci+sc-1 >= dstCol {
+				cell.ColSpan, cell.RowSpan = 0, 0
+			}
+		}
+	}
+
+	for r := 0; r < srcRows; r++ {
+		sr := src.Children[r]
+		for c := 0; c < srcCols; c++ {
+			dstCell := dstTable.Children[dstRow+r].Children[dstCol+c]
+			if c < len(sr.Children) {
+				sc := sr.Children[c]
+				dstCell.Runs = Compact(append([]Run(nil), sc.Runs...))
+				dstCell.Comments = append([]InlineComment(nil), sc.Comments...)
+				dstCell.Align = sc.Align
+				dstCell.VAlign = sc.VAlign
+				dstCell.Background = sc.Background
+				dstCell.ColSpan = sc.ColSpan
+				dstCell.RowSpan = sc.RowSpan
+			} else {
+				dstCell.Runs, dstCell.Comments = nil, nil
+				dstCell.Align, dstCell.VAlign, dstCell.Background = "", "", ""
+				dstCell.ColSpan, dstCell.RowSpan = 0, 0
+			}
+		}
+	}
+
+	normalizeSpans(dstTable)
+	covered := CoveredCells(dstTable)
+	focusID := dstTable.Children[dstRow].Children[dstCol].ID
+	for r := endRow; r >= dstRow; r-- {
+		found := false
+		for c := endCol; c >= dstCol; c-- {
+			cell := dstTable.Children[r].Children[c]
+			if !covered[cell] {
+				focusID = cell.ID
+				found = true
+				break
+			}
+		}
+		if found {
+			break
+		}
+	}
+	e.FocusBlock(focusID)
+	if leaf, ok := e.LeafByID(focusID); ok {
+		e.Anchor, e.Caret = leaf.End, leaf.End
+	}
+	return true
 }

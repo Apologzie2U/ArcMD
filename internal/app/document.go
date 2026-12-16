@@ -202,9 +202,10 @@ type document struct {
 	saveDone  chan asyncSaveResult
 	justSaved bool
 	// Async image decode cache keyed by document-relative URL.
-	imgCache map[string]cachedImage
-	imgDims  map[string]cachedImageDim
-	imgClock uint64
+	imgCache             map[string]cachedImage
+	imgDims              map[string]cachedImageDim
+	imgClock             uint64
+	suspendWhenUnmounted bool
 	// Read-only card previews have no resident editor. Rebuild their retained
 	// views when an asynchronous image load finishes.
 	onImageChange func()
@@ -2023,6 +2024,16 @@ func (d *document) suspendRendering() {
 	if d == nil {
 		return
 	}
+	if d.ed.IsMounted() || d.sourcePreviewEd.IsMounted() {
+		// Window maintenance runs before DynamicOn unmounts the outgoing view.
+		// Defer cache eviction until the view finishes unmounting so d.imgCache
+		// and d.ed.images stay in lockstep.
+		d.suspendWhenUnmounted = true
+		d.ed.SetOnUnmount(d.onEditorUnmounted)
+		d.sourcePreviewEd.SetOnUnmount(d.onEditorUnmounted)
+		return
+	}
+	d.suspendWhenUnmounted = false
 	if len(d.imgCache) > 0 {
 		for _, c := range d.imgCache {
 			if c.loading {
@@ -2034,6 +2045,16 @@ func (d *document) suspendRendering() {
 	}
 	d.ed.Suspend()
 	d.sourcePreviewEd.Suspend()
+}
+
+func (d *document) onEditorUnmounted() {
+	if d == nil || !d.suspendWhenUnmounted {
+		return
+	}
+	if d.ed.IsMounted() || d.sourcePreviewEd.IsMounted() {
+		return
+	}
+	d.suspendRendering()
 }
 
 func (d *document) trimImages(keep map[string]bool) []string {

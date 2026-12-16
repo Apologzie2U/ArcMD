@@ -4009,6 +4009,15 @@ func normCellAlign(a string) string {
 	return ""
 }
 
+func normCellVAlign(v string) string {
+	switch v {
+	case "middle", "bottom":
+		return v
+	default:
+		return ""
+	}
+}
+
 func isSimpleMarkdownTable(b *document.Block) bool {
 	if len(b.Widths) != 0 || len(b.Children) == 0 {
 		return false
@@ -4016,7 +4025,7 @@ func isSimpleMarkdownTable(b *document.Block) bool {
 	head := b.Children[0].Children
 	for r, row := range b.Children {
 		for c, cell := range row.Children {
-			if cell.ColSpan > 1 || cell.RowSpan > 1 || cell.Background != "" {
+			if cell.ColSpan > 1 || cell.RowSpan > 1 || cell.Background != "" || normCellVAlign(cell.VAlign) != "" {
 				return false
 			}
 			for _, cm := range cell.Comments {
@@ -4069,11 +4078,25 @@ func exportRichHTMLTable(b *document.Block) string {
 		out.WriteString("</colgroup>\n")
 	}
 	covered := document.CoveredCells(b)
+	headerSpansBody := false
+	if len(b.Children) > 1 {
+		for _, cell := range b.Children[0].Children {
+			if _, rows := document.Span(cell); rows > 1 {
+				headerSpansBody = true
+				break
+			}
+		}
+	}
+	if headerSpansBody {
+		out.WriteString("<tbody>\n")
+	}
 	for i, row := range b.Children {
-		if i == 0 {
-			out.WriteString("<thead>\n")
-		} else if i == 1 {
-			out.WriteString("<tbody>\n")
+		if !headerSpansBody {
+			if i == 0 {
+				out.WriteString("<thead>\n")
+			} else if i == 1 {
+				out.WriteString("<tbody>\n")
+			}
 		}
 		out.WriteString("<tr>")
 		for _, cell := range row.Children {
@@ -4085,6 +4108,7 @@ func exportRichHTMLTable(b *document.Block) string {
 				tag = "th"
 			}
 			var attrs []string
+			var styles []string
 			cols, rows := document.Span(cell)
 			if cols > 1 {
 				attrs = append(attrs, fmt.Sprintf(`colspan="%d"`, cols))
@@ -4095,8 +4119,16 @@ func exportRichHTMLTable(b *document.Block) string {
 			if a := normCellAlign(cell.Align); a != "" {
 				attrs = append(attrs, `align="`+a+`"`)
 			}
+			if va := normCellVAlign(cell.VAlign); va != "" {
+				attrs = append(attrs, `valign="`+va+`"`)
+				styles = append(styles, "vertical-align:"+va)
+			}
 			if cell.Background != "" && cellFillHex[cell.Background] != "" {
-				attrs = append(attrs, `style="background-color:`+cellFillHex[cell.Background]+`"`, `data-bg="`+cell.Background+`"`)
+				styles = append(styles, "background-color:"+cellFillHex[cell.Background])
+				attrs = append(attrs, `data-bg="`+cell.Background+`"`)
+			}
+			if len(styles) > 0 {
+				attrs = append(attrs, `style="`+strings.Join(styles, ";")+`"`)
 			}
 			if len(attrs) > 0 {
 				out.WriteString("<" + tag + " " + strings.Join(attrs, " ") + ">")
@@ -4107,11 +4139,11 @@ func exportRichHTMLTable(b *document.Block) string {
 			out.WriteString("</" + tag + ">")
 		}
 		out.WriteString("</tr>\n")
-		if i == 0 {
+		if !headerSpansBody && i == 0 {
 			out.WriteString("</thead>\n")
 		}
 	}
-	if len(b.Children) > 1 {
+	if headerSpansBody || len(b.Children) > 1 {
 		out.WriteString("</tbody>\n")
 	}
 	out.WriteString("</table>")
@@ -5347,6 +5379,7 @@ func sameBlockSemantics(a, b *document.Block) bool {
 	if a.Kind != b.Kind || a.Level != b.Level || a.Indent != b.Indent || a.Start != b.Start ||
 		a.Checked != b.Checked || a.Language != b.Language || a.URL != b.URL ||
 		normBlockAlignForCompare(a.Kind, a.Align) != normBlockAlignForCompare(b.Kind, b.Align) ||
+		normCellVAlign(a.VAlign) != normCellVAlign(b.VAlign) ||
 		a.Color != b.Color || a.Emoji != b.Emoji ||
 		a.Background != b.Background || a.ColSpan != b.ColSpan || a.RowSpan != b.RowSpan ||
 		a.ImageWidth != b.ImageWidth || a.ImageHeight != b.ImageHeight || a.NoteLabel != b.NoteLabel {
@@ -5447,6 +5480,7 @@ func blockSemanticHash(b *document.Block) uint64 {
 	h = fnvMixString(h, b.Language)
 	h = fnvMixString(h, b.URL)
 	h = fnvMixString(h, normBlockAlignForCompare(b.Kind, b.Align))
+	h = fnvMixString(h, normCellVAlign(b.VAlign))
 	h = fnvMixString(h, b.Color)
 	h = fnvMixString(h, b.Emoji)
 	h = fnvMixString(h, b.Background)
