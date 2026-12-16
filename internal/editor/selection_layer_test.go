@@ -352,3 +352,69 @@ func TestTagBadgeSelectionHasNoUnpaintedEdgeSlits(t *testing.T) {
 		})
 	}
 }
+
+func TestTableCellRangeSelectionDoesNotHighlightUnselectedCells(t *testing.T) {
+	md := "| H0 | H1 |\n| --- | --- |\n| L1 | R1 |\n| L   2 | R   2 |\n"
+	pg, th := selectionTestPageAndTheme(false)
+	pg.CellSelected = s.Hex("#336DF41F")
+	e := FromDocument(New(md).Doc)
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		w := c.Size().Get().Width
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(th.Background)).Children(func() {
+			View(e, Options{Width: w, Theme: th, Page: pg})
+		})
+	}, 900, 360)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Frame()
+	focus(e, tt)
+
+	rowByText := func(text string) int {
+		for i, r := range e.rows {
+			if r.leaf.Block != nil && r.leaf.Block.Kind == "cell" && r.leaf.Block.Text() == text {
+				return i
+			}
+		}
+		t.Fatalf("missing cell %q", text)
+		return -1
+	}
+
+	rH1 := rowByText("H1")
+	rL2 := rowByText("L   2")
+	rR2 := rowByText("R   2")
+
+	// Select across right column only: (0,1) -> (2,1).
+	// Linearly, (2,0) "L   2" sits between H1 and R   2, so it must NOT get text selection highlight.
+	e.SetSelection(e.rows[rH1].leaf.Start, e.rows[rR2].leaf.End)
+	tt.Frame()
+
+	_, cr, ok := e.cellRange()
+	if !ok || cr != (document.CellRange{Row0: 0, Col0: 1, Row1: 2, Col1: 1}) {
+		t.Fatalf("cellRange() = (%+v, %v), want Row0:0 Col0:1 Row1:2 Col1:1", cr, ok)
+	}
+
+	img := tt.Image()
+	wantPaper := th.Background
+	wantCellSel := blendOver(th.Background, pg.CellSelected)
+	wantTextSel := blendOver(th.Background, th.Selection)
+
+	// Sample inside unselected left cell L2's whitespace gap: must be plain paper, no text selection.
+	rcL2 := rowSubstrRect(t, e, tt, rL2, "   ")
+	if got := img.RGBAAt(int(rcL2.X+rcL2.W/2), int(rcL2.Y+rcL2.H/2)); !closeColor(got, wantPaper, 6) {
+		t.Fatalf("unselected left cell L2 has unexpected highlight: got %+v, want paper %+v (text sel would be %+v)", got, wantPaper, wantTextSel)
+	}
+
+	// Sample inside selected right cell R2's whitespace gap: should have cell selection fill only, not double-blended text selection.
+	rcR2 := rowSubstrRect(t, e, tt, rR2, "   ")
+	if got := img.RGBAAt(int(rcR2.X+rcR2.W/2), int(rcR2.Y+rcR2.H/2)); !closeColor(got, wantCellSel, 6) {
+		t.Fatalf("selected right cell R2: got %+v, want cell selection %+v", got, wantCellSel)
+	}
+
+	// Single-cell text selection must still render text highlight normally.
+	e.SetSelection(e.rows[rL2].leaf.Start, e.rows[rL2].leaf.End)
+	tt.Frame()
+	img = tt.Image()
+	if got := img.RGBAAt(int(rcL2.X+rcL2.W/2), int(rcL2.Y+rcL2.H/2)); !closeColor(got, wantTextSel, 6) {
+		t.Fatalf("single-cell selection in L2: got %+v, want text selection %+v", got, wantTextSel)
+	}
+}
