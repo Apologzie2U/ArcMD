@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -374,4 +375,61 @@ func TestCmdEnterInsideTableSyncsCaretToNewParagraph(t *testing.T) {
 	if (!e.refused && e.refusedAt.IsZero()) || len(e.Doc.Blocks) != 2 {
 		t.Fatalf("ReadOnly Cmd+Enter should refuse without inserting: refused=%v refusedAt=%v blocks=%d", e.refused, e.refusedAt, len(e.Doc.Blocks))
 	}
+}
+
+func TestEnterInLastAlignedTableRowInheritsAlignment(t *testing.T) {
+	t.Run("pipe-table-preserves-markdown-alignment", func(t *testing.T) {
+		e, tt := newTester("| 左 | 中 | 右 |\n| :--- | :---: | ---: |\n| a | b | c |")
+		focus(e, tt)
+		tbl := e.Doc.Blocks[0]
+		leaf, ok := e.Engine.LeafByID(tbl.Children[1].Children[1].ID)
+		if !ok {
+			t.Fatal("missing center cell leaf")
+		}
+		e.SetSelection(leaf.End, leaf.End)
+		tt.Frame()
+
+		tt.Key(0, ui.KeyEnter)
+		if len(tbl.Children) != 3 {
+			t.Fatalf("expected new row appended on Enter, got %d rows", len(tbl.Children))
+		}
+		newRow := tbl.Children[2]
+		if newRow.Children[0].Align != "" || newRow.Children[1].Align != "center" || newRow.Children[2].Align != "right" {
+			t.Fatalf("new row aligns = [%q %q %q], want [\"\" \"center\" \"right\"]",
+				newRow.Children[0].Align, newRow.Children[1].Align, newRow.Children[2].Align)
+		}
+		md := ExportMarkdown(e.Doc)
+		if strings.Contains(md, "<table>") || !strings.Contains(md, "| --- | :---: | ---: |") {
+			t.Fatalf("expected clean Markdown pipe table after Enter, got:\n%s", md)
+		}
+
+		tt.Key(ui.Cmd, ui.KeyZ)
+		if got := len(e.Doc.Blocks[0].Children); got != 2 {
+			t.Fatalf("undo did not remove appended row: got %d rows", got)
+		}
+	})
+
+	t.Run("last-row-cell-center-and-valign-inherited", func(t *testing.T) {
+		e, tt := newTester("| A | B |\n| --- | --- |\n| 1 | 2 |")
+		focus(e, tt)
+		tbl := e.Doc.Blocks[0]
+		e.Engine.SetCellAlign(tbl.ID, document.CellRange{Row0: 1, Col0: 0, Row1: 1, Col1: 0}, "center")
+		e.Engine.SetCellVAlign(tbl.ID, document.CellRange{Row0: 1, Col0: 0, Row1: 1, Col1: 0}, "middle")
+		e.sync()
+		leaf, ok := e.Engine.LeafByID(tbl.Children[1].Children[0].ID)
+		if !ok {
+			t.Fatal("missing cell leaf")
+		}
+		e.SetSelection(leaf.End, leaf.End)
+		tt.Frame()
+
+		tt.Key(0, ui.KeyEnter)
+		if len(tbl.Children) != 3 {
+			t.Fatalf("expected 3 rows after Enter, got %d", len(tbl.Children))
+		}
+		got := tbl.Children[2].Children[0]
+		if got.Align != "center" || got.VAlign != "middle" {
+			t.Fatalf("new cell inherited align=%q valign=%q, want center/middle", got.Align, got.VAlign)
+		}
+	})
 }

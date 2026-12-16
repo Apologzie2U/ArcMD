@@ -584,6 +584,7 @@ var en = map[string]string{
 	"恢复「%s」失败。%v": "Couldn't restore “%s”. %v",
 	"恢复原文：%w":     "restoring the original: %w",
 	"恢复此版本":       "Restore This Version",
+	"恢复自动列宽":      "Reset to auto column widths",
 	"恢复默认":        "Reset",
 	"恢复默认外观":      "Reset Appearance",
 	"恢复默认：":       "Reset: ",
@@ -2666,6 +2667,13 @@ var en = map[string]string{
 	"隐藏文档小地图": "Hide Document Minimap",
 	"在编辑器右侧显示整篇文档的缩略图与当前阅读位置；点击或拖动可快速跳转。": "Show a scaled overview of the document and your place at the editor's right edge; click or drag to jump.",
 
+	// Bottom backlinks toggle
+	"底部反向链接": "Bottom backlinks",
+	"在文档底部显示链接到当前文档的反向链接；隐藏后不影响底部标签显示。": "Show incoming backlinks at the bottom of documents; hiding it does not affect bottom tags.",
+	"隐藏底部反向链接": "Hide bottom backlinks",
+	"显示底部反向链接": "Show bottom backlinks",
+	"已隐藏底部反向链接，可在「外观设置」或命令栏中重新开启。": "Bottom backlinks hidden. Re-enable in Appearance settings or the command palette.",
+
 	// Outline layout & appearance
 	"目录行高":   "Outline row height",
 	"目录位置":   "Outline position",
@@ -3335,4 +3343,30 @@ var en = map[string]string{
 	"高亮":              "Highlight",
 	"文字高亮":            "Highlight Text",
 	"Markdown：==文本==": "Markdown: ==text==",
+
+	// Temporary external files & sibling folder tree.
+	"已保留到外部空间。": "Kept in External Space.",
+	"保留到外部空间":   "Keep in External Space",
+	"临时打开，关闭或退出后不会保留；点击可保留到外部空间": "Opened temporarily (forgotten when closed or on quit); click to keep in External Space",
+	"临时":     "Temp",
+	"关闭临时文档": "Close temporary document",
+	"外部文件":   "External Files",
+	"打开外部文件时自动记入外部空间":                            "Automatically remember opened external files",
+	"关闭时默认以临时方式打开外部文件，关闭或退出后不会留在外部空间。":           "When off, external files open temporarily and are forgotten after closing or restarting.",
+	"打开外部文件时显示同目录文档":                             "Show folder files when opening an external file",
+	"打开外部文件时隐藏同目录文档":                             "Hide folder files when opening an external file",
+	"在侧栏临时浏览所在文件夹及子目录中受支持的文档；未打开的文件不会加入外部空间或索引。": "Temporarily browse supported documents in the file's folder and subfolders; unopened files are never added or indexed.",
+	"打开外部文件时改为临时打开（不记住）":                         "Open external files temporarily (do not remember)",
+	"将当前临时文档保留到外部空间":                             "Keep current temporary document in External Space",
+	"关闭并忘记当前临时文档":                                "Close and forget current temporary document",
+	"同目录文档":                                      "Folder files",
+	"同目录文档 · 仅显示前 %d 项":                          "Folder files · first %d",
+	"刷新同目录文档":                                    "Refresh folder files",
+	"作为空间打开":                                     "Open as Space",
+	"将此文件夹作为空间打开":                                "Open this folder as a Space",
+	"正在读取同目录文档…":                                 "Reading folder files…",
+	"无法读取同目录文档":                                  "Couldn't read folder files",
+	"未找到可显示的同目录文档":                               "No supported documents in this folder",
+	"返回外部空间":                                     "Back to External Space",
+	"返回临时目录":                                     "Back to Folder Files",
 }

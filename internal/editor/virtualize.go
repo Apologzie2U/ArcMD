@@ -462,19 +462,7 @@ func (e *Editor) tableSpan(b *document.Block, pageW, bodyW float32) (x, w float3
 	}
 	cw := e.cachedTableNaturalWidths(b, 14*e.zoomFactor())
 	wantW := bodyW
-	if len(b.Widths) == cw.cols {
-		sum := float32(0)
-		for _, v := range b.Widths {
-			sum += v
-		}
-		if sum > 0 {
-			for i, v := range b.Widths {
-				if v > 0 && cw.mathNeed[i] > 0 {
-					wantW = max(wantW, cw.mathNeed[i]*sum/v)
-				}
-			}
-		}
-	} else if !cw.allEmpty {
+	if !cw.allEmpty {
 		baseMin := min(float32(52), bodyW/float32(cw.cols))
 		sumNat, sumMathMin := float32(0), float32(0)
 		hasMath := false
@@ -491,6 +479,19 @@ func (e *Editor) tableSpan(b *document.Block, pageW, bodyW float32) (x, w float3
 			wantW = max(wantW, sumNat)
 		} else if hasMath && sumMathMin > bodyW {
 			wantW = max(wantW, sumMathMin)
+		}
+	}
+	if len(b.Widths) == cw.cols {
+		sum := float32(0)
+		for _, v := range b.Widths {
+			sum += v
+		}
+		if sum > 0 {
+			for i, v := range b.Widths {
+				if v > 0 && cw.mathNeed[i] > 0 {
+					wantW = max(wantW, cw.mathNeed[i]*sum/v)
+				}
+			}
 		}
 	}
 	tw := min(availW, wantW)

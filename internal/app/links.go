@@ -257,11 +257,12 @@ func (a *App) tagResults(q string) []action {
 
 // Footer content follows document/index revisions, not redraws or pane widths.
 type pageFooterCache struct {
-	ready        bool
-	liveRevision uint64
-	location     place
-	tags         []string
-	hits         []search.Hit
+	ready            bool
+	liveRevision     uint64
+	location         place
+	withoutBacklinks bool
+	tags             []string
+	hits             []search.Hit
 }
 
 // footerSettle is how long footers wait for typing on a long page to
@@ -316,7 +317,8 @@ func (a *App) footerData(d *document) *pageFooterCache {
 	location := place{d.space.ID, d.rel}
 	cache := &d.footer
 	stale := d.savedSeq > a.search.indexedSeq
-	if !cache.ready || cache.liveRevision != a.search.liveRevision || cache.location != location {
+	hideBacklinks := a.prefs != nil && a.prefs.HideBacklinks
+	if !cache.ready || cache.liveRevision != a.search.liveRevision || cache.location != location || cache.withoutBacklinks != hideBacklinks {
 		var tags []string
 		hasTags := false
 		if !d.dirty() && !stale {
@@ -326,9 +328,14 @@ func (a *App) footerData(d *document) *pageFooterCache {
 			text, spans := d.plainTextAndCodeSpans()
 			tags = wiki.TagNamesExcluding(text, spans)
 		}
+		var hits []search.Hit
+		if !hideBacklinks {
+			hits = ix.Backlinks(d.title(), search.Live{Space: location.space, Path: location.rel}, nil)
+		}
 		*cache = pageFooterCache{ready: true, liveRevision: a.search.liveRevision, location: location,
-			tags: tags,
-			hits: ix.Backlinks(d.title(), search.Live{Space: location.space, Path: location.rel}, nil)}
+			withoutBacklinks: hideBacklinks,
+			tags:             tags,
+			hits:             hits}
 	}
 	return cache
 }
@@ -345,14 +352,14 @@ func (a *App) pageFooterFor(d *document) {
 	}
 
 	type footer struct {
-		rev         uint64
-		location    place
-		blank, dark bool
+		rev                      uint64
+		location                 place
+		blank, dark, noBacklinks bool
 	}
 	ui.DynamicOn(func() footer {
 		a.watchModel()
 		data := a.settledFooter(d)
-		return footer{data.liveRevision, data.location, d.ed.Blank(), a.paperDark}
+		return footer{data.liveRevision, data.location, d.ed.Blank(), a.paperDark, a.prefs != nil && a.prefs.HideBacklinks}
 	}, func(footer) { a.drawPageFooter(d) })
 }
 
@@ -360,7 +367,11 @@ func (a *App) drawPageFooter(d *document) {
 	pg := pageStyle(a.paperDark)
 	data := &d.footer
 	tags, hits := data.tags, data.hits
-	if len(hits) == 0 && len(tags) == 0 && d.ed.Blank() {
+	hideBacklinks := a.prefs != nil && a.prefs.HideBacklinks
+	if hideBacklinks && len(tags) == 0 {
+		return
+	}
+	if !hideBacklinks && len(hits) == 0 && len(tags) == 0 && d.ed.Blank() {
 		return // a blank page shows its starter alone
 	}
 	ui.Column().Style(style.Gap(10)).Children(func() {
@@ -394,13 +405,28 @@ func (a *App) drawPageFooter(d *document) {
 				}
 			})
 		}
-		ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+		if hideBacklinks {
+			return
+		}
+		hideBacklinksAction := func() {
+			a.toggleBacklinks()
+			a.notify("已隐藏底部反向链接，可在「外观设置」或命令栏中重新开启。")
+		}
+		headerRow := ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 			ui.Icon(iconLink).Style(style.FontSize(14), style.TextColor(style.Palette.TextMuted))
 			label := i18n.T("反向链接")
 			if len(hits) > 0 {
 				label = fmt.Sprintf(i18n.T("反向链接 · %d"), len(hits))
 			}
-			ui.Text(label).Style(style.FontSize(13), style.FontWeight(500), style.TextColor(style.Palette.TextMuted))
+			ui.Text(label).Style(style.FontSize(13), style.FontWeight(500), style.TextColor(style.Palette.TextMuted), style.Grow(1))
+			hideBtn := ui.ButtonBase().Key("hide-backlinks").Style(style.Width(24), style.Height(24), style.Radius(6), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer), style.Hover(style.Background(pg.Hover))).Label(i18n.T("隐藏底部反向链接")).Tooltip(i18n.T("隐藏底部反向链接"))
+			hideBtn.Children(func() {
+				ui.Icon(iconEyeOff).Style(style.FontSize(13.5), style.TextColor(style.Palette.TextMuted.Alpha(0.65)))
+			})
+			hideBtn.OnClick(hideBacklinksAction)
+		})
+		a.contextMenu(headerRow, func(m *editor.PopupMenu) {
+			menuItem(m, iconEyeOff, i18n.T("隐藏底部反向链接")).OnClick(hideBacklinksAction)
 		})
 		if len(hits) == 0 {
 			ui.Text(i18n.T("还没有文档链接到这里。在其他文档中输入 [[ 即可链接到「")+d.title()+"」。").Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted.Alpha(0.8)))

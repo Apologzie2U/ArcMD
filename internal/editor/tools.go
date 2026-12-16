@@ -286,6 +286,13 @@ func (e *Editor) moreMenu() {
 							e.Focus()
 						})
 					}
+					if len(table.Widths) > 0 {
+						GlassMenuItem(sub, iconRotateCcw, i18n.T("恢复自动列宽")).OnClick(func() {
+							e.Engine.SetWidths(table.ID, nil)
+							e.sync()
+							e.Focus()
+						})
+					}
 					sub.Separator()
 				}
 				GlassMenuItem(sub, iconInsertBelow, i18n.T("增加一行")).OnClick(func() {

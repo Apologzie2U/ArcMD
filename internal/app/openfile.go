@@ -14,6 +14,10 @@ import (
 // opening a Markdown file never converts it or copies the user's document.
 // shown, when given, is passed on to openAnywhere.
 func (a *App) openSystemFile(file string, shown ...func(*document)) bool {
+	return a.openFileFromFolder(file, nil, shown...)
+}
+
+func (a *App) openFileFromFolder(file string, folder *externalFolderView, shown ...func(*document)) bool {
 	full, err := filepath.Abs(file)
 	if err == nil {
 		full, err = filepath.EvalSymlinks(full)
@@ -37,24 +41,34 @@ func (a *App) openSystemFile(file string, shown ...func(*document)) bool {
 		a.notify("不支持打开此文件类型：%s", filepath.Base(full))
 		return false
 	}
-	if !a.confirmNavigation(func() { a.openSystemFile(file, shown...) }) {
+	if !a.confirmNavigation(func() { a.openFileFromFolder(file, folder, shown...) }) {
 		return false
 	}
 	target, rel := a.folderSpaceForFile(full)
 	if target == nil {
-		target, err = a.externalSpace()
+		target, err = a.ensureExternalSpace(!a.rememberExternal())
 		if err != nil {
 			a.notify("无法打开文件。%v", err)
 			return false
 		}
-		rel = target.AddExternal(full)
+		rel = a.registerExternalFile(target, full)
 		delete(a.pageTrees, target.ID)
 		if a.state.ActiveSpace() == target {
 			a.refreshTree()
 		}
 		a.saveState()
 	}
-	return a.showSystemDocument(target, rel, shown...)
+	if !a.showSystemDocument(target, rel, shown...) {
+		return false
+	}
+	if a.prefs != nil && a.prefs.ExternalSiblingFolder && target.IsExternal() {
+		if folder == nil || a.externalFolder != folder {
+			a.showExternalFolder(filepath.Dir(full))
+		}
+	} else {
+		a.closeExternalFolder()
+	}
+	return true
 }
 
 // folderSpaceForFile locates a canonical file in the deepest folder space.

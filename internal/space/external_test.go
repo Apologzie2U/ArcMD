@@ -61,3 +61,100 @@ func TestExternalSpacePersistsAndCannotBeRemoved(t *testing.T) {
 		t.Fatal("accepted relative file")
 	}
 }
+
+func TestTemporaryExternalSpaceAndFilesOmittedOnSave(t *testing.T) {
+	st := &State{}
+	work := st.Add("Work", t.TempDir())
+	if err := st.SetActive(work.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	extRoot := t.TempDir()
+	ext := st.EnsureExternal("External", extRoot)
+	ext.TemporarySpace = true
+	if err := st.SetActive(ext.ID); err != nil {
+		t.Fatal(err)
+	}
+	tempPath := filepath.Join(t.TempDir(), "OneOff.md")
+	tempRel := ext.AddExternalTemporary(tempPath)
+	if !ext.IsTemporaryExternal(tempRel) {
+		t.Fatal("expected temporary external file")
+	}
+	ext.LastOpen = tempRel
+	st.ToggleFavorite(ext.ID, tempRel)
+	st.AddBookmark(Bookmark{Space: ext.ID, Path: tempRel, Block: "b1"})
+
+	store := NewStore(filepath.Join(extRoot, "spaces.json"))
+	if err := store.Save(st); err != nil {
+		t.Fatal(err)
+	}
+	// In-memory state must remain intact.
+	if st.Get(ExternalID) == nil || st.Active != ExternalID || !ext.IsTemporaryExternal(tempRel) {
+		t.Fatal("Save mutated in-memory temporary state")
+	}
+
+	loaded, err := store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Get(ExternalID) != nil {
+		t.Fatalf("temporary-only External Space was persisted: %+v", loaded.Get(ExternalID))
+	}
+	if loaded.Active != work.ID {
+		t.Fatalf("loaded.Active = %q, want %q", loaded.Active, work.ID)
+	}
+	if len(loaded.Favorites) != 0 || len(loaded.Bookmarks) != 0 {
+		t.Fatalf("temporary favorite/bookmark persisted: fav=%v bm=%v", loaded.Favorites, loaded.Bookmarks)
+	}
+}
+
+func TestMixedPermanentAndTemporaryExternalFilesOnSave(t *testing.T) {
+	st := &State{}
+	extRoot := t.TempDir()
+	ext := st.EnsureExternal("External", extRoot)
+
+	savedPath := filepath.Join(t.TempDir(), "Saved.md")
+	savedRel := ext.AddExternal(savedPath)
+	// Opening an already permanent file temporarily must keep it permanent.
+	if got := ext.AddExternalTemporary(savedPath); got != savedRel || ext.IsTemporaryExternal(savedRel) {
+		t.Fatalf("AddExternalTemporary downgraded permanent entry: got=%q temp=%v", got, ext.IsTemporaryExternal(savedRel))
+	}
+
+	tempPath := filepath.Join(t.TempDir(), "Temp.md")
+	tempRel := ext.AddExternalTemporary(tempPath)
+	ext.LastOpen = tempRel
+
+	store := NewStore(filepath.Join(extRoot, "spaces.json"))
+	if err := store.Save(st); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	loadedExt := loaded.Get(ExternalID)
+	if loadedExt == nil {
+		t.Fatal("missing permanent External Space after load")
+	}
+	if len(loadedExt.ExternalFiles) != 1 || loadedExt.ExternalFiles[savedRel] != savedPath {
+		t.Fatalf("loaded ExternalFiles = %+v, want only %q", loadedExt.ExternalFiles, savedRel)
+	}
+	if loadedExt.LastOpen != "" {
+		t.Fatalf("loaded LastOpen = %q, want empty", loadedExt.LastOpen)
+	}
+
+	// Promoting the temporary file persists it.
+	if !ext.PromoteExternal(tempRel) || ext.IsTemporaryExternal(tempRel) {
+		t.Fatal("PromoteExternal failed")
+	}
+	if err := store.Save(st); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reloaded.Get(ExternalID).ExternalFiles) != 2 {
+		t.Fatalf("expected 2 persisted external files after promote, got %+v", reloaded.Get(ExternalID).ExternalFiles)
+	}
+}

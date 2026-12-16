@@ -1011,6 +1011,10 @@ func (a *App) toolbar(compact bool, caption, cardWidth float32, bar ui.TitleBar)
 		}
 		slot.Children(func() {
 			a.address(usable >= 520)
+			if !a.updates.whatsNewOpen && a.doc != nil && a.doc.space.IsTemporaryExternal(a.doc.rel) {
+				ui.Box().Style(style.Width(6), style.NoShrink(true))
+				a.temporaryExternalControls(t, a.doc.space, a.doc.rel)
+			}
 		})
 		ui.Box().Style(style.Width(6))
 		if a.updates.whatsNewOpen {
@@ -1130,6 +1134,35 @@ func (a *App) address(reserveDrag bool) {
 	})
 	f.OnClick(func() {
 		a.openPalette()
+	})
+}
+
+func (a *App) temporaryExternalControls(t *ui.Theme, sp *space.Space, rel string) {
+	ui.Row().Key("temp-external-controls").Style(style.Gap(4), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+		keep := ui.ButtonBase().Key("temp-external-keep").
+			Style(style.Height(22), style.Padding(0, 8), style.Radius(6), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Cursor(style.CursorPointer)).
+			Style(style.Background(hoverFill(t)), style.Hover(style.Background(glass(t)))).
+			Label(i18n.T("保留到外部空间")).Tooltip(i18n.T("临时打开，关闭或退出后不会保留；点击可保留到外部空间"))
+		keep.Draw(func(p *ui.Painter, r ui.Rect) {
+			p.Border(r, separator(t), 1, 6)
+		})
+		keep.Children(func() {
+			ui.Text(i18n.T("临时")).Style(style.FontSize(11), style.FontWeight(500), style.TextColor(t.Text.Alpha(0.76)), style.NoWrap(true))
+		})
+		keep.OnClick(func() {
+			a.keepExternal(sp, rel)
+		})
+
+		closeBtn := ui.ButtonBase().Key("temp-external-close").
+			Style(style.Width(22), style.Height(22), style.Radius(6), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Cursor(style.CursorPointer)).
+			Style(style.Hover(style.Background(hoverFill(t)))).
+			Label(i18n.T("关闭临时文档")).Tooltip(i18n.T("关闭临时文档"))
+		closeBtn.Children(func() {
+			ui.Icon(iconX).Style(style.FontSize(13), style.TextColor(t.Text.Alpha(0.68)))
+		})
+		closeBtn.OnClick(func() {
+			a.forgetExternal(sp, rel)
+		})
 	})
 }
 

@@ -156,6 +156,7 @@ type Prefs struct {
 	// Minimap shows a scaled overview of the document at the editor's right
 	// edge, with a viewport thumb for navigation.
 	Minimap            bool `json:"minimap,omitempty"`
+	HideBacklinks      bool `json:"hideBacklinks,omitempty"`
 	MindMapBothSides   bool `json:"mindMapBothSides,omitempty"`
 	MindMapOpen        bool `json:"mindMapOpen,omitempty"`
 	SourceSplit        bool `json:"sourceSplit,omitempty"`
@@ -196,6 +197,13 @@ type Prefs struct {
 	PetPosY      float32 `json:"petPosY,omitempty"`
 	// HideTrayIcon hides the system tray icon on Linux and Windows.
 	HideTrayIcon bool `json:"hideTrayIcon,omitempty"`
+	// ExternalRemember persists externally opened files in the built-in External
+	// Space across restarts. When false (default), external files open in
+	// temporary mode and are omitted from spaces.json unless explicitly kept.
+	ExternalRemember bool `json:"externalRemember,omitempty"`
+	// ExternalSiblingFolder shows a temporary folder tree of supported documents
+	// in the same directory when opening an external file.
+	ExternalSiblingFolder bool `json:"externalSiblingFolder,omitempty"`
 	// CloseBehavior controls what closing the main window does on Linux and
 	// Windows: "" or "tray" hides to the system tray (when the tray icon is
 	// shown), while "quit" exits immediately.

@@ -257,6 +257,25 @@ func (a *App) actions() []action {
 	}
 	dir := a.currentDir()
 	cmd(i18n.T("打开文件…"), "", a.chooseExternalFiles)
+	if label := a.externalFolderSwitchLabel(active); label != "" {
+		cmd(i18n.T(label), "", func() { a.toggleExternalFolder(active) })
+	}
+	rememberCmd := i18n.T("打开外部文件时自动记入外部空间")
+	if a.rememberExternal() {
+		rememberCmd = i18n.T("打开外部文件时改为临时打开（不记住）")
+	}
+	cmd(rememberCmd, "", func() {
+		a.prefs.ExternalRemember = !a.prefs.ExternalRemember
+		a.savePrefs()
+	})
+	siblingCmd := i18n.T("打开外部文件时显示同目录文档")
+	if a.prefs != nil && a.prefs.ExternalSiblingFolder {
+		siblingCmd = i18n.T("打开外部文件时隐藏同目录文档")
+	}
+	cmd(siblingCmd, "", func() {
+		a.prefs.ExternalSiblingFolder = !a.prefs.ExternalSiblingFolder
+		a.applyExternalFolderPreference()
+	})
 	if ext := a.state.Get(space.ExternalID); ext != nil {
 		if len(ext.ExternalFiles) > 0 {
 			cmd(i18n.T("清理外部空间中不存在的文件"), "", func() { a.cleanMissingExternal(ext) })
@@ -438,6 +457,11 @@ func (a *App) actions() []action {
 		minimap = i18n.T("隐藏文档小地图")
 	}
 	cmd(minimap, a.keyLabel("minimap"), a.toggleMinimap)
+	backlinksCmd := i18n.T("隐藏底部反向链接")
+	if a.prefs.HideBacklinks {
+		backlinksCmd = i18n.T("显示底部反向链接")
+	}
+	cmd(backlinksCmd, "", a.toggleBacklinks)
 	petCmd := i18n.T("隐藏小海狸伙伴")
 	if a.prefs.PetHidden {
 		petCmd = i18n.T("显示小海狸伙伴")
@@ -589,7 +613,12 @@ func (a *App) actions() []action {
 		rel := a.doc.rel
 		sp := a.doc.space
 		if sp.IsExternal() {
-			cmd(i18n.T("从外部空间移除"), "", func() { a.forgetExternal(sp, rel) })
+			if sp.IsTemporaryExternal(rel) {
+				cmd(i18n.T("将当前临时文档保留到外部空间"), "", func() { a.keepExternal(sp, rel) })
+				cmd(i18n.T("关闭并忘记当前临时文档"), "", func() { a.forgetExternal(sp, rel) })
+			} else {
+				cmd(i18n.T("从外部空间移除"), "", func() { a.forgetExternal(sp, rel) })
+			}
 		}
 		fav := i18n.T("添加到收藏")
 		if a.state.IsFavorite(sp.ID, rel) {

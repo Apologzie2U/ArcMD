@@ -31,6 +31,39 @@ func (st *State) EnsureExternal(name, root string) *Space {
 // AddExternal registers an absolute file without scanning or moving anything.
 // Local names stay flat and unambiguous even when two folders contain README.md.
 func (s *Space) AddExternal(full string) string {
+	rel := s.addExternalEntry(full)
+	if rel == "" {
+		return ""
+	}
+	delete(s.TemporaryExternal, rel)
+	s.TemporarySpace = false
+	return rel
+}
+
+// AddExternalTemporary registers an absolute file for the current session only.
+// If full is already permanently registered, its existing entry stays permanent.
+func (s *Space) AddExternalTemporary(full string) string {
+	if !s.IsExternal() || !filepath.IsAbs(full) {
+		return ""
+	}
+	clean := filepath.Clean(full)
+	for rel, file := range s.ExternalFiles {
+		if file == clean {
+			return rel
+		}
+	}
+	rel := s.addExternalEntry(clean)
+	if rel == "" {
+		return ""
+	}
+	if s.TemporaryExternal == nil {
+		s.TemporaryExternal = map[string]bool{}
+	}
+	s.TemporaryExternal[rel] = true
+	return rel
+}
+
+func (s *Space) addExternalEntry(full string) string {
 	if !s.IsExternal() || !filepath.IsAbs(full) {
 		return ""
 	}
@@ -56,4 +89,32 @@ func (s *Space) AddExternal(full string) string {
 			return rel
 		}
 	}
+}
+
+// IsTemporaryExternal reports whether rel is a session-only external file.
+func (s *Space) IsTemporaryExternal(rel string) bool {
+	return s != nil && s.IsExternal() && s.TemporaryExternal[rel]
+}
+
+// PromoteExternal converts a temporary external file into a permanent entry.
+func (s *Space) PromoteExternal(rel string) bool {
+	if !s.IsTemporaryExternal(rel) {
+		return false
+	}
+	delete(s.TemporaryExternal, rel)
+	s.TemporarySpace = false
+	return true
+}
+
+// HasPermanentExternal reports whether the external space has any non-temporary file.
+func (s *Space) HasPermanentExternal() bool {
+	if !s.IsExternal() {
+		return false
+	}
+	for rel := range s.ExternalFiles {
+		if !s.TemporaryExternal[rel] {
+			return true
+		}
+	}
+	return false
 }

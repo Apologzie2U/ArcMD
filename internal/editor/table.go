@@ -895,19 +895,20 @@ const (
 )
 
 type tableToolbarKey struct {
-	mode          tableToolbarMode
-	tableID       string
-	cellID        string
-	r             document.CellRange
-	rows          bool
-	index         int
-	canSort       bool
-	merged        bool
-	single        bool
-	style         document.Style
-	align, valign string
-	bg            string
-	fillOpen      bool
+	mode            tableToolbarMode
+	tableID         string
+	cellID          string
+	r               document.CellRange
+	rows            bool
+	index           int
+	canSort         bool
+	hasCustomWidths bool
+	merged          bool
+	single          bool
+	style           document.Style
+	align, valign   string
+	bg              string
+	fillOpen        bool
 }
 
 func (e *Editor) tableMenuOpen() bool {
@@ -978,17 +979,18 @@ func (e *Editor) tableToolbarState() tableToolbarKey {
 		table := e.blockByID(sel.id)
 		align, valign, bg := e.cellAlignPair(table, lines)
 		return tableToolbarKey{
-			mode:     tableToolbarLine,
-			tableID:  sel.id,
-			r:        lines,
-			rows:     sel.rows,
-			index:    sel.index,
-			canSort:  !sel.rows && e.Doc.CanSortTable(sel.id),
-			style:    e.Engine.CellsStyle(sel.id, lines),
-			align:    align,
-			valign:   valign,
-			bg:       bg,
-			fillOpen: e.cellFillOpen,
+			mode:            tableToolbarLine,
+			tableID:         sel.id,
+			r:               lines,
+			rows:            sel.rows,
+			index:           sel.index,
+			canSort:         !sel.rows && e.Doc.CanSortTable(sel.id),
+			hasCustomWidths: table != nil && len(table.Widths) > 0,
+			style:           e.Engine.CellsStyle(sel.id, lines),
+			align:           align,
+			valign:          valign,
+			bg:              bg,
+			fillOpen:        e.cellFillOpen,
 		}
 	}
 	if cell, ok := e.caretCell(); ok && activeFocus && !e.dragging && e.Anchor == e.Caret && !e.hasCompetingPopup() {
@@ -1091,6 +1093,9 @@ func (e *Editor) lineToolbar(surface ui.Element, layoutUpdate *ui.Signal[uint64]
 	if st.canSort {
 		barW += 67
 	}
+	if st.hasCustomWidths {
+		barW += 30
+	}
 	barPos := func() (float32, float32) {
 		layoutUpdate.Get()
 		d, ok := e.tableDecoration(st.tableID)
@@ -1152,6 +1157,13 @@ func (e *Editor) lineToolbar(surface ui.Element, layoutUpdate *ui.Signal[uint64]
 						e.Focus()
 					})
 				}
+			}
+			if st.hasCustomWidths {
+				markButton(e.page, "table:auto-widths", iconRotateCcw, i18n.T("恢复自动列宽"), false).OnClick(func() {
+					e.Engine.SetWidths(st.tableID, nil)
+					e.sync()
+					e.Focus()
+				})
 			}
 			ui.Box().Style(style.Width(1), style.Height(20)).Style(style.Background(style.Palette.Border))
 			del := ui.ButtonBase().Key("table:delete").Style(style.Width(24), style.Height(24)).Style(style.Radius(4), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label(remove).Tooltip(remove + " (⌫)").KeepFocus()

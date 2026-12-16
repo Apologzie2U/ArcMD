@@ -48,6 +48,12 @@ type Space struct {
 	// ExternalFiles maps the built-in external space's local names to the
 	// explicitly opened absolute files. Root holds only private metadata.
 	ExternalFiles map[string]string `json:"externalFiles,omitempty"`
+	// TemporaryExternal marks session-only ExternalFiles entries that must not
+	// be written to spaces.json unless explicitly promoted.
+	TemporaryExternal map[string]bool `json:"-"`
+	// TemporarySpace marks a built-in external space created solely for
+	// temporary external files during the current session.
+	TemporarySpace bool `json:"-"`
 	// Pinned is what version 3 kept of the space's pinned documents; Load
 	// moves it to State.Favorites, which every space shows.
 	Pinned []string `json:"pinned,omitempty"`
@@ -573,6 +579,9 @@ type State struct {
 	// BookmarkNoInherit suppresses hash-based bookmark inheritance for
 	// documents whose bookmarks were explicitly cleared by the user.
 	BookmarkNoInherit map[string]string `json:"bookmarkNoInherit,omitempty"`
+	// LastRegularActive tracks the last active non-external space in memory so
+	// temporary external sessions fall back cleanly without saving ExternalID.
+	LastRegularActive string `json:"-"`
 }
 
 // CurrentVersion is the version of the state's JSON format. Version 2
@@ -628,6 +637,9 @@ func (st *State) SetActive(id string) error {
 		return ErrNotFound
 	}
 	st.Active = id
+	if id != ExternalID {
+		st.LastRegularActive = id
+	}
 	return nil
 }
 

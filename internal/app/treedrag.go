@@ -851,6 +851,7 @@ func (a *App) pinIn(sp *space.Space, rel string, index int) {
 	if i := a.state.FavoriteIndex(sp.ID, rel); i >= 0 {
 		a.state.ToggleFavorite(sp.ID, rel)
 	}
+	sp.PromoteExternal(rel)
 	sp.Pin(rel, at)
 	a.saveState()
 }

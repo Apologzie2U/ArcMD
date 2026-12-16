@@ -45,6 +45,39 @@ func TestMinimapDefaultAndRoundTrip(t *testing.T) {
 	}
 }
 
+func TestHideBacklinksDefaultAndRoundTrip(t *testing.T) {
+	s := Store{Path: filepath.Join(t.TempDir(), "prefs.json")}
+	p, err := s.Load()
+	if err != nil || p.HideBacklinks {
+		t.Fatalf("hideBacklinks default = %v, %v", p.HideBacklinks, err)
+	}
+	p.HideBacklinks = true
+	if err := s.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	q, err := s.Load()
+	if err != nil || !q.HideBacklinks {
+		t.Fatalf("hideBacklinks did not round-trip: %v, %v", q.HideBacklinks, err)
+	}
+}
+
+func TestExternalOpenPrefsDefaultAndRoundTrip(t *testing.T) {
+	s := Store{Path: filepath.Join(t.TempDir(), "prefs.json")}
+	p, err := s.Load()
+	if err != nil || p.ExternalRemember || p.ExternalSiblingFolder {
+		t.Fatalf("external open prefs defaults = (%v, %v), %v", p.ExternalRemember, p.ExternalSiblingFolder, err)
+	}
+	p.ExternalRemember = true
+	p.ExternalSiblingFolder = true
+	if err := s.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	q, err := s.Load()
+	if err != nil || !q.ExternalRemember || !q.ExternalSiblingFolder {
+		t.Fatalf("external open prefs did not round-trip: %+v, %v", q, err)
+	}
+}
+
 func TestSourceSplitPrefsDefaultAndRoundTrip(t *testing.T) {
 	s := Store{Path: filepath.Join(t.TempDir(), "prefs.json")}
 	p, err := s.Load()

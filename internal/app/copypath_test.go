@@ -266,6 +266,7 @@ func TestSidebarCopyPathExternalAndCustomFolderSpace(t *testing.T) {
 
 	// 2. Built-in external files space (sp.IsExternal() == true):
 	// single & multi-select expose Copy Absolute Path pointing to real files.
+	a.prefs.ExternalRemember = true
 	dirA := t.TempDir()
 	dirB := t.TempDir()
 	fileA := filepath.Join(dirA, "AlphaExt.md")

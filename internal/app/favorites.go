@@ -510,6 +510,7 @@ func (a *App) pinAt(d dragged, i int) {
 		if !a.state.IsFavorite(sp.ID, rel) {
 			a.state.ToggleFavorite(sp.ID, rel)
 		}
+		sp.PromoteExternal(rel)
 		sp.Unpin(rel) // one item is pinned or a favorite, never both
 		a.state.MoveFavorite(a.state.FavoriteIndex(sp.ID, rel), at)
 		at = min(at+1, len(a.state.Favorites))

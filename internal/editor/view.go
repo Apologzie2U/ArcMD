@@ -2877,7 +2877,7 @@ func (e *Editor) decorationOffset(d decoration) (dx, dy float32) {
 
 func (e *Editor) scrollContentHeight(hasFooter bool) float32 {
 	height := e.height
-	if hasFooter {
+	if hasFooter && e.footerH > 0 {
 		height = max(height, e.footerTop()+e.footerH+pageBottom)
 	}
 	if e.typewriter {

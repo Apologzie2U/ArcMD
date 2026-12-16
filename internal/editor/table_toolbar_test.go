@@ -239,3 +239,90 @@ func TestMergedCellToolbarHidesWhileCompetingPopupOpen(t *testing.T) {
 		t.Fatalf("merged cell toolbar should hide while inline calc popup is open")
 	}
 }
+
+func TestWideTablePreservesAutoExpandedWidthAfterColumnResizeAndResets(t *testing.T) {
+	md := "| Col One Long Header | Col Two Long Header | Col Three Long Header | Col Four Long Header | Col Five Long Header |\n" +
+		"| --- | --- | --- | --- | --- |\n" +
+		"| long content column one | long content column two | long content column three | long content column four | long content column five |"
+	e := New(md)
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		w := c.Size().Get().Width
+		View(e, Options{Width: w, Theme: c.Theme()})
+	}, 1400, 700)
+	tt.Frame()
+	focus(e, tt)
+
+	tbl := e.Doc.Blocks[0]
+	decBefore, ok := e.tableDecoration(tbl.ID)
+	if !ok {
+		t.Fatal("missing table decoration")
+	}
+	if decBefore.rect.W <= 820 {
+		t.Fatalf("expected 5-column table to expand past 820px body width, got %v", decBefore.rect.W)
+	}
+	if len(e.resizers) < 1 {
+		t.Fatalf("expected table column resizers, got %d", len(e.resizers))
+	}
+
+	bounds, ok := tt.Find("文档")
+	if !ok {
+		t.Fatal("missing editor surface")
+	}
+	handle := e.resizers[0]
+	tt.Press(ui.Point{X: bounds.X + handle.x, Y: bounds.Y + handle.y + 12}, 0)
+	tt.MoveTo(ui.Point{X: bounds.X + handle.x + 24, Y: bounds.Y + handle.y + 12})
+	tt.Release(ui.Point{X: bounds.X + handle.x + 24, Y: bounds.Y + handle.y + 12})
+	tt.Frame()
+
+	if len(tbl.Widths) != 5 {
+		t.Fatalf("expected 5 custom widths after resize, got %v", tbl.Widths)
+	}
+	decAfter, ok := e.tableDecoration(tbl.ID)
+	if !ok {
+		t.Fatal("missing table decoration after resize")
+	}
+	if abs32(decAfter.rect.W-decBefore.rect.W) > 1 {
+		t.Fatalf("resized 5-column table width collapsed/changed: before=%v after=%v", decBefore.rect.W, decAfter.rect.W)
+	}
+
+	// Select a column line and verify the "恢复自动列宽" toolbar button clears custom widths.
+	e.SelectTableLine(tbl.ID, false, 0)
+	e.invalidate()
+	tt.Frame()
+	if err := tt.Click("恢复自动列宽"); err != nil {
+		t.Fatalf("click reset auto column widths: %v", err)
+	}
+	tt.Frame()
+	if len(tbl.Widths) != 0 {
+		t.Fatalf("expected tbl.Widths cleared after reset, got %v", tbl.Widths)
+	}
+	if exported := ExportMarkdown(e.Doc); strings.Contains(exported, "<colgroup>") {
+		t.Fatalf("expected clean Markdown pipe table after reset, got:\n%s", exported)
+	}
+
+	// Button should disappear when table has no custom widths.
+	e.SelectTableLine(tbl.ID, false, 0)
+	e.invalidate()
+	tt.Frame()
+	if _, ok := tt.Find("恢复自动列宽"); ok {
+		t.Fatal("reset auto column widths button should hide when widths are already auto")
+	}
+
+	// A 3-column table with custom Widths summing > 820 must still fit standard 820px body width.
+	e3 := New("| A | B | C |\n| --- | --- | --- |\n| 1 | 2 | 3 |")
+	e3.Engine.SetWidths(e3.Doc.Blocks[0].ID, []float32{400, 400, 400})
+	tt3 := ui.NewTester(func() {
+		c := ui.Current()
+		w := c.Size().Get().Width
+		View(e3, Options{Width: w, Theme: c.Theme()})
+	}, 1400, 700)
+	tt3.Frame()
+	dec3, ok := e3.tableDecoration(e3.Doc.Blocks[0].ID)
+	if !ok {
+		t.Fatal("missing 3-col table decoration")
+	}
+	if abs32(dec3.rect.W-820) > 1 {
+		t.Fatalf("3-column resized table width = %v, want 820", dec3.rect.W)
+	}
+}

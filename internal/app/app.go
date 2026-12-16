@@ -271,8 +271,9 @@ type App struct {
 	// rests on it (preview.go).
 	preview preview
 	// overview shows every space at once, as Zen's.
-	library   library
-	spaceForm spaceForm
+	library        library
+	spaceForm      spaceForm
+	externalFolder *externalFolderView
 	// settingsOpen shows the settings window on settingsTab.
 	settingsOpen         bool
 	settingsTab          string
@@ -1127,6 +1128,9 @@ func (a *App) retireClosedDocuments(candidates ...*document) {
 		if d != nil && !resident[d] {
 			a.destroyHTMLWebViewsForDoc(d)
 			d.close()
+			if d.space != nil && d.space.IsTemporaryExternal(d.rel) && a.residentDocument(d.space.ID, d.rel) == nil {
+				a.dropTemporaryExternal(d.space, d.rel)
+			}
 			a.scheduleHeapTrim()
 		}
 	}
@@ -2021,6 +2025,7 @@ func (a *App) movedKeepingTree(sp *space.Space, from, to string, relinkSections 
 func (a *App) movedImpl(sp *space.Space, from, to string, refreshTree, relinkSections bool) {
 	if sp.IsExternal() && from != to {
 		delete(sp.ExternalFiles, from)
+		delete(sp.TemporaryExternal, from)
 	}
 	_ = history.Move(a.historyRoot(sp), from, to)
 	if !sp.IsExternal() {
@@ -2245,6 +2250,7 @@ func (a *App) toggleFavorite(sp *space.Space, rel string) {
 	if sp != nil {
 		a.state.ToggleFavorite(sp.ID, rel)
 		if a.state.IsFavorite(sp.ID, rel) {
+			sp.PromoteExternal(rel)
 			sp.Unpin(rel)
 		}
 		a.saveState()

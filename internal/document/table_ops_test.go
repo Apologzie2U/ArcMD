@@ -188,3 +188,95 @@ func TestFragmentFromCellWithVAlignClearsVAlign(t *testing.T) {
 		t.Fatalf("Doc.Encode() after pasting cross-block fragment failed: %v", err)
 	}
 }
+
+func TestResizeTableAndTableInsertInheritRowAlignment(t *testing.T) {
+	tbl := Table(3, 3)
+	// Row 0: default / center / right.
+	tbl.Children[0].Children[1].Align = "center"
+	tbl.Children[0].Children[2].Align = "right"
+	// Row 1: left (""), center+middle+bg, right+bottom.
+	tbl.Children[1].Children[1].Align = "center"
+	tbl.Children[1].Children[1].VAlign = "middle"
+	tbl.Children[1].Children[1].Background = "light-blue"
+	tbl.Children[1].Children[2].Align = "right"
+	tbl.Children[1].Children[2].VAlign = "bottom"
+	// Row 2: merged horizontally across col 0..1 with center/middle/bg, and right/top in col 2.
+	tbl.Children[2].Children[0].Runs = []Run{{Text: "Merged"}}
+	tbl.Children[2].Children[0].Align = "center"
+	tbl.Children[2].Children[0].VAlign = "middle"
+	tbl.Children[2].Children[0].Background = "light-green"
+	tbl.Children[2].Children[0].ColSpan = 2
+	tbl.Children[2].Children[2].Runs = []Run{{Text: "End"}}
+	tbl.Children[2].Children[2].Align = "right"
+
+	e := NewEngine(&Document{Format: "arcmd", Version: CurrentVersion, Blocks: []*Block{tbl}})
+	tbl = e.Doc.Blocks[0]
+
+	// 1. ResizeTable appends a row inheriting from the last row (including merged anchor cell), without copying Background.
+	leaf, _ := e.LeafByID(tbl.Children[2].Children[2].ID)
+	e.Anchor, e.Caret = leaf.End, leaf.End
+	e.ResizeTable(true, 1)
+	if len(tbl.Children) != 4 {
+		t.Fatalf("rows after ResizeTable = %d, want 4", len(tbl.Children))
+	}
+	added := tbl.Children[3]
+	for ci, want := range []struct{ align, valign string }{
+		{"center", "middle"},
+		{"center", "middle"},
+		{"right", ""},
+	} {
+		got := added.Children[ci]
+		if got.Align != want.align || got.VAlign != want.valign || got.Background != "" {
+			t.Fatalf("ResizeTable col %d = (align=%q valign=%q bg=%q), want (%q %q \"\")",
+				ci, got.Align, got.VAlign, got.Background, want.align, want.valign)
+		}
+	}
+
+	// 2. TableInsert in the middle (at=2) inherits from row 1, without copying Background.
+	e.TableInsert(tbl.ID, true, 2)
+	if len(tbl.Children) != 5 {
+		t.Fatalf("rows after mid TableInsert = %d, want 5", len(tbl.Children))
+	}
+	mid := tbl.Children[2]
+	for ci, want := range []struct{ align, valign string }{
+		{"", ""},
+		{"center", "middle"},
+		{"right", "bottom"},
+	} {
+		got := mid.Children[ci]
+		if got.Align != want.align || got.VAlign != want.valign || got.Background != "" {
+			t.Fatalf("mid TableInsert col %d = (align=%q valign=%q bg=%q), want (%q %q \"\")",
+				ci, got.Align, got.VAlign, got.Background, want.align, want.valign)
+		}
+	}
+
+	// 3. TableInsert at top (at=0) inherits from row 0.
+	e.TableInsert(tbl.ID, true, 0)
+	if len(tbl.Children) != 6 {
+		t.Fatalf("rows after top TableInsert = %d, want 6", len(tbl.Children))
+	}
+	top := tbl.Children[0]
+	for ci, want := range []string{"", "center", "right"} {
+		if top.Children[ci].Align != want {
+			t.Fatalf("top TableInsert col %d align = %q, want %q", ci, top.Children[ci].Align, want)
+		}
+	}
+
+	// 4. TableInsert at bottom (at=len) inherits from the last row.
+	e.TableInsert(tbl.ID, true, len(tbl.Children))
+	if len(tbl.Children) != 7 {
+		t.Fatalf("rows after bottom TableInsert = %d, want 7", len(tbl.Children))
+	}
+	bot := tbl.Children[6]
+	for ci, want := range []struct{ align, valign string }{
+		{"center", "middle"},
+		{"center", "middle"},
+		{"right", ""},
+	} {
+		got := bot.Children[ci]
+		if got.Align != want.align || got.VAlign != want.valign {
+			t.Fatalf("bottom TableInsert col %d = (align=%q valign=%q), want (%q %q)",
+				ci, got.Align, got.VAlign, want.align, want.valign)
+		}
+	}
+}

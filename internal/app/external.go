@@ -83,9 +83,15 @@ func renameFile(sp *space.Space, rel, name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	wasTemp := sp.IsTemporaryExternal(rel)
 	to, err := vault.Rename(root, disk, name)
 	if err == nil && sp.IsExternal() {
-		to = sp.AddExternal(filepath.Join(root, to))
+		joined := filepath.Join(root, to)
+		if wasTemp {
+			to = sp.AddExternalTemporary(joined)
+		} else {
+			to = sp.AddExternal(joined)
+		}
 	}
 	return to, err
 }
@@ -96,6 +102,63 @@ func (d *document) localImage(url string) (string, error) {
 
 func (d *document) displayImage(url string) (string, error) {
 	return resolveDisplayImage(d.space, d.rel, url)
+}
+
+func (a *App) rememberExternal() bool {
+	return a.prefs != nil && a.prefs.ExternalRemember
+}
+
+func (a *App) ensureExternalSpace(temporary bool) (*space.Space, error) {
+	existed := a.state.Get(space.ExternalID) != nil
+	sp, err := a.externalSpace()
+	if err != nil {
+		return nil, err
+	}
+	if !existed && temporary {
+		sp.TemporarySpace = true
+	} else if !temporary {
+		sp.TemporarySpace = false
+	}
+	return sp, nil
+}
+
+func (a *App) registerExternalFile(sp *space.Space, full string) string {
+	if sp == nil {
+		return ""
+	}
+	if a.rememberExternal() {
+		return sp.AddExternal(full)
+	}
+	return sp.AddExternalTemporary(full)
+}
+
+func (a *App) keepExternal(sp *space.Space, rel string) {
+	if sp == nil || !sp.PromoteExternal(rel) {
+		return
+	}
+	a.saveState()
+	a.refreshExternalTree(sp)
+	a.notify("已保留到外部空间。")
+}
+
+func (a *App) dropTemporaryExternal(sp *space.Space, rel string) {
+	if sp == nil || !sp.IsTemporaryExternal(rel) {
+		return
+	}
+	if a.renameSpace == sp.ID && a.renaming == rel {
+		a.renaming = ""
+	}
+	a.forgetPicks(sp.ID, rel)
+	a.forgetCopied(sp.ID, rel)
+	a.state.Forget(sp.ID, rel)
+	a.forgetReadingPositions(sp.ID, rel)
+	a.forgetHistoryFile(sp.ID, rel)
+	delete(sp.ExternalFiles, rel)
+	delete(sp.TemporaryExternal, rel)
+	_ = history.Forget(sp.Root, rel)
+	a.refreshExternalTree(sp)
+	a.refreshSearch()
+	a.syncWatches()
 }
 
 // forgetExternal removes only the reference. Saving and conflict handling are
@@ -116,14 +179,71 @@ func (a *App) forgetExternal(sp *space.Space, rel string) {
 			a.replaceReferences(d, nil)
 		}
 	}
+	a.forgetPicks(sp.ID, rel)
 	a.forgetCopied(sp.ID, rel)
 	a.state.Forget(sp.ID, rel)
 	a.forgetReadingPositions(sp.ID, rel)
+	a.forgetHistoryFile(sp.ID, rel)
 	delete(sp.ExternalFiles, rel)
+	delete(sp.TemporaryExternal, rel)
 	_ = history.Forget(sp.Root, rel)
+	if sp.TemporarySpace && len(sp.ExternalFiles) == 0 && a.regularSpaceCount() > 0 {
+		a.hideEmptyTemporaryExternal(sp)
+		return
+	}
 	a.saveState()
 	a.refreshExternalTree(sp)
 	a.refreshSearch()
+}
+
+func (a *App) hideEmptyTemporaryExternal(sp *space.Space) {
+	if sp == nil || !sp.IsExternal() || !sp.TemporarySpace || len(sp.ExternalFiles) > 0 || a.regularSpaceCount() == 0 {
+		return
+	}
+	if active := a.state.ActiveSpace(); active != nil && active.IsExternal() {
+		a.suspendSplit()
+	}
+	a.closeExternalFolder()
+	a.dismissPreview()
+	a.releasePDFHandles(sp, "")
+	if a.state.HideExternal() != nil {
+		return
+	}
+	a.cleanupHiddenExternalSpace(sp, true)
+}
+
+func (a *App) cleanupHiddenExternalSpace(sp *space.Space, restorePrevious bool) {
+	if restorePrevious {
+		if prevID := a.state.LastRegularActive; prevID != "" && a.state.Get(prevID) != nil {
+			_ = a.state.SetActive(prevID)
+		}
+	}
+	if s := a.qa.sessions[sp.ID]; s != nil {
+		if s.cancel != nil {
+			s.cancel()
+		}
+		delete(a.qa.sessions, sp.ID)
+	}
+	delete(a.qa.spaces, sp.ID)
+	delete(a.library.trees, sp.ID)
+	delete(a.library.errs, sp.ID)
+	a.forgetHistorySpace(sp.ID)
+	a.invalidateConflictsCache()
+	a.forgetCopiedSpace(sp.ID)
+	delete(a.sessions, sp.ID)
+	delete(a.pageTrees, sp.ID)
+	a.saveState()
+	a.refreshTree()
+	a.refreshSearch()
+	if a.library.open {
+		a.loadLibrary()
+	}
+	if next := a.state.ActiveSpace(); next != nil {
+		a.ensureSplitRestored(next)
+		if a.doc == nil {
+			a.restoreSpaceSession(next)
+		}
+	}
 }
 
 // clearAndHideExternal drops every registered external file and then hides the
@@ -151,6 +271,7 @@ func (a *App) clearAndHideExternal() {
 	if active := a.state.ActiveSpace(); active != nil && active.IsExternal() {
 		a.suspendSplit()
 	}
+	a.closeExternalFolder()
 	a.dismissPreview()
 	a.releasePDFHandles(sp, "")
 	rels := make([]string, 0, len(sp.ExternalFiles))
@@ -188,43 +309,26 @@ func (a *App) clearAndHideExternal() {
 		delete(sp.ExternalFiles, rel)
 		_ = history.Forget(sp.Root, rel)
 	}
+	sp.TemporaryExternal = nil
+	sp.TemporarySpace = false
 	if a.state.HideExternal() != nil {
 		return
 	}
-	if s := a.qa.sessions[sp.ID]; s != nil {
-		if s.cancel != nil {
-			s.cancel()
-		}
-		delete(a.qa.sessions, sp.ID)
-	}
-	delete(a.qa.spaces, sp.ID)
-	delete(a.library.trees, sp.ID)
-	delete(a.library.errs, sp.ID)
-	a.forgetHistorySpace(sp.ID)
-	a.invalidateConflictsCache()
-	a.forgetCopiedSpace(sp.ID)
-	delete(a.sessions, sp.ID)
-	delete(a.pageTrees, sp.ID)
-	a.saveState()
-	a.refreshTree()
-	a.refreshSearch()
-	if a.library.open {
-		a.loadLibrary()
-	}
-	if next := a.state.ActiveSpace(); next != nil {
-		a.ensureSplitRestored(next)
-		if session := a.session(next.ID); a.doc == nil && session.splitShown && session.split != nil {
-			a.restoreSplit(session.split, session.split.active)
-		} else if a.doc == nil && next.LastOpen != "" {
-			a.open(next.LastOpen)
-		}
-	}
+	a.cleanupHiddenExternalSpace(sp, false)
 	a.notify("已清空并隐藏外部空间，文件保留在原位置。")
 }
 
 // forgetHistorySpace drops navigation entries of a hidden space and keeps the
 // current index on the nearest surviving entry.
 func (a *App) forgetHistorySpace(id string) {
+	a.forgetHistoryWhere(func(p place) bool { return p.space == id })
+}
+
+func (a *App) forgetHistoryFile(id, rel string) {
+	a.forgetHistoryWhere(func(p place) bool { return p.space == id && p.rel == rel })
+}
+
+func (a *App) forgetHistoryWhere(drop func(place) bool) {
 	if len(a.history) == 0 {
 		return
 	}
@@ -232,7 +336,7 @@ func (a *App) forgetHistorySpace(id string) {
 	kept := make([]place, 0, len(a.history))
 	nextAt := 0
 	for i, p := range a.history {
-		if p.space == id {
+		if drop(p) {
 			continue
 		}
 		kept = append(kept, p)

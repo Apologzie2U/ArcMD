@@ -255,6 +255,12 @@ func (a *App) toggleMinimap() {
 	a.savePrefs()
 }
 
+// toggleBacklinks shows or hides the incoming backlinks section below documents.
+func (a *App) toggleBacklinks() {
+	a.prefs.HideBacklinks = !a.prefs.HideBacklinks
+	a.savePrefs()
+}
+
 // setOutline opens or collapses the outline beside the page, in every
 // document.
 func (a *App) setOutline(open bool) {

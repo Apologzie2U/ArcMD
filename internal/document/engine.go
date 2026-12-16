@@ -1813,9 +1813,11 @@ func (e *Engine) ResizeTable(rows bool, delta int) {
 			return
 		}
 		if rows {
-			if delta > 0 {
-				table.Children = append(table.Children, Table(1, len(table.Children[0].Children)).Children[0])
-			} else if len(table.Children) > 1 {
+			if delta > 0 && len(table.Children) > 0 {
+				line := Table(1, len(table.Children[0].Children)).Children[0]
+				inheritRowAlignment(table, len(table.Children)-1, line)
+				table.Children = append(table.Children, line)
+			} else if delta <= 0 && len(table.Children) > 1 {
 				table.Children = table.Children[:len(table.Children)-1]
 			}
 		} else {
@@ -1832,6 +1834,35 @@ func (e *Engine) ResizeTable(rows bool, delta int) {
 	})
 }
 
+func tableCellAnchor(table *Block, row, col int) *Block {
+	if table == nil || row < 0 || row >= len(table.Children) || col < 0 || col >= len(table.Children[row].Children) {
+		return nil
+	}
+	for r := 0; r <= row; r++ {
+		tr := table.Children[r]
+		for c := 0; c <= col && c < len(tr.Children); c++ {
+			cell := tr.Children[c]
+			cols, rows := Span(cell)
+			if r <= row && row < r+rows && c <= col && col < c+cols {
+				return cell
+			}
+		}
+	}
+	return table.Children[row].Children[col]
+}
+
+func inheritRowAlignment(table *Block, refRow int, line *Block) {
+	if table == nil || refRow < 0 || refRow >= len(table.Children) || line == nil {
+		return
+	}
+	for ci, cell := range line.Children {
+		if src := tableCellAnchor(table, refRow, ci); src != nil {
+			cell.Align = src.Align
+			cell.VAlign = src.VAlign
+		}
+	}
+}
+
 // TableInsert adds an empty row (rows) or column to table id before line
 // at, which may be the count to append; the caret moves into the new line.
 func (e *Engine) TableInsert(id string, rows bool, at int) {
@@ -1842,13 +1873,18 @@ func (e *Engine) TableInsert(id string, rows bool, at int) {
 		}
 		table := (*parent)[index]
 		focus := ""
-		shiftSpans(table, rows, at, 1)
 		if rows {
+			if len(table.Children) == 0 {
+				return
+			}
 			at = max(0, min(at, len(table.Children)))
 			line := Table(1, len(table.Children[0].Children)).Children[0]
+			inheritRowAlignment(table, max(0, at-1), line)
+			shiftSpans(table, rows, at, 1)
 			table.Children = append(table.Children[:at:at], append([]*Block{line}, table.Children[at:]...)...)
 			focus = line.Children[0].ID
 		} else {
+			shiftSpans(table, rows, at, 1)
 			at = max(0, min(at, len(table.Children[0].Children)))
 			for i, row := range table.Children {
 				cell := NewBlock("cell", "")

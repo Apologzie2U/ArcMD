@@ -337,12 +337,12 @@ func (a *App) openBookFrom(d *document, rawURL string, split bool) {
 		}
 	}
 	if sp == nil && full != "" {
-		extSp, err := a.externalSpace()
+		extSp, err := a.ensureExternalSpace(!a.rememberExternal())
 		if err != nil {
 			a.notify("无法打开文档。%v", err)
 			return
 		}
-		name := extSp.AddExternal(full)
+		name := a.registerExternalFile(extSp, full)
 		a.saveState()
 		sp, rel = extSp, name
 	}

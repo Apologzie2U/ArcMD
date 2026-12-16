@@ -27,8 +27,15 @@ func externalFile(t *testing.T, name, content string) string {
 	return full
 }
 
-func TestExternalCollectionDoesNotImportFolders(t *testing.T) {
+func newExternalTestApp(t testing.TB) (*App, *ui.Tester) {
+	t.Helper()
 	a, tt := newTestApp(t)
+	a.prefs.ExternalRemember = true
+	return a, tt
+}
+
+func TestExternalCollectionDoesNotImportFolders(t *testing.T) {
+	a, tt := newExternalTestApp(t)
 	first := externalFile(t, "README.md", "# First external\n\nOpened unique content")
 	second := externalFile(t, "README.md", "# Second external")
 	parent := filepath.Dir(first)
@@ -134,7 +141,7 @@ func TestExternalInPlaceSaveAndRename(t *testing.T) {
 }
 
 func TestExternalLinkedFileOpensOnlyWhenFollowed(t *testing.T) {
-	a, _ := newTestApp(t)
+	a, _ := newExternalTestApp(t)
 	file := externalFile(t, "Start.md", "[Next](Next.md)")
 	next := filepath.Join(filepath.Dir(file), "Next.md")
 	if err := os.WriteFile(next, []byte("# Next"), 0600); err != nil {
@@ -168,7 +175,7 @@ func TestExternalRenameSavesDirtyMarkdown(t *testing.T) {
 }
 
 func TestExternalRemoveFromMenuKeepsFilesAndSpace(t *testing.T) {
-	a, tt := newTestApp(t)
+	a, tt := newExternalTestApp(t)
 	file := externalFile(t, "External.md", "# Original")
 	if !a.openSystemFile(file) {
 		t.Fatal("open")
@@ -208,7 +215,7 @@ func TestExternalRemoveFromMenuKeepsFilesAndSpace(t *testing.T) {
 }
 
 func TestExternalRemoveSavesDirtyMarkdown(t *testing.T) {
-	a, _ := newTestApp(t)
+	a, _ := newExternalTestApp(t)
 	file := externalFile(t, "External.md", "# Original")
 	a.openSystemFile(file)
 	sp, rel := a.doc.space, a.doc.rel
@@ -248,6 +255,7 @@ func TestExternalMoveToFolderSpaceKeepsDocument(t *testing.T) {
 
 func TestExternalWatchAndConflict(t *testing.T) {
 	a, tt, w := watchApp(t)
+	a.prefs.ExternalRemember = true
 	file := externalFile(t, "External.md", "")
 	if err := writeNative(filepath.Dir(file), filepath.Base(file), "# Original"); err != nil {
 		t.Fatal(err)
@@ -333,7 +341,7 @@ func TestExternalSnapshot(t *testing.T) {
 }
 
 func TestExternalCleanMissingBarAndBatch(t *testing.T) {
-	a, tt := newTestApp(t)
+	a, tt := newExternalTestApp(t)
 	kept := externalFile(t, "旅行计划.md", "# 旅行计划\n\nSurvivingBodyToken")
 	readme := externalFile(t, "README.md", "# README\n\nAnotherSurvivor")
 	goneMD := externalFile(t, "临时草稿.md", "# 临时草稿\n\nDeletedDraftToken")
@@ -426,7 +434,7 @@ func TestExternalCleanMissingBarAndBatch(t *testing.T) {
 }
 
 func TestExternalCleanMissingSkipsDirtyOpenDocument(t *testing.T) {
-	a, _ := newTestApp(t)
+	a, _ := newExternalTestApp(t)
 	dirtyFile := externalFile(t, "Dirty.md", "# Dirty")
 	goneFile := externalFile(t, "Gone.md", "# Gone")
 
@@ -476,7 +484,7 @@ func TestExternalCleanMissingSkipsDirtyOpenDocument(t *testing.T) {
 }
 
 func TestExternalCleanMissingFromMenuAndPalette(t *testing.T) {
-	a, tt := newTestApp(t)
+	a, tt := newExternalTestApp(t)
 	normalSpace := a.state.ActiveSpace()
 	kept := externalFile(t, "Keep.md", "# Keep")
 	gone1 := externalFile(t, "Stale1.md", "# Stale 1")
@@ -559,7 +567,7 @@ func TestExternalCleanMissingFromMenuAndPalette(t *testing.T) {
 }
 
 func TestExternalCleanMissingUpdatesOpenLibrary(t *testing.T) {
-	a, tt := newTestApp(t)
+	a, tt := newExternalTestApp(t)
 	normalSpace := a.state.ActiveSpace()
 	kept := externalFile(t, "Keep.md", "# Keep")
 	gone1 := externalFile(t, "Gone1.md", "# Gone 1")
@@ -627,7 +635,7 @@ func TestExternalCleanMissingUpdatesOpenLibrary(t *testing.T) {
 }
 
 func TestExternalOpenMissingRefreshesTreeAndBar(t *testing.T) {
-	a, tt := newTestApp(t)
+	a, tt := newExternalTestApp(t)
 	kept := externalFile(t, "Keep.md", "# Keep")
 	goneMD := externalFile(t, "Vanished.md", "# Vanished")
 	replacedPDF := externalFile(t, "Replaced.pdf", "%PDF-1.4\n%%EOF\n")
@@ -682,7 +690,7 @@ func TestExternalOpenMissingRefreshesTreeAndBar(t *testing.T) {
 }
 
 func TestExternalCleanMissingMarksDirtyDocAndSkipsInFlightSave(t *testing.T) {
-	a, tt := newTestApp(t)
+	a, tt := newExternalTestApp(t)
 	dirtyFile := externalFile(t, "Dirty.md", "# Dirty")
 	savingFile := externalFile(t, "Saving.md", "# Saving")
 
@@ -747,7 +755,7 @@ func TestExternalCleanMissingMarksDirtyDocAndSkipsInFlightSave(t *testing.T) {
 }
 
 func TestExternalCachedMissingPrefersLibraryAndWatcherRefreshesLibrary(t *testing.T) {
-	a, tt := newTestApp(t)
+	a, tt := newExternalTestApp(t)
 	normalSpace := a.state.ActiveSpace()
 	kept := externalFile(t, "Keep.md", "# Keep")
 	gone1 := externalFile(t, "Gone1.md", "# Gone 1")
@@ -797,7 +805,7 @@ func TestExternalCachedMissingPrefersLibraryAndWatcherRefreshesLibrary(t *testin
 }
 
 func TestExternalMissingSplitWindowDirCheckDiskAndSettleDim(t *testing.T) {
-	a, tt := newTestApp(t)
+	a, tt := newExternalTestApp(t)
 	kept := externalFile(t, "Keep.md", "# Keep")
 	goneSplit := externalFile(t, "GoneSplit.md", "# Split")
 	goneWin := externalFile(t, "GoneWin.md", "# Win")
@@ -920,7 +928,7 @@ func TestExternalMissingSnapshot(t *testing.T) {
 }
 
 func TestClearAndHideExternalSpace(t *testing.T) {
-	a, tt := newTestApp(t)
+	a, tt := newExternalTestApp(t)
 	first := externalFile(t, "First.md", "# First\n\nFirst body\n")
 	second := externalFile(t, "Second.md", "# Second\n\nSecond body\n")
 	if !a.openSystemFile(first) || !a.openSystemFile(second) {
@@ -1213,7 +1221,7 @@ func TestClearAndHideExternalRestoresSplit(t *testing.T) {
 }
 
 func TestExternalRowTooltipHidesOnPointerLeaveWhileFocused(t *testing.T) {
-	a, tt := newTestApp(t)
+	a, tt := newExternalTestApp(t)
 	f1 := externalFile(t, "Alpha.md", "# Alpha\n\nBody 1")
 	f2 := externalFile(t, "Beta.md", "# Beta\n\nBody 2")
 	gone := externalFile(t, "Gone.md", "# Gone\n\nBody 3")

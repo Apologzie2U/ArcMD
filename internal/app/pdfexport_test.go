@@ -25,6 +25,7 @@ func finishTestPDF(t *testing.T, a *App, tt *ui.Tester) {
 
 func TestExternalMarkdownPDFExport(t *testing.T) {
 	a, tt := newTestApp(t)
+	a.prefs.ExternalRemember = true
 	first := externalFile(t, "Notes.md", "# Other notes\n")
 	source := externalFile(t, "Notes.md", "# Notes\n\n![Local image](figure.png)\n")
 	dir := filepath.Dir(source)

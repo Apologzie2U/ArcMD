@@ -675,6 +675,7 @@ func (a *App) spaceColumn(sp *space.Space, isLive func() bool, header, favShown 
 		return a.columnTheme(c, sp)
 	}
 	type treeState struct {
+		folder                       string
 		revision                     uint64
 		treeEpoch                    uint64
 		doc                          *document
@@ -710,6 +711,11 @@ func (a *App) spaceColumn(sp *space.Space, isLive func() bool, header, favShown 
 			}
 			ui.DynamicOn(func() treeState {
 				a.watchModel()
+				if sp.IsExternal() && isLive() {
+					if folder := a.visibleExternalFolder(sp); folder != nil {
+						return treeState{folder: folder.dir}
+					}
+				}
 				nodes, _ := a.treeOf(sp)
 				pins := pinnedNodes(sp, nodes)
 				virt := a.countVisibleSidebarRows(sp, pins, nodes, sidebarVirtualThreshold) > sidebarVirtualThreshold
@@ -718,16 +724,42 @@ func (a *App) spaceColumn(sp *space.Space, isLive func() bool, header, favShown 
 				}
 				lk := a.columnLook(sp)
 				return treeState{
-					a.sidebarRevision, a.treeEpoch, a.doc, a.renaming, sp.Name, a.sidebarDensity(), a.picksFingerprint(), isLive(), a.spaceForm.open,
+					"", a.sidebarRevision, a.treeEpoch, a.doc, a.renaming, sp.Name, a.sidebarDensity(), a.picksFingerprint(), isLive(), a.spaceForm.open,
 					lk.Dark, int(lk.darkness*100 + 0.5), true,
 				}
 			}, func(ts treeState) {
+				if ts.folder != "" {
+					a.externalFolderSidebar(sp, ts.folder)
+					return
+				}
 				if !ts.virtualized {
 					a.spaceColumnPersistent(sp, ts.live, pinHeight, pinMeasured)
 					return
 				}
 				build(ts.live)
 			})
+			if sp.IsExternal() {
+				ui.DynamicOn(func() string {
+					a.watchModel()
+					if !isLive() {
+						return ""
+					}
+					return a.externalFolderSwitchLabel(sp)
+				}, func(label string) {
+					if label == "" {
+						return
+					}
+					btn := ui.ButtonBase().Key("external-folder-switch").Style(style.Height(28), style.Margin(2, 0, 4, 0), style.Padding(0, 10), style.Radius(8), style.Gap(6), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer), style.NoShrink(true)).
+						Label(i18n.T(label))
+					btn.Style(style.Hover(style.Background(hoverFill(th()))))
+					btn.Children(func() {
+						ui.Text(i18n.T(label)).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+					})
+					btn.OnClick(func() {
+						a.toggleExternalFolder(sp)
+					})
+				})
+			}
 		})
 	})
 }
@@ -2336,6 +2368,7 @@ func (a *App) nodeRowWith(sp *space.Space, n *vault.Node, depth int, parent stri
 				tailMinus
 				tailDirty
 				tailMissing
+				tailTemp
 			)
 			tailFn := func() tailKind {
 				if minus() {
@@ -2346,6 +2379,9 @@ func (a *App) nodeRowWith(sp *space.Space, n *vault.Node, depth int, parent stri
 				}
 				if missing {
 					return tailMissing
+				}
+				if sp.IsTemporaryExternal(n.Path) {
+					return tailTemp
 				}
 				return tailNone
 			}
@@ -2378,6 +2414,8 @@ func (a *App) nodeRowWith(sp *space.Space, n *vault.Node, depth int, parent stri
 					ui.Box().Style(style.Width(6), style.Height(6)).Style(style.Radius(3), style.Background(style.Palette.Accent)).Tooltip(i18n.T("已修改"))
 				case tailMissing:
 					ui.Icon(iconAlert).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted.Alpha(0.75)), style.NoShrink(true))
+				case tailTemp:
+					ui.Text(i18n.T("临时")).Style(style.FontSize(10.5), style.TextColor(style.Palette.TextMuted.Alpha(0.75)), style.NoWrap(true), style.NoShrink(true))
 				}
 			})
 			ui.Show(isInto, intoBadge)
@@ -2597,9 +2635,18 @@ func (a *App) nodeMenu(m *editor.PopupMenu, sp *space.Space, n *vault.Node) {
 			menuItem(m, iconFolderOpen, i18n.RevealInFileManager()).OnClick(func() {
 				a.revealIn(sp, n.Path)
 			})
-			menuDangerItem(m, iconTrash, i18n.T("从外部空间移除")).OnClick(func() {
-				a.forgetExternal(sp, n.Path)
-			})
+			if sp.IsTemporaryExternal(n.Path) {
+				menuItem(m, iconBookmark, i18n.T("保留到外部空间")).OnClick(func() {
+					a.keepExternal(sp, n.Path)
+				})
+				menuDangerItem(m, iconX, i18n.T("关闭临时文档")).OnClick(func() {
+					a.forgetExternal(sp, n.Path)
+				})
+			} else {
+				menuDangerItem(m, iconTrash, i18n.T("从外部空间移除")).OnClick(func() {
+					a.forgetExternal(sp, n.Path)
+				})
+			}
 			return
 		}
 		folders := collectFolders(a.tree)
