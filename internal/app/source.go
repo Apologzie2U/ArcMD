@@ -1318,13 +1318,18 @@ func (a *App) sourceEditorBody(d *document, pg editor.Page) {
 					}
 				}
 
+				draftSynced := false
 				if d.sourceRichReplacePending {
 					rep := d.sourceRichReplaceText
 					d.sourceRichReplacePending = false
 					d.sourceRichReplaceText = ""
-					ta.ReplaceText(0, utf8.RuneCountInString(d.preview), rep)
+					ta.ReplaceText(0, utf8.RuneCountInString(draft.Peek()), rep)
 					d.preview = draft.Peek()
 					d.sourcePreviewText = d.preview
+				} else if draft.Peek() != d.preview {
+					draft.Set(d.preview)
+					draftSynced = true
+					c.After(0, a.modelChanged)
 				}
 
 				f := &d.sourceFind
@@ -1376,62 +1381,66 @@ func (a *App) sourceEditorBody(d *document, pg editor.Page) {
 				d.sourceComposing = ta.Composing()
 				d.noteSourceText()
 
-				if d.previewCaretPending {
-					d.previewCaretPending = false
-					ta.SetTextSelection(d.previewCaret, d.previewCaret)
-				}
-				if d.previewScrollCenterPending && d.sourceViewHeight > 0 && d.sourceLines.Count() > 0 {
-					d.previewScrollCenterPending = false
-					line, column := lineColAtRune(d.preview, d.previewCaret)
-					i := max(0, min(line-1, d.sourceLines.Count()-1))
-					if d.sourceLines.Top(i+1)-d.sourceLines.Top(i) <= d.sourceViewHeight*.65 {
-						target := min(max(0, d.sourceLines.Top(i)-d.sourceViewHeight*.3), a.sourceMaxScrollY(d))
-						_, bottom := sourceCaretRow(d.sourceLines, line, column)
-						scroll.revealAt(d, ta, d.previewCaret, bottom, target)
-						d.previewScroll.ScrollPosition.SetY(target)
+				if !draftSynced {
+					if d.previewCaretPending {
+						d.previewCaretPending = false
+						ta.SetTextSelection(d.previewCaret, d.previewCaret)
 					}
-					d.previewEnteredY = d.previewScroll.Y()
-				} else if !d.previewScrollCenterPending && d.previewEnteredY < 0 {
-					d.previewEnteredY = d.previewScroll.Y()
-				}
-				if d.sourceFocusPending && !d.sourceFind.open {
-					d.sourceFocusPending = false
-					ta.Focus()
-				}
+					if d.previewScrollCenterPending && d.sourceViewHeight > 0 && d.sourceLines.Count() > 0 {
+						d.previewScrollCenterPending = false
+						line, column := lineColAtRune(d.preview, d.previewCaret)
+						i := max(0, min(line-1, d.sourceLines.Count()-1))
+						if d.sourceLines.Top(i+1)-d.sourceLines.Top(i) <= d.sourceViewHeight*.65 {
+							target := min(max(0, d.sourceLines.Top(i)-d.sourceViewHeight*.3), a.sourceMaxScrollY(d))
+							_, bottom := sourceCaretRow(d.sourceLines, line, column)
+							scroll.revealAt(d, ta, d.previewCaret, bottom, target)
+							d.previewScroll.ScrollPosition.SetY(target)
+						}
+						d.previewEnteredY = d.previewScroll.Y()
+					} else if !d.previewScrollCenterPending && d.previewEnteredY < 0 {
+						d.previewEnteredY = d.previewScroll.Y()
+					}
+					if d.sourceFocusPending && !d.sourceFind.open {
+						d.sourceFocusPending = false
+						ta.Focus()
+					}
 
-				selA, selB := ta.TextSelection()
-				caret := selB
-				if movedCaret == selA || movedCaret == selB {
-					caret = movedCaret
-				} else if selA != selB && (selB == d.sourceSelEnd && selA != d.sourceSelStart || selA == d.sourceSelStart && selB == d.sourceSelEnd && d.sourceCaret == selA) {
-					caret = selA
-				}
-				movedCaret = -1
-				if resumeOnClick {
-					resumeOnClick = false
-					if selA == selB {
+					selA, selB := ta.TextSelection()
+					caret := selB
+					if movedCaret == selA || movedCaret == selB {
+						caret = movedCaret
+					} else if selA != selB && (selB == d.sourceSelEnd && selA != d.sourceSelStart || selA == d.sourceSelStart && selB == d.sourceSelEnd && d.sourceCaret == selA) {
+						caret = selA
+					}
+					movedCaret = -1
+					if resumeOnClick {
+						resumeOnClick = false
+						if selA == selB {
+							line, column := lineColAtRune(d.preview, caret)
+							_, bottom := sourceCaretRow(d.sourceLines, line, column)
+							scroll.revealAt(d, ta, caret, bottom, d.previewScroll.Y())
+						}
+					}
+					// The source viewport is shared with the line gutter. Reveal a
+					// keyboard move or edit that takes the caret beyond either edge.
+					if !scroll.native.Peek() && caret != d.sourceCaret && d.sourceActiveSide == sourceSideCode && !d.previewScrollCenterPending && d.sourceViewHeight > 0 && d.sourceLines.Count() > 0 {
 						line, column := lineColAtRune(d.preview, caret)
-						_, bottom := sourceCaretRow(d.sourceLines, line, column)
-						scroll.revealAt(d, ta, caret, bottom, d.previewScroll.Y())
+						top, bottom := sourceCaretRow(d.sourceLines, line, column)
+						y := d.previewScroll.Y()
+						if top < y {
+							d.previewScroll.SetY(top)
+						} else if bottom > y+d.sourceViewHeight {
+							d.previewScroll.SetY(bottom - d.sourceViewHeight)
+						}
 					}
-				}
-				// The source viewport is shared with the line gutter. Reveal a
-				// keyboard move or edit that takes the caret beyond either edge.
-				if !scroll.native.Peek() && caret != d.sourceCaret && d.sourceActiveSide == sourceSideCode && !d.previewScrollCenterPending && d.sourceViewHeight > 0 && d.sourceLines.Count() > 0 {
-					line, column := lineColAtRune(d.preview, caret)
-					top, bottom := sourceCaretRow(d.sourceLines, line, column)
-					y := d.previewScroll.Y()
-					if top < y {
-						d.previewScroll.SetY(top)
-					} else if bottom > y+d.sourceViewHeight {
-						d.previewScroll.SetY(bottom - d.sourceViewHeight)
+					if d.previewEnteredY >= 0 && caret != d.sourceCaret {
+						d.sourceCaretMoved = true
 					}
+					d.sourceCaret = caret
+					d.sourceSelStart, d.sourceSelEnd = selA, selB
+				} else {
+					movedCaret = -1
 				}
-				if d.previewEnteredY >= 0 && caret != d.sourceCaret {
-					d.sourceCaretMoved = true
-				}
-				d.sourceCaret = caret
-				d.sourceSelStart, d.sourceSelEnd = selA, selB
 				if d.sourceSplit {
 					a.syncCodeToPreview(d, false)
 				}

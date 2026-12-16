@@ -13,6 +13,7 @@ import (
 type autoPair struct {
 	start, end  int
 	open, close string
+	altClose    string
 	image       *imagePairSnapshot
 }
 
@@ -32,11 +33,30 @@ var bracketPairs = map[string][2]string{
 	"‘":  {"‘", "’"},
 }
 
-func pairCloserMatches(close, typed string) bool {
-	if close == typed {
+func pairCloserMatches(p autoPair, typed string) bool {
+	if p.close == typed || (p.altClose != "" && p.altClose == typed) {
 		return true
 	}
-	return (close == "”" && typed == "\"") || (close == "’" && typed == "'")
+	return (p.close == "”" && typed == "\"") || (p.close == "’" && typed == "'")
+}
+
+func isWordQuoteNeighbor(r rune) bool {
+	return (unicode.IsLetter(r) && !han(r)) || unicode.IsDigit(r)
+}
+
+func hasUnclosedQuoteBefore(before string, open, close rune) bool {
+	depth := 0
+	for _, r := range before {
+		switch r {
+		case open:
+			depth++
+		case close:
+			if depth > 0 {
+				depth--
+			}
+		}
+	}
+	return depth > 0
 }
 
 func (e *Editor) inInlineMathAt(pos int) bool {
@@ -92,7 +112,7 @@ func (e *Editor) pairInput(r *ui.TextInputRange, text string) bool {
 		return false
 	}
 	pair, ok := bracketPairs[text]
-	if ok || text == "-" || text == "." || text == "*" || text == "~" || text == "=" || text == ">" {
+	if ok || text == "”" || text == "’" || text == "-" || text == "." || text == "*" || text == "~" || text == "=" || text == ">" {
 		if (target.Start == target.End || e.mark != nil) && inUnclosedInlineCode(l, target.Start) {
 			e.smartBack = smartRollback{}
 			e.shiftPairs(target, document.Len(text))
@@ -108,7 +128,7 @@ func (e *Editor) pairInput(r *ui.TextInputRange, text string) bool {
 		for i := len(e.pairs) - 1; i >= 0; i-- {
 			p := e.pairs[i]
 			clLen := document.Len(p.close)
-			if p.end == target.Start && pairCloserMatches(p.close, text) && e.slice(p.end, p.end+clLen) == p.close {
+			if p.end == target.Start && pairCloserMatches(p, text) && e.slice(p.end, p.end+clLen) == p.close {
 				if text == "$" && e.upgradeEmptyDollarPair(l, target.Start) {
 					return true
 				}
@@ -131,6 +151,23 @@ func (e *Editor) pairInput(r *ui.TextInputRange, text string) bool {
 			return true
 		}
 	}
+	altClose := ""
+	if !ok && (text == "”" || text == "’") {
+		before := ""
+		if target.Start > l.Start {
+			before = e.slice(l.Start, target.Start)
+		}
+		switch text {
+		case "”":
+			if !hasUnclosedQuoteBefore(before, '“', '”') {
+				pair, altClose, ok = [2]string{"“", "”"}, "“", true
+			}
+		case "’":
+			if !hasUnclosedQuoteBefore(before, '‘', '’') {
+				pair, altClose, ok = [2]string{"‘", "’"}, "‘", true
+			}
+		}
+	}
 	inImage := e.inImageDestination(target.Start, target.End)
 	if inImage && text != "(" {
 		ok = false
@@ -138,7 +175,7 @@ func (e *Editor) pairInput(r *ui.TextInputRange, text string) bool {
 	if utf8.RuneCountInString(text) != 1 {
 		ok = false
 	}
-	if ok && inMath && (text == "\"" || text == "'" || text == "$") {
+	if ok && inMath && (text == "\"" || text == "'" || text == "”" || text == "’" || text == "$") {
 		ok = false
 	}
 	if ok && (text == "\"" || text == "'") && e.inOpenHTMLTag(target.Start, l.Start) {
@@ -185,7 +222,7 @@ func (e *Editor) pairInput(r *ui.TextInputRange, text string) bool {
 			e.tryCompileDisplayMathParagraph()
 			return true
 		}
-		if prev == '\\' || (text == "'" || text == "\"") && (unicode.IsLetter(prev) || unicode.IsDigit(prev)) || text == "$" && prev == '$' || !inImage && image == nil && strings.Contains(before, "://") {
+		if prev == '\\' || (text == "'" || text == "\"" || text == "’") && isWordQuoteNeighbor(prev) || text == "$" && prev == '$' || !inImage && image == nil && strings.Contains(before, "://") {
 			e.pairs = nil
 			return false
 		}
@@ -193,7 +230,7 @@ func (e *Editor) pairInput(r *ui.TextInputRange, text string) bool {
 	// Quotes within a word are literal; selected words are still wrapped.
 	if target.Start == target.End && target.End < l.End {
 		next, _ := utf8.DecodeRuneInString(e.slice(target.End, l.End))
-		if (text == "'" || text == "\"") && (unicode.IsLetter(next) || unicode.IsDigit(next)) {
+		if (text == "'" || text == "\"" || text == "’") && isWordQuoteNeighbor(next) {
 			return false
 		}
 		if text == "$" && (unicode.IsDigit(next) || next == '$') {
@@ -221,7 +258,7 @@ func (e *Editor) pairInput(r *ui.TextInputRange, text string) bool {
 		e.SetSelection(a+nOpen, a+nOpen)
 	}
 	end := a + nOpen + document.Len(selected)
-	e.pairs = append(e.pairs, autoPair{start: a, end: end, open: open, close: close, image: image})
+	e.pairs = append(e.pairs, autoPair{start: a, end: end, open: open, close: close, altClose: altClose, image: image})
 	e.pairRevision = e.Revision()
 	return true
 }

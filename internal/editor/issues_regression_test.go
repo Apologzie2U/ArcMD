@@ -887,3 +887,119 @@ func TestIssue379BlockStyleSwitchingAndChineseTask(t *testing.T) {
 		}
 	})
 }
+
+func TestIssue390QuoteAutoPairNoTripleQuotes(t *testing.T) {
+	t.Run("cjk-ime-desynced-double-quotes-after-tab-out", func(t *testing.T) {
+		e, tt := newTester("")
+		focus(e, tt)
+
+		// First pair using opening curly quote, then Tab out so the IME toggle
+		// still thinks the next quote key is a closing quote ("”").
+		tt.Type("“")
+		if e.Text() != "“”" || e.Caret != 1 {
+			t.Fatalf("first “ gave text=%q caret=%d", e.Text(), e.Caret)
+		}
+		tt.Key(0, ui.KeyTab)
+		tt.Key(0, ui.KeyEnter)
+
+		// Typing desynced "”" on a new line must immediately pair as "“|”", and the
+		// following "“" (IME's next parity flip) must jump out to "“”|" instead of
+		// producing three quotes.
+		tt.Type("”")
+		if e.Text() != "“”\n“”" || e.Caret != 4 {
+			t.Fatalf("desynced ” gave text=%q caret=%d", e.Text(), e.Caret)
+		}
+		tt.Type("“")
+		if e.Text() != "“”\n“”" || e.Caret != 5 {
+			t.Fatalf("following “ produced triple/extra quotes: text=%q caret=%d", e.Text(), e.Caret)
+		}
+	})
+
+	t.Run("cjk-ime-desynced-double-quotes-after-backspace", func(t *testing.T) {
+		e, tt := newTester("")
+		focus(e, tt)
+
+		tt.Type("“")
+		tt.Key(0, ui.KeyBackspace)
+		if e.Text() != "" || e.Caret != 0 {
+			t.Fatalf("backspace did not delete empty pair: text=%q caret=%d", e.Text(), e.Caret)
+		}
+
+		tt.Type("”")
+		if e.Text() != "“”" || e.Caret != 1 {
+			t.Fatalf("desynced ” after backspace gave text=%q caret=%d", e.Text(), e.Caret)
+		}
+		tt.Type("“")
+		if e.Text() != "“”" || e.Caret != 2 {
+			t.Fatalf("second quote after backspace gave text=%q caret=%d", e.Text(), e.Caret)
+		}
+	})
+
+	t.Run("cjk-ime-desynced-single-quotes", func(t *testing.T) {
+		e, tt := newTester("")
+		focus(e, tt)
+
+		tt.Type("‘")
+		tt.Key(0, ui.KeyTab)
+		tt.Type("’")
+		if e.Text() != "‘’‘’" || e.Caret != 3 {
+			t.Fatalf("desynced ’ gave text=%q caret=%d", e.Text(), e.Caret)
+		}
+		tt.Type("‘")
+		if e.Text() != "‘’‘’" || e.Caret != 4 {
+			t.Fatalf("following ‘ gave text=%q caret=%d", e.Text(), e.Caret)
+		}
+	})
+
+	t.Run("literal-closing-quote-when-unclosed-opener-exists", func(t *testing.T) {
+		e, tt := newTester("“未闭合")
+		focus(e, tt)
+		e.SetSelection(e.Len(), e.Len())
+
+		tt.Type("”")
+		if e.Text() != "“未闭合”" || e.Caret != 5 {
+			t.Fatalf("expected literal closer after unclosed opener, got text=%q caret=%d", e.Text(), e.Caret)
+		}
+	})
+
+	t.Run("ascii-quotes-adjacent-to-han-characters", func(t *testing.T) {
+		e, tt := newTester("他说")
+		focus(e, tt)
+		e.SetSelection(e.Len(), e.Len())
+
+		tt.Type(`"`)
+		if e.Text() != "他说“”" || e.Caret != 3 {
+			t.Fatalf("quote after Han gave text=%q caret=%d", e.Text(), e.Caret)
+		}
+		tt.Type(`"`)
+		if e.Text() != "他说“”" || e.Caret != 4 {
+			t.Fatalf("second ASCII quote after Han gave text=%q caret=%d", e.Text(), e.Caret)
+		}
+
+		e2, tt2 := newTester("你好")
+		focus(e2, tt2)
+		e2.SetSelection(0, 0)
+		tt2.Type(`"`)
+		if e2.Text() != "“”你好" || e2.Caret != 1 {
+			t.Fatalf("quote before Han gave text=%q caret=%d", e2.Text(), e2.Caret)
+		}
+	})
+
+	t.Run("english-contractions-and-measurements-stay-literal", func(t *testing.T) {
+		e, tt := newTester("")
+		focus(e, tt)
+
+		typeKeys(tt, "don't ")
+		if e.Text() != "don't " {
+			t.Fatalf("don't gave %q", e.Text())
+		}
+		typeKeys(tt, "don’t ")
+		if e.Text() != "don't don’t " {
+			t.Fatalf("don’t gave %q", e.Text())
+		}
+		typeKeys(tt, `5"`)
+		if e.Text() != `don't don’t 5"` {
+			t.Fatalf(`5" gave %q`, e.Text())
+		}
+	})
+}

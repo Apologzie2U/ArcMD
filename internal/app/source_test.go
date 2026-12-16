@@ -1467,3 +1467,134 @@ func TestSourceModeRemembersSplitAndSwapAcrossRestart(t *testing.T) {
 		t.Fatalf("restarted app should open pure source after disabling split: source=%v split=%v", a3.doc.source, a3.doc.sourceSplit)
 	}
 }
+
+func TestIssue386SplitRichContinuousEditsSyncToSourceTextArea(t *testing.T) {
+	a, tt := newTestApp(t)
+	tt.Resize(1280, 780)
+	if err := vault.Write(root(a), "SplitContinuous.md", "# Title\n\nSeed line.\n"); err != nil {
+		t.Fatal(err)
+	}
+	a.refreshTree()
+	a.open("SplitContinuous.md")
+	tt.Frame()
+
+	// Enter source mode and open split view.
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyM)
+	tt.Frame()
+	if err := tt.Click("分栏预览"); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		tt.Frame()
+	}
+
+	ed := a.doc.sourcePreviewEd
+	if ed == nil || ed.ReadOnly {
+		t.Fatalf("expected editable split rendered editor, got %+v", ed)
+	}
+	var paraID string
+	for _, b := range ed.Doc.Blocks {
+		if b.Kind == "paragraph" && strings.Contains(b.Text(), "Seed line.") {
+			paraID = b.ID
+			break
+		}
+	}
+	if paraID == "" {
+		t.Fatal("missing target paragraph in split rendered editor")
+	}
+	leaf, ok := ed.Engine.LeafByID(paraID)
+	if !ok {
+		t.Fatal("missing paragraph leaf")
+	}
+	prevRect, ok := tt.Find("文档")
+	if !ok {
+		t.Fatal("missing rendered surface")
+	}
+	tt.ClickAt(ui.Point{X: prevRect.X + 80, Y: prevRect.Y + 40})
+	tt.Frame()
+	ed.SetSelection(leaf.End, leaf.End)
+	tt.Frame()
+
+	// Step 1: initial rich edit (triggers sourceRichReplacePending -> sourceInRichStreak=true).
+	tt.Type(" First")
+	for range 3 {
+		tt.Frame()
+	}
+	// Step 2: continuous rich edits across multiple frames while sourceInRichStreak==true.
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	tt.Type("Second line added")
+	for range 3 {
+		tt.Frame()
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	tt.Type("Third paragraph")
+	for range 3 {
+		tt.Frame()
+	}
+
+	for _, want := range []string{"Seed line. First", "Second line added", "Third paragraph"} {
+		if !strings.Contains(a.doc.preview, want) {
+			t.Fatalf("rich edits missing %q in d.preview:\n%q", want, a.doc.preview)
+		}
+	}
+
+	// Click into the source TextArea and type a tail marker: if the TextArea's
+	// internal buffer/draft lagged behind d.preview, typing in source would
+	// overwrite d.preview with stale text and wipe out Second/Third paragraphs.
+	if err := tt.Click("Markdown 源码编辑器"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Key(ui.Cmd, ui.KeyDown)
+	tt.Type("\nTAIL")
+	for range 3 {
+		tt.Frame()
+	}
+	for _, want := range []string{"Seed line. First", "Second line added", "Third paragraph", "TAIL"} {
+		if !strings.Contains(a.doc.preview, want) {
+			t.Fatalf("source TextArea lacked synced rich edits (lost %q after typing in source):\n%q", want, a.doc.preview)
+		}
+	}
+
+	// Now return to rich pane, make two edits, Undo + Redo during sourceInRichStreak,
+	// then verify source TextArea holds the exact synced state.
+	tt.ClickAt(ui.Point{X: prevRect.X + 80, Y: prevRect.Y + 40})
+	tt.Frame()
+	lastLeaf := ed.Doc.Leaves()[len(ed.Doc.Leaves())-1]
+	ed.SetSelection(lastLeaf.End, lastLeaf.End)
+	tt.Frame()
+	tt.Type(" A")
+	for range 2 {
+		tt.Frame()
+	}
+	tt.Type(" B")
+	for range 2 {
+		tt.Frame()
+	}
+	ed.Undo()
+	for range 2 {
+		tt.Frame()
+	}
+	ed.Redo()
+	for range 2 {
+		tt.Frame()
+	}
+	ed.Undo()
+	for range 2 {
+		tt.Frame()
+	}
+	if err := tt.Click("Markdown 源码编辑器"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Key(ui.Cmd, ui.KeyDown)
+	tt.Type("\nAFTER_UNDO")
+	for range 3 {
+		tt.Frame()
+	}
+	if !strings.Contains(a.doc.preview, "TAIL A") || strings.Contains(a.doc.preview, "TAIL A B") || !strings.Contains(a.doc.preview, "AFTER_UNDO") {
+		t.Fatalf("source TextArea lost Undo state after continuous rich edits:\n%q", a.doc.preview)
+	}
+}
