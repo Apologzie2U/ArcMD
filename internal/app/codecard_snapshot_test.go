@@ -125,3 +125,30 @@ func TestCodeCardSnapshot(t *testing.T) {
 		})
 	}
 }
+
+// TestHDLCodeCardSnapshot renders the editor's actual Markdown code cards.
+func TestHDLCodeCardSnapshot(t *testing.T) {
+	dir := snapshotDir(t, "set ARCMD_SNAPSHOT to render HDL code cards")
+	const sample = "# HDL syntax highlighting\n\n" +
+		"\x60\x60\x60verilog\nmodule counter(input wire clk, output reg [7:0] q);\n  initial q = 8'h00;\n  always @(posedge clk) q <= q + 8'd1;\nendmodule\n\x60\x60\x60\n\n" +
+		"\x60\x60\x60systemverilog\nlogic clk, req, ack;\nassert property (@(posedge clk) req |-> ##1 ack);\n\x60\x60\x60\n\n" +
+		"\x60\x60\x60uvm\nimport uvm_pkg::*;\nclass smoke_test extends uvm_test;\n  \x60uvm_component_utils(smoke_test)\n  task run_phase(uvm_phase phase);\n    \x60uvm_info(\"SMOKE\", \"Running\", UVM_LOW)\n  endtask\nendclass\n\x60\x60\x60\n"
+
+	a, tt := newTestApp(t)
+	a.prefs.OutlineClosed = true
+	d := editor.ImportMarkdown(sample)
+	encoded, err := d.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := vault.Write(root(a), "HDL.arcmd", encoded); err != nil {
+		t.Fatal(err)
+	}
+	a.refreshTree()
+	a.open("HDL.arcmd")
+	tt.Resize(1200, 970)
+	for range 4 {
+		tt.Frame()
+	}
+	savePNG(t, filepath.Join(dir, "arcmd-hdl.png"), tt)
+}

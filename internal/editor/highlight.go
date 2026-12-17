@@ -34,6 +34,8 @@ const (
 	langCSS
 	langMarkdown
 	langMermaid
+	langVerilog
+	langSystemVerilog
 )
 
 type lexState uint8
@@ -157,6 +159,12 @@ func CodeLanguageLabel(name string) string {
 		return "Markdown"
 	case "mermaid":
 		return "Mermaid"
+	case "verilog", "v", "vh":
+		return "Verilog"
+	case "systemverilog", "system-verilog", "sv", "svh":
+		return "SystemVerilog"
+	case "uvm":
+		return "UVM"
 	case "excalidraw", "whiteboard":
 		return "Excalidraw"
 	default:
@@ -290,6 +298,10 @@ func normalizeLexLang(language string) lexLang {
 		return langMarkdown
 	case "mermaid":
 		return langMermaid
+	case "verilog", "v", "vh":
+		return langVerilog
+	case "systemverilog", "system-verilog", "sv", "svh", "uvm":
+		return langSystemVerilog
 	default:
 		return langGeneric
 	}
@@ -324,6 +336,7 @@ func lexLine(lang lexLang, line string, state lexState, pg Page) ([]ui.Span, lex
 	opCol := tokOr(pg.Tokens.Operator, pg.CodeText)
 
 	n := len(line)
+	hdl := lang == langVerilog || lang == langSystemVerilog
 	i := 0
 
 	// Resume multi-line states at line start.
@@ -621,8 +634,18 @@ func lexLine(lang lexLang, line string, state lexState, pg Page) ([]ui.Span, lex
 			return spans, lexBacktick
 		}
 
+		if hdl {
+			if length, color := scanHDLToken(lang, line[i:], pg, decoCol); length > 0 {
+				emit(line[i:i+length], color)
+				i += length
+				prevNonWSByte = line[i-1]
+				prevWord = ""
+				continue
+			}
+		}
+
 		// Quoted strings "..." or '...'.
-		if c == '"' || (c == '\'' && lang != langJSON && lang != langJSONC) {
+		if c == '"' || (c == '\'' && !hdl && lang != langJSON && lang != langJSONC) {
 			quote := c
 			j := i + 1
 			for j < n && line[j] != '\n' {
@@ -663,7 +686,7 @@ func lexLine(lang lexLang, line string, state lexState, pg Page) ([]ui.Span, lex
 		// Identifiers / Keywords / Constants / Types / Function declarations & calls.
 		if isIdentStart(c) {
 			j := i + 1
-			for j < n && (isIdentCont(line[j]) || (lang == langCSS && line[j] == '-') || (lang == langRuby && j > i+1 && (line[j] == '?' || line[j] == '!'))) {
+			for j < n && (isIdentCont(line[j]) || (hdl && line[j] == '$') || (lang == langCSS && line[j] == '-') || (lang == langRuby && j > i+1 && (line[j] == '?' || line[j] == '!'))) {
 				j++
 				if lang == langRuby && (line[j-1] == '?' || line[j-1] == '!') {
 					break
@@ -926,6 +949,9 @@ func isSymbolicOperator(lang lexLang, b byte) bool {
 	if lang == langJSON || lang == langJSONC {
 		return false
 	}
+	if (lang == langVerilog || lang == langSystemVerilog) && (b == '#' || b == '@' || b == '\'') {
+		return true
+	}
 	switch b {
 	case '+', '-', '*', '/', '%', '=', '!', '<', '>', '&', '|', '^', '~', '?', ':':
 		return true
@@ -936,6 +962,9 @@ func isSymbolicOperator(lang lexLang, b byte) bool {
 func startsCommentOrSpecial(lang lexLang, line string, i int) bool {
 	n := len(line)
 	c := line[i]
+	if c == '\'' && (lang == langVerilog || lang == langSystemVerilog) {
+		return true // The apostrophe may start a numeric literal.
+	}
 	if c == '/' && i+1 < n && (line[i+1] == '/' || line[i+1] == '*') {
 		return hasSlashSlashComment(lang) || hasBlockComment(lang)
 	}
@@ -947,7 +976,7 @@ func startsCommentOrSpecial(lang lexLang, line string, i int) bool {
 
 func hasSlashSlashComment(lang lexLang) bool {
 	switch lang {
-	case langGo, langRust, langZig, langCStyle, langJS, langPHP, langJSONC, langHCL, langProto, langGeneric:
+	case langGo, langRust, langZig, langCStyle, langJS, langPHP, langJSONC, langHCL, langProto, langGeneric, langVerilog, langSystemVerilog:
 		return true
 	}
 	return false
@@ -963,7 +992,7 @@ func hasHashComment(lang lexLang) bool {
 
 func hasBlockComment(lang lexLang) bool {
 	switch lang {
-	case langGo, langRust, langCStyle, langJS, langPHP, langJSONC, langSQL, langCSS, langHCL, langProto, langGeneric:
+	case langGo, langRust, langCStyle, langJS, langPHP, langJSONC, langSQL, langCSS, langHCL, langProto, langGeneric, langVerilog, langSystemVerilog:
 		return true
 	}
 	return false
@@ -1058,6 +1087,9 @@ func scanRustRawString(s string) (int, bool) {
 }
 
 func classifyToken(lang lexLang, tok, rest string, prevByte byte, prevWord string, pg Page, constCol style.Color) style.Color {
+	if lang == langVerilog || lang == langSystemVerilog {
+		return classifyHDLWord(lang, tok, rest, pg, constCol)
+	}
 	trimmedRest := strings.TrimLeft(rest, " \t")
 	switch lang {
 	case langJSON, langJSONC:
